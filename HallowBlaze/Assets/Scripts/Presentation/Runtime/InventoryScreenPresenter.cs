@@ -33,7 +33,7 @@ namespace HallowBlaze.Presentation.Runtime
         private string selected, pendingDiscard, error, renderedSelection, placementHint;
         private Vector2 viewport;
         private float cellSize, gridSize;
-        private bool disposed, pickupMode, wasOpen;
+        private bool disposed, pickupMode, wasOpen, refreshing;
         private PresentationInputBlock closingInput;
         private int observedRevision = -1;
 
@@ -183,9 +183,17 @@ namespace HallowBlaze.Presentation.Runtime
         /// <summary>Synchronizes view state and focus without resolving commands or changing authoritative ownership.</summary>
         public void Refresh()
         {
-            if (disposed || panel == null) return;
+            if (disposed || panel == null || refreshing) return;
+            refreshing = true;
+            try { RefreshView(); }
+            finally { refreshing = false; }
+        }
+
+        private void RefreshView()
+        {
             bool open = CanUse() && (presenter.InventoryDisplay.IsOpen || presenter.PickupDisplay.IsOpen);
             pickupMode = presenter.PickupDisplay.IsOpen;
+            if (open && !CanEdit()) focus.enabled = false;
             panel.gameObject.SetActive(open);
             if (!open) { wasOpen = false; renderedInventory = null; return; }
             pickupMode = presenter.PickupDisplay.IsOpen;
@@ -230,7 +238,13 @@ namespace HallowBlaze.Presentation.Runtime
             { renderedInventory = inventory; renderedSelection = selected; RenderItems(inventory); }
             foreach (Button cell in cells) cell.interactable = editable && pendingDiscard == null;
             focus.enabled = editable;
-            if (!wasOpen) { wasOpen = true; focus.RecoverFocus(); }
+            if (!wasOpen && editable)
+            {
+                wasOpen = true;
+                if (pickupMode)
+                    EventSystem.current.SetSelectedGameObject(useGround.interactable ? useGround.gameObject : cells[0].gameObject);
+                focus.RecoverFocus();
+            }
         }
 
         /// <summary>Places a fixed-format 3x3 grid in a scrollable modal, with commands outside its scrolling body.</summary>

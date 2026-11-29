@@ -8,6 +8,52 @@ M8.4 historical resource observations, M8.5 fixed-source knowledge and moderated
 comprehension feedback remain pending. No supply, domain rule, save schema, scene,
 prefab, package or project-setting change is part of this delivery.
 
+### Pickup Default-Focus Follow-Up (2026-11-29)
+
+The owner reported that the PC flow works and identified inconsistent remembered pickup
+focus across board boundaries. The final explicit decision is to focus `Use now` on every
+new pickup opening, not remember the last action for a board or run. This supersedes the
+briefly proposed run-wide focus preference; no such preference or save field was added.
+
+`InventoryScreenPresenter.Refresh` resets pickup focus only when the modal becomes visible.
+Later refreshes preserve deliberate keyboard/mouse navigation inside that open modal.
+The refresh guard prevents nested `OnEnable`/`OnSelect` callbacks from consuming opening
+initialization before EventSystem completes selection. Blocked panels do not enable their
+focus owner; initialization waits until the modal regains exclusive input ownership.
+Unavailable Use falls back to the neutral first grid cell, never another consuming command.
+Store still requires a new explicit anchor. Opening/focusing never resolves a turn; Space
+confirms through the existing handler and retains the existing closing-frame input block.
+Bag focus, action costs, item names, shared menu navigation and domain APIs are unchanged.
+
+Baseline: clean `ee7fdda4318150b187c88a6bb4ccd87d3b8df170` on `M10/7/UiAcceptance`.
+Closed scope: existing inventory screen, its PlayMode fixture and the two owning documents.
+Unity 6000.3.21f1 CLI batch PlayMode, no authoring-window tests or interactive Editor:
+
+- `default-focus.xml`: **3/3 PASS** after Store, Leave or grid focus, cancel/reopen and a
+    recreated board screen; opening changes no run state, retains no Store anchor and Space
+    applies Use exactly once.
+- `leave-reentry-focus.xml`: **1/1 PASS** for actual Leave, movement away and reentry on the
+    same ground identity, followed by default Use confirmed with Space.
+- `pickup-focus-review-final.xml`: **46/46 PASS**, zero failed/skipped/inconclusive: full
+    InventoryUi 34, GroundPickup 10 and two production Day/Escape/pause lifecycle cases.
+    Actual D3D11 raster checks and previous same-frame/hotbar/Store-target regressions remain
+    included. Final log has no compiler, unhandled, reference, GUI or reentrant-selection errors.
+- Initial follow-up review found an animated Store reentrancy path despite the earlier
+    `pickup-focus-reviewed.xml` **43/43 PASS**. The corrected `animated-store-focus.xml`
+    passed **1/1** using actual animated Store through Space, disabled focus during replay,
+    a second ground item and default Use confirmed once; the replay-only initial probe is
+    not used as acceptance evidence for reopening focus.
+- `focus-boundaries-fixed.xml`: **3/3 PASS** for animated Store, unavailable Use and a
+    blocked external modal. Its initial **2/3** run exposed focus being cleared on blocked
+    panel activation; disabling the focus owner before activation fixed the same cases.
+
+Evidence: `%TEMP%/HB-PickupFocus-609488eb181b4af8981c7d948acc9e94`.
+Independent read-only re-review returned **PASS** on 2026-11-29, explicitly closing the
+animated Store finding and validating the focus guard/ownership boundaries. All four
+candidate hashes were unchanged during review; only these acceptance records changed
+afterward. Owner usability feedback does not accept parent M10.7's missing M8.4/M8.5 route
+knowledge or the M10.8 release gate.
+
 ### Input And Ownership
 
 | Input | Result | Ownership/cost |
@@ -19,7 +65,7 @@ prefab, package or project-setting change is part of this delivery.
 | Finish | Submit the complete immutable proposal | Exactly one turn and pre-effect cost tier, including no-op; only accepted result changes run ownership |
 | Escape in backpack | Cancel pending discard, otherwise retain the bag and show Finish cost | No free bag cancellation and no simultaneous production pause |
 | 1/2 or left/right hotbar button | Select, replace or clear one exact quick-pocket snapshot | Free selection; never automatically retarget; no quick modifier for bag Finish |
-| Pickup grid/pocket, then Use/Store/Leave/Cancel | Confirm the already captured primary and exact incoming item | Store needs explicit legal anchor; quick+Store may fill the pocket freed by its frozen modifier; Cancel is free |
+| Pickup opens, then Use/Store/Leave/Cancel | Use now is initially focused on every opening; confirm the captured primary and exact incoming item | No remembered action or Store anchor; Store needs explicit legal placement; quick+Store may fill the freed pocket; Cancel is free |
 
 The old IMGUI debug selectors are removed. `BoardEventPresenter` owns one transient uGUI
 inventory screen; its draft owner and existing pickup/quick presenters remain the command
