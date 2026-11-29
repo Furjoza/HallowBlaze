@@ -1337,6 +1337,38 @@ namespace HallowBlaze.Tests.PlayMode
             yield return SceneManager.UnloadSceneAsync("Main");
         }
 
+        /// <summary>The real Day lifetime hides the complete inventory HUD, and B/Escape cannot grant a free bag close or open pause.</summary>
+        [UnityTest]
+        public IEnumerator ProductionDayAndBackpackEscapeRespectAllHudOwners()
+        {
+            yield return SceneManager.LoadSceneAsync("Main", LoadSceneMode.Single);
+            yield return null;
+            Component manager = (Component)GetStaticField(gameManagerType, "instance");
+            ToolHudPresenter hud = GetProperty<ToolHudPresenter>(manager, "ActiveToolHud");
+            Assert.That(hud.Root.activeInHierarchy, Is.False, "Day hides all four hotbar slots and B.");
+            var boardPresenter = (BoardEventPresenter)manager.GetType().GetField("activeBoardPresenter", InstanceFlags).GetValue(manager);
+            Assert.That(boardPresenter.InventoryScreen.HandleKey(PcInputBindings.Backpack), Is.False);
+            float deadline = Time.realtimeSinceStartup + 10;
+            while (!GetProperty<bool>(manager, "IsGameplayInputEnabled") && Time.realtimeSinceStartup < deadline) yield return null;
+            Assert.That(GetProperty<bool>(manager, "IsGameplayInputEnabled"), Is.True);
+            Assert.That(hud.Root.activeInHierarchy, Is.True);
+            Assert.That(boardPresenter.InventoryScreen.HandleKey(PcInputBindings.Backpack), Is.True);
+            Assert.That(boardPresenter.InventoryScreen.HandleKey(PcInputBindings.Cancel), Is.True);
+            Component pause = UnityEngine.Object.FindObjectsByType<MonoBehaviour>(FindObjectsSortMode.None)
+                .Single(component => component.GetType().Name == "PauseMenuController");
+            Invoke(pause, "HandleEscape");
+            Assert.That(GetProperty<object>(pause, "CurrentState").ToString(), Is.EqualTo("Closed"));
+            Assert.That(boardPresenter.InventoryDisplay.IsOpen, Is.True);
+            Assert.That(boardPresenter.Coordinator.ResolutionCount, Is.Zero);
+            int satiety = GetProperty<GameSession>(manager, "Session").ActiveRun.Satiety;
+            var finish = boardPresenter.InventoryScreen.FinishAsync();
+            while (!finish.IsCompleted) yield return null;
+            Assert.That(finish.Result.Status, Is.EqualTo(CommandSubmissionStatus.Presented));
+            Assert.That(GetProperty<GameSession>(manager, "Session").ActiveRun.Satiety, Is.EqualTo(satiety - 1));
+            Scene cleanup = SceneManager.CreateScene("M10.7a bag cleanup " + Guid.NewGuid().ToString("N"));
+            SceneManager.SetActiveScene(cleanup); yield return SceneManager.UnloadSceneAsync("Main");
+        }
+
         /// <summary>The production cancel handler and pause Escape handler share a frame without opening pause or submitting the pickup.</summary>
         [UnityTest]
         public IEnumerator PickupEscapeDoesNotAlsoOpenProductionPause()

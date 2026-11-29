@@ -1,5 +1,148 @@
 # HallowBlaze Testing
 
+## M10.7a PC Inventory UI And Available Route Context
+
+Technical candidate validated on 2026-11-29. The owner approved this child scope only:
+usable backpack, hotbar, pickup and already available route context. Full M10.7 acceptance,
+M8.4 historical resource observations, M8.5 fixed-source knowledge and moderated human
+comprehension feedback remain pending. No supply, domain rule, save schema, scene,
+prefab, package or project-setting change is part of this delivery.
+
+### Input And Ownership
+
+| Input | Result | Ownership/cost |
+| --- | --- | --- |
+| B or bottom B button while walking | Open the detached 3x3 bag/two-pocket draft | Idle live board only; forget pending quick selection; opening/repacking is free |
+| Mouse cell/pocket selection; keyboard Tab/Shift+Tab, menu navigation and Enter/Space | Select one item, then choose its fixed-orientation destination | Same guarded draft methods; no rotation, stacking or automatic repacking |
+| Use | Stage one exact owned item effect | Removed from draft only; ordered two-action budget includes Use and Discard |
+| Discard, then Destroy/Keep | Confirm permanent destruction, or abandon the confirmation | Opening/canceling confirmation is free; pending confirmation disables Finish |
+| Finish | Submit the complete immutable proposal | Exactly one turn and pre-effect cost tier, including no-op; only accepted result changes run ownership |
+| Escape in backpack | Cancel pending discard, otherwise retain the bag and show Finish cost | No free bag cancellation and no simultaneous production pause |
+| 1/2 or left/right hotbar button | Select, replace or clear one exact quick-pocket snapshot | Free selection; never automatically retarget; no quick modifier for bag Finish |
+| Pickup grid/pocket, then Use/Store/Leave/Cancel | Confirm the already captured primary and exact incoming item | Store needs explicit legal anchor; quick+Store may fill the pocket freed by its frozen modifier; Cancel is free |
+
+The old IMGUI debug selectors are removed. `BoardEventPresenter` owns one transient uGUI
+inventory screen; its draft owner and existing pickup/quick presenters remain the command
+authorities. Submit, external modal, setup, Day, route, terminal and disposal gates do not
+grant an alternate mutation path. Stale Finish rebases the still-open draft and clears its
+obsolete selection/actions. Disposal abandons presentation state without inventory commit.
+Hotbar buttons accept pointer clicks but disable menu navigation and ignore native uGUI
+Submit. Walking Space belongs only to Wait; B/1/2 remain explicit keyboard entry points.
+Closing modal input is held through LateUpdate, not replayed into walking in the same frame.
+
+### Displayed-Value Sources
+
+| Visible value/state | Owning source |
+| --- | --- |
+| 3x3 cells, fixed footprint, pockets, names/art | Immutable `InventoryPlacement` plus trusted `InventoryContent.Items`; existing prefab sprites read by production adapter |
+| Bag preview and invalid-placement reason | `InventoryDraft.Inventory`, exact survivor repack through trusted inventory validation; detached hover proposal |
+| Pickup capacity/ghost and Store availability | `GroundPickupPresenter.AvailableInventory`, frozen quick projection, `GroundPickupOption` and explicit selected anchor |
+| Persistent Store target and button caption | Exact `GroundPickupPresenter.Placement`; independent from hover ghost or a rejected subsequent anchor |
+| Incoming item's applied gain/waste after quick use | `GroundPickupPresenter.ResourcesBeforeChoice` projects the frozen quick effect first; ground effect then caps against those resources |
+| 0/2..2/2 action counter and discarded/used item disappearance | Ordered `InventoryDraft.Actions`; `InventorySessionPresenter.TryStage` |
+| Current/projected health, satiety, applied gain and cap waste | Run resources/rules, trusted consumable effects and ordered `ResourceGain` projection; aggregate waste uses `long` |
+| Finish/next-action cost and starvation warning | `ActionCostPolicy` sampled from current run before restoration; preview subtracts it after all staged effects |
+| Accepted resources/ownership | Existing resource, `InventoryItemAction`, `InventoryCommitted`, `QuickItemUsed` and ground-pickup events replayed through the board presenter |
+| One selected quick pocket | Transient exact pocket/instance/definition snapshot in `QuickPocketPresenter`; never persisted or substituted |
+| Left / Tool 1 / Tool 2 / Right | Run pocket placements and generic `ToolSlots`; catalog names and finite remaining uses, no reusable axe charge counter |
+| Route length/clue | Inspectable atlas snapshot plus matching known world edge board count; undiscovered edges remain filtered |
+| Route need/capacity/pockets/tools | Current run resource rules/cost, occupied main-grid footprint area and exact pocket/tool state; visible beside route choices |
+| Resource observations / fixed sources | Explicit `Unrecorded` / `Unknown`, not fabricated ranges, guarantees or discovery; no M8.4/M8.5 writes |
+
+### Accessibility And Evidence
+
+- Native keyboard focus and actual uGUI submit events exercise the same buttons as mouse
+    input. Focus returns through the existing `KeyboardMenuFocus` owner. Scroll input reaches
+    the viewport rather than being swallowed by a hover `EventTrigger`.
+- Selection uses a textual `>` marker, invalid/fitting placement uses `Blocked`/`Fits`,
+  warnings and disabled states include text; meaning is not carried by color alone.
+  Starvation has a separate fixed line, so invalid-edit feedback cannot hide it. Store has
+  a persistent textual target and matching button caption independent from hover feedback.
+- Grid/pocket geometry is stable. Finish, action buttons, discard confirmation and warning
+    stay outside the scrolling item viewport. No animation is required to understand a draft.
+- Raster tests render actual production berry sprites and generated text through a real
+    camera/RenderTexture. They check viewport containment, visible glyphs, label word widths
+    and nonblank pixels rather than accepting an empty canvas.
+- Inventory screenshots: `%TEMP%/HB-M107a-{empty,full,invalid,two-actions,pickup}-1280x720.png`,
+    `HB-M107a-full-640x480.png`, `HB-M107a-full-320x640.png`. Quick selection:
+    `HB-M107a-quick-hotbar-1280x720.png`. Hotbar desktop/portrait:
+    `%TEMP%/HB-M52-HUD-{1280x720,320x640}.png`. Route raster series:
+    `%TEMP%/HB-M725-routes-{2,3}-{width}x{height}.png` at the existing atlas test sizes.
+    Narrow feedback states: `%TEMP%/HB-M107a-{pickup-target,starvation-error}-320x640.png`.
+- Automated geometry, screenshots and event assertions are technical evidence, not a human
+    readability/comprehension verdict. Final art polish, controller/mobile design and full
+    route-history/source states are not claimed.
+
+### Validation
+
+Unity 6000.3.21f1 via Unity CLI batchmode, `-force-d3d11 -silent-crashes`, no interactive
+Editor or authoring-window tests. Fresh XML/logs are outside the repository in
+`%TEMP%/HB-M107a-21f2f0a4ed0440d69b60ca6931a6f50e`.
+
+- `ui-play-final-r4.xml`: **87/87 passed**, zero failed/skipped/inconclusive. Includes
+    InventoryUi 27, AtlasScreen 5, ToolHud 5, InventorySession 7, QuickPocket 11,
+    GroundPickup 9, OrderedPresentation 9, Shovel 3, ToolPickup 4, six actual production
+    lifecycle/layout/Continue/menu/pause cases and the contextual input-hint contract.
+- `context-graphics-final.xml`: **25/25 passed** and `ui-play-scoped-final.xml`:
+    **75/75 passed** before review. The final 80-case run supersedes those results for the
+    first review changes; the final 85-case run also includes the second-round corrections.
+- The new UI tests cover detached repacking, ordered capped previews/overflow, invalid
+    footprints, third action rejection, stale Finish, no-op cost, discard confirmation,
+    keyboard/mouse submission, full-bag quick+Store, native focus, real Day/HUD ownership,
+    real production Escape/pause and raster states at desktop/short/portrait sizes.
+- Initial independent review returned four required corrections: same-frame Space leaking
+    from Finish to Wait, ground-item cap preview omitting the frozen quick effect, short-window
+    atlas inspector clipping, and partially overlapping 1x2 movement toggling selection instead.
+    GUI completion now retains its input block until LateUpdate; direct programmatic pickup
+    API semantics stay unchanged. Preview matches quick-then-ground resolver events. Compact
+    atlas reserves at least 64 px for full detail rows at 640x480 and 320x480. Clicking a
+    selected item's non-anchor cell attempts the legal new anchor, not deselection.
+- Focused correction reports: `review-input-frame.xml` **3/3**, `review-pickup-cap.xml`
+    **1/1**, `review-overlap-placement.xml` **1/1**, `review-atlas-layout.xml` **1/1**, all PASS.
+    The intermediate integrated `ui-play-review-fixed.xml` was **77/80**, exposing three
+    programmatic pickup callers affected by placing the frame hold too low. Moving the hold
+    to the uGUI handler restored all existing cases; the identical final 80-case gate passed.
+- Re-review closed all four original findings, then required three adjacent corrections:
+    edit errors hiding starvation, ghost versus committed Store-target ambiguity, and the
+    hotbar warning ignoring selected quick restoration. The independent warning and Store
+    target now remain visible; hotbar uses the same exact quick-effect projection before
+    cost. New regressions cover error+warning with legal Finish, valid target followed by
+    invalid click/hover then actual Store, and food/medicine/no selection at satiety 1.
+    `review-warning-independent.xml`, `review-store-target.xml` and
+    `review-hotbar-warning.xml` each passed **1/1**. `review-feedback-raster.xml` passed
+    **9/9**, including both new narrow feedback states. The final integrated 85-case gate
+    covers these same final sources. No domain behavior or programmatic pickup API changed.
+- Third review closed the preceding seven findings and found a walking hotbar native-Submit
+    collision: a previously clicked pocket/B could receive Space in addition to gameplay.
+    Pointer-only hotbar buttons now ignore menu Submit and cannot take navigation focus.
+    `review-hotbar-submit-fixed.xml` passed **2/2**, covering pointer/select/Submit before and
+    after gameplay sampling, food at satiety 1, and clicked B followed by Finish and Space on
+    the next frame. Each Space resolves exactly one intended turn without retoggling food or
+    reopening the bag. The first probe failed because its fixture lacked an EventSystem before
+    any modal opened; the fixture now creates and disposes that test-only owner. Final **87/87**
+    covers the actual final source, superseding `ui-play-reviewed-candidate.xml` **85/85**.
+- Earlier probes exposed fixture day/Transform mismatches, an unavailable LINQ call,
+    portrait legend/header geometry and a one-pixel narrow hotbar label shortage. Corrected
+    locally and rerun; no pixel threshold, domain rule or rejection assertion was weakened.
+- A broader `ui-play-final.xml` run was **93/97 passed**, not PASS: four unchanged
+    `PlayModeInfrastructureTests` cases (`SupportedFoodRewardsBeforeCostAndSynchronizesHud`,
+    both `FullSatietyWasteAndTieredCostReachHud` variants and
+    `AnimationModesHaveSameSodaPickupHudWithInstantStepsSilent`) still expect automatic eating
+    on movement without confirming the M10.5 pickup decision. The fixture is identical to
+    baseline HEAD; no baseline A/B execution was performed. This broader suite was not repaired
+    or claimed green. The final scoped gate includes its owning input-hint test, not these
+    obsolete-flow assertions.
+- CLI licensing warnings occurred alongside the completed 97-case run; fresh XML, not
+    those warnings, established its four assertion failures. The final required gate passed.
+
+Final independent read-only review returned **PASS** on 2026-11-29, explicitly closing all
+eight material findings across the correction rounds. All 19 frozen candidate hashes were
+unchanged during that review; only these two acceptance records changed afterward.
+The reviewed technical candidate may be published with explicit owner UI/comprehension
+feedback still **PENDING**. This does not accept the child or full M10.7, M8.4/M8.5 or M10.8.
+No full-suite, Editor-authoring, content/economy, benchmark, mid-board save or portable replay
+gate is claimed.
+
 ## M10.6 Quick-Pocket Composite Turns
 
 `QuickPocketCommand` wraps one immutable primary snapshot, its player source cell,

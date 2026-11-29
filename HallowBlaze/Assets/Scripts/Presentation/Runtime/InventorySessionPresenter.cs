@@ -2,11 +2,12 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using HallowBlaze.Core.State;
+using HallowBlaze.Core.Turns.Contracts;
 using HallowBlaze.Core.Turns.Resolution;
 
 namespace HallowBlaze.Presentation.Runtime
 {
-    /// <summary>Minimal bag test/debug adapter; owns a modal draft and routes Finish through the existing sole coordinator.</summary>
+    /// <summary>Owns the modal bag draft and routes Finish through the existing sole coordinator; only presentation edits the draft.</summary>
     public sealed class InventorySessionPresenter : IDisposable
     {
         private readonly BoardRuntime runtime;
@@ -33,6 +34,19 @@ namespace HallowBlaze.Presentation.Runtime
         public InventoryDraft Draft { get; private set; }
         /// <summary>Gets the last Finish outcome for debug feedback; rejected drafts are rebased to the current run.</summary>
         public CommandSubmission LastSubmission { get; private set; }
+        /// <summary>Gets whether draft editing is permitted by this exact input owner and lifecycle.</summary>
+        public bool CanEdit => CanUse() && IsOpen && !submitting && coordinator.Gate.State == PresentationGateState.Idle &&
+            coordinator.Gate.Blocks == PresentationInputBlock.Inventory;
+
+        /// <summary>Stages one legal Use or confirmed permanent Discard without mutating the authoritative run.</summary>
+        public bool TryStage(InventoryItemActionKind kind, string instanceId) => CanEdit && Draft.TryStage(kind, instanceId);
+
+        /// <summary>Moves one item in the draft without repacking others or spending an item action.</summary>
+        public bool TryMove(string instanceId, InventoryContainer container, int column = 0, int row = 0) => CanEdit &&
+            new InventoryUiModel(runtime.RunState, runtime.Tools.ActionCosts).TryMove(Draft, instanceId, container, column, row);
+
+        /// <summary>Gets current ordered effect/cap/cost projection; it excludes future enemy damage and never executes an action.</summary>
+        public InventoryResourcePreview Preview => new InventoryUiModel(runtime.RunState, runtime.Tools.ActionCosts).Preview(Draft);
 
         /// <summary>Opens a free draft only on an idle, live, unpaused and unobstructed gameplay board.</summary>
         /// <returns>False without mutation if another input owner, replay or terminal state blocks opening.</returns>
