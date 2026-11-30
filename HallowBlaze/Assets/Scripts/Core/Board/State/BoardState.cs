@@ -544,6 +544,35 @@ namespace HallowBlaze.Core.Board.State
             if (nextNoiseId == long.MaxValue)
                 throw new InvalidOperationException("The board noise identifier sequence is exhausted.");
 
+            var noise = new BoardNoise(nextNoiseId, sourceId, position, strength, lifetimeTurns, ComputeAudibleCells(position, strength));
+            activeNoises.Add(noise);
+            nextNoiseId++;
+            foreach (EntityId listenerId in new List<EntityId>(listenerNoises.Keys))
+                if (TryGetEntity(listenerId, out BoardEntityState listener) && noise.IsAudible(listener.Position))
+                    listenerNoises[listenerId] = noise;
+            return noise;
+        }
+
+        /// <summary>Computes the exact emission footprint without allocating an emission ID, aging noise or changing hearing.</summary>
+        /// <param name="position">The in-bounds landing/source cell.</param>
+        /// <param name="strength">Nonnegative orthogonal path budget, using the same terrain/obstacle rules as emission.</param>
+        /// <returns>A detached coordinate-ordered footprint; later board changes cannot alter it.</returns>
+        /// <exception cref="ArgumentOutOfRangeException">The position is outside the board or strength is negative.</exception>
+        public IReadOnlyList<GridPosition> PreviewNoise(GridPosition position, int strength)
+        {
+            Bounds.RequireContains(position);
+            if (strength < 0) throw new ArgumentOutOfRangeException(nameof(strength));
+            var cells = new List<GridPosition>(ComputeAudibleCells(position, strength));
+            cells.Sort((left, right) => left.X != right.X ? left.X.CompareTo(right.X) : left.Y.CompareTo(right.Y));
+            return cells.AsReadOnly();
+        }
+
+        /// <summary>Gets whether a synchronous accepted result can reserve this many monotonically identified emissions.</summary>
+        /// <returns>False for a negative count or exhausted board sequence; this check reserves nothing.</returns>
+        public bool CanEmitNoises(int count) => count >= 0 && count <= long.MaxValue - nextNoiseId;
+
+        private HashSet<GridPosition> ComputeAudibleCells(GridPosition position, int strength)
+        {
             var audibleCells = new HashSet<GridPosition> { position };
             var queue = new Queue<GridPosition>();
             queue.Enqueue(position);
@@ -586,13 +615,7 @@ namespace HallowBlaze.Core.Board.State
                 remainingDistance--;
             }
 
-            var noise = new BoardNoise(nextNoiseId, sourceId, position, strength, lifetimeTurns, audibleCells);
-            activeNoises.Add(noise);
-            nextNoiseId++;
-            foreach (EntityId listenerId in new List<EntityId>(listenerNoises.Keys))
-                if (TryGetEntity(listenerId, out BoardEntityState listener) && noise.IsAudible(listener.Position))
-                    listenerNoises[listenerId] = noise;
-            return noise;
+            return audibleCells;
         }
 
         /// <summary>

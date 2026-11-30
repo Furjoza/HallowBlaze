@@ -20,12 +20,23 @@ namespace HallowBlaze.Core.State
         /// <summary>The exact textual effect ID is not registered.</summary>
         UnknownEffect,
         /// <summary>The run is terminal or already has zero health or satiety.</summary>
-        InvalidState
+        InvalidState,
+        /// <summary>A targeted stone effect requires resolver-owned board/landing validation, not resource restoration.</summary>
+        TargetRequired
     }
 
     /// <summary>Immutable restoration data; item transfer and action costs remain owned by the resolver.</summary>
     public sealed class ConsumableEffectDefinition
     {
+        /// <summary>Gets the immutable targeted stone effect; it can never restore a run resource by itself.</summary>
+        public static ConsumableEffectDefinition StoneThrow { get; } = new ConsumableEffectDefinition();
+
+        private ConsumableEffectDefinition()
+        {
+            Id = StoneItemContent.EffectId;
+            IsStoneThrow = true;
+        }
+
         /// <summary>Defines one positive restoration without applying it or allocating an item.</summary>
         /// <exception cref="ArgumentException">The stable ID is invalid.</exception>
         /// <exception cref="ArgumentOutOfRangeException">The resource or amount is unsupported.</exception>
@@ -46,6 +57,8 @@ namespace HallowBlaze.Core.State
         public ConsumableResource Resource { get; }
         /// <summary>Gets the requested restoration before the run's configured cap.</summary>
         public int Amount { get; }
+        /// <summary>Gets whether this effect needs an explicitly validated landing and emits noise instead of restoration.</summary>
+        public bool IsStoneThrow { get; }
 
         /// <summary>Applies a validated effect only; it never consumes a turn, transfers an item, or resamples a cost.</summary>
         /// <param name="run">The sole mutable resource owner.</param>
@@ -58,6 +71,7 @@ namespace HallowBlaze.Core.State
             gain = default;
             if (run.Status != RunStatus.Active || run.Health <= 0 || run.Satiety <= 0)
                 return ConsumableEffectRejection.InvalidState;
+            if (IsStoneThrow) return ConsumableEffectRejection.TargetRequired;
             gain = Resource == ConsumableResource.Health ? run.RestoreHealth(Amount) : run.RestoreSatiety(Amount);
             return ConsumableEffectRejection.None;
         }

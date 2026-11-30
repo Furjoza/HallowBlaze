@@ -11,6 +11,8 @@ namespace HallowBlaze.Core.Turns.Contracts
         public const string Health = "health";
         /// <summary>Stable bounded-satiety resource identity for carried restoration feedback.</summary>
         public const string Satiety = "satiety";
+        /// <summary>Targeted stone impact, with no restored resource or fabricated zero-value healing.</summary>
+        public const string StoneImpact = "stone-impact";
         /// <summary>Captures actual applied/wasted restoration; discard has no effect/resource and zero amounts.</summary>
         /// <exception cref="ArgumentException">The action/resource pairing or restoration accounting is invalid.</exception>
         public InventoryItemActionEvent(EntityId playerId, string instanceId, string definitionId,
@@ -20,7 +22,8 @@ namespace HallowBlaze.Core.Turns.Contracts
                 applied < 0 || wasted < 0 || applied > int.MaxValue - wasted ||
                 kind == InventoryItemActionKind.Discard && (effectId != null || resourceId != null || applied != 0 || wasted != 0) ||
                 kind == InventoryItemActionKind.Use && (string.IsNullOrWhiteSpace(effectId) ||
-                    resourceId != Health && resourceId != Satiety || applied == 0 && wasted == 0))
+                    (resourceId != StoneImpact && (resourceId != Health && resourceId != Satiety || applied == 0 && wasted == 0)) ||
+                    resourceId == StoneImpact && (effectId != "stone.throw" || applied != 0 || wasted != 0)))
                 throw new ArgumentException("Invalid carried-item action accounting.");
             PlayerId = playerId; InstanceId = instanceId; DefinitionId = definitionId; Kind = kind;
             EffectId = effectId; ResourceId = resourceId; Applied = applied; Wasted = wasted;
@@ -29,15 +32,15 @@ namespace HallowBlaze.Core.Turns.Contracts
         public override string EventType => "InventoryItemAction";
         /// <summary>Gets the board-local acting player.</summary>
         public EntityId PlayerId { get; }
-        /// <summary>Gets the destroyed carried instance's exact identity.</summary>
+        /// <summary>Gets the selected stable identity; a stone Use may leave a nonempty pile under the same identity.</summary>
         public string InstanceId { get; }
         /// <summary>Gets the trusted definition resolved from the carried instance.</summary>
         public string DefinitionId { get; }
-        /// <summary>Gets Use or permanent Discard; both remove the carried instance exactly once.</summary>
+        /// <summary>Gets one-unit Use or whole-pile permanent Discard; zero remaining units remove the instance.</summary>
         public InventoryItemActionKind Kind { get; }
         /// <summary>Gets the trusted use-effect identity, or null for discard.</summary>
         public string EffectId { get; }
-        /// <summary>Gets health/satiety for use, or null for discard.</summary>
+        /// <summary>Gets health/satiety for restoration, stone-impact for a targeted use, or null for discard.</summary>
         public string ResourceId { get; }
         /// <summary>Gets actual restored resource, excluding the later turn cost and enemy damage.</summary>
         public int Applied { get; }

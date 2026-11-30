@@ -43,12 +43,33 @@ namespace HallowBlaze.Core.Turns.Resolution
         /// <summary>Gets a disabled Store reason, or null when at least one placement is legal.</summary>
         public string StoreUnavailableReason { get; }
         /// <summary>Creates a complete proposal; live state is revalidated at resolution.</summary>
-        public GroundPickupCommand CreateCommand(GroundPickupChoice choice, InventoryLayoutEntry placement = null) =>
-            new GroundPickupCommand(Primary, PlayerPosition, Revision, Item.EntityId, Item.InstanceId, Item.DefinitionId, Position, choice, placement, PickupRevision);
+        public GroundPickupCommand CreateCommand(GroundPickupChoice choice, InventoryLayoutEntry placement = null, GridPosition? landing = null) =>
+            new GroundPickupCommand(Primary, PlayerPosition, Revision, Item.EntityId, Item.InstanceId, Item.DefinitionId, Position,
+                choice, placement, PickupRevision, landing, Item.Quantity);
+
+        /// <summary>Projects the entry primary before reading a stone landing, without moving the actual player or changing gates.</summary>
+        /// <returns>False for a non-stone source or an invalid post-primary landing.</returns>
+        public bool TryGetStoneLanding(BoardState board, EntityId playerId, GridPosition landing, out StoneLandingOption option)
+        {
+            option = null;
+            if (Item.DefinitionId != StoneItemContent.DefinitionId) return false;
+            BoardState projected = board;
+            GridPosition origin = PlayerPosition;
+            if (Primary is MoveCommand)
+            {
+                projected = board.Clone();
+                if (!projected.TryMove(playerId, Position)) return false;
+                origin = Position;
+            }
+            return new StoneThrowQuery().TryGetLanding(projected, origin, landing, out option);
+        }
 
         private static bool HasPlacement(InventoryState inventory, GroundItemState item)
         {
-            var instance = new ItemInstanceState(item.InstanceId, item.DefinitionId);
+            if (item.DefinitionId == StoneItemContent.DefinitionId)
+                foreach (InventoryPlacement owned in inventory.Placements)
+                    if (owned.Item.DefinitionId == item.DefinitionId && owned.Item.Quantity < StoneItemContent.MaximumQuantity) return true;
+            var instance = new ItemInstanceState(item.InstanceId, item.DefinitionId, item.Quantity);
             for (int column = 0; column < InventoryState.MainGridWidth; column++)
                 for (int row = 0; row < InventoryState.MainGridHeight; row++)
                     if (inventory.TryPlace(new InventoryPlacement(instance, InventoryContainer.MainGrid, column, row), out _, out _)) return true;

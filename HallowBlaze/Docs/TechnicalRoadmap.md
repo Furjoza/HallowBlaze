@@ -5283,7 +5283,7 @@ This amendment does not enable production drops, general stacking or another mil
 
 ## `M5.9` - Atomic stone throw, finite supply and Listener scenarios
 
-**Status:** `Ready` (2026-11-30) - M5.8 accepted; stone piles, quantity migration and exact write scope are defined below. Implementation and runtime validation have not started.
+**Status:** `Done` (2026-11-30) - atomic stone piles/throws and versioned quantity persistence implemented; focused final EditMode 448/448, runtime PlayMode 22/22 and independent re-review passed. The split-allocation finding is resolved; M5.10 UI and M5.11 human evidence are not claimed.
 **Priority:** P1 after M5.8.
 **Related contract:** The stone rules accepted in M5.8 and sections 9, 10, 11.3.2 and 12.
 
@@ -5291,7 +5291,7 @@ This amendment does not enable production drops, general stacking or another mil
 
 **Current behavior:** The command pipeline provides atomic costs, tool effects and noise; Listener memory already supports remote emission cells. Stone rules and supply are pending M5.8.
 
-**Expected outcome:** One cell-targeted command atomically consumes one finite stone, applies one accepted action cost and emits the approved landing noise. Existing Listener planning reacts without changing its AI rule.
+**Expected outcome:** Existing quick/bag/ground command envelopes atomically consume the approved stone quantities, apply their single accepted action cost and emit the approved landing noise. Existing Listener planning reacts without changing its AI rule.
 
 **Scope:** Implement the accepted command/selection snapshot, finite supply owner/configuration, shared pure availability query, commit-time revalidation, ordered result events and explicit turn scenarios. Use existing runtime composition boundaries to enable controlled fixtures, not production drops. The impact position is authoritative grid data, not a collision or Transform result. Do not let a default player-cell interaction emission supersede the lure. Any separately approved origin noise has an explicit deterministic order in the same result.
 
@@ -5301,13 +5301,14 @@ This amendment does not enable production drops, general stacking or another mil
 
 **Allowed file area:** Closed project-relative scope below; new `.cs` files also allow only their Unity-generated `.meta` partners. No directory-wide permission is implied.
 
-- `Assets/Scripts/Core/State/ItemDefinition.cs`, `ItemInstanceState.cs`, `InventoryState.cs`, `InventoryContent.cs`, `InventoryDiagnostic.cs`, `RunInventoryState.cs`, `ConsumableEffects.cs` and new `StoneItemContent.cs`, all under that same State directory.
+- `Assets/Scripts/Core/State/ItemDefinition.cs`, `ItemInstanceState.cs`, `InventoryState.cs`, `InventoryContent.cs`, `InventoryDiagnostic.cs`, `RunInventoryState.cs`, `ConsumableEffects.cs` and new `StoneItemContent.cs`, all under that same State directory. Owner-approved scope amendment (2026-11-30): `Assets/Scripts/Core/State/RunState.cs` only to reset the new split-identity sequence alongside inventory on a new run.
 - `Assets/Scripts/Core/Board/State/GroundItemState.cs` and `BoardState.cs`; quantities remain item state rather than physics data.
 - `Assets/Scripts/Core/Turns/Contracts/ManageInventoryCommand.cs`, `QuickPocketCommand.cs`, `GroundPickupCommand.cs`, `InventoryEvents.cs`, `CommandRejectionCode.cs` and new `StoneThrownEvent.cs`, all under that same Contracts directory.
 - `Assets/Scripts/Core/Turns/Resolution/TurnResolver.cs`, `TurnResolver.Inventory.cs`, `TurnResolver.Quick.cs`, `TurnResolver.Pickup.cs`, `InventoryDraft.cs`, `QuickPocketQuery.cs`, `GroundPickupQuery.cs` and new `StoneThrowQuery.cs`, all under that same Resolution directory.
 - `Assets/Scripts/Core/Persistence/Dto/RunStateV9Dto.cs` and `Mapping/RunStateV9Mapper.cs` (new), `Mapping/RunStateMapper.cs`, `PersistenceJsonSerializer.cs`, `Storage/SaveMigration.cs` and `Storage/FileSystemSaveStore.cs`. Historical v1-v8 document definitions/mappers remain unchanged.
 - `Assets/Scripts/Presentation/Runtime/GroundPickupContent.cs`, `BoardRuntime.cs`, `LegacyBoardRuntimeComposer.cs` and `BlueprintBoardRuntimeComposer.cs`, for trusted content/normal composition only; no prototype grant in normal runs.
 - `Assets/Tests/EditMode/InventoryStateTests.cs`, `InventoryTurnTests.cs`, `QuickPocketTests.cs`, `GroundPickupTests.cs`, `PersistenceDtoTests.cs`, `PersistenceStorageTests.cs`, `ListenerTurnTests.cs` and new `StoneLureTests.cs`, all under that same EditMode directory.
+- Owner-approved test amendment (2026-11-30): `Assets/Tests/PlayMode/QuickPocketPresentationTests.cs` only to update the current writer assertion from schema 8 to 9; retain the exact ownership/draft-exclusion assertions and rerun the same integration filter.
 - `Docs/GameDesignContract.md`, `Docs/Testing.md` and `Docs/TechnicalRoadmap.md` for accurate mechanics, persistence and acceptance records.
 
 Scenes, prefabs, published generators/content layouts, tools, packages, settings and protected agent configuration remain excluded. A newly discovered required owner outside this list requires explicit scope amendment before editing.
@@ -5324,7 +5325,7 @@ Scenes, prefabs, published generators/content layouts, tools, packages, settings
 
 ## `M5.10` - Shared stone aiming and landing-noise preview
 
-**Status:** `Planned`
+**Status:** `Ready` (2026-11-30) - M5.9 mechanics/persistence accepted; the closed presentation scope and rule contract below apply. UI implementation and graphics validation have not started.
 **Priority:** P1 after M5.9.
 **Related contract:** M5.8 stone rules and sections 10, 11.3.2, 12 and 18.
 

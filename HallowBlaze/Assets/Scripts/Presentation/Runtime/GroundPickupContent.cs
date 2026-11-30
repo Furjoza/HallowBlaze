@@ -32,6 +32,8 @@ namespace HallowBlaze.Presentation.Runtime
             Add(RadioTowerLandmark.RationsId, ConsumableResource.Satiety, OrdinaryBoardContent.RaspberryFoodReward, items, effects);
             BoardEntityDefinition ration = ShovelContent.LoadRules().RewardDefinition;
             Add(ration.ContentId, ConsumableResource.Satiety, ration.AutomaticFoodReward, items, effects);
+            items.Add(StoneItemContent.Definition);
+            effects.Add(ConsumableEffectDefinition.StoneThrow);
             content = new InventoryContent(new ItemCatalog(items), new ConsumableEffectCatalog(effects));
             return content;
         }
@@ -40,7 +42,7 @@ namespace HallowBlaze.Presentation.Runtime
         public static void Bind(BoardState board, RunState run)
         {
             if (ReferenceEquals(run.InventoryContent, InventoryContent.Empty))
-                run.RestoreInventoryState(Load(), run.InventoryRevision, run.Inventory.Placements);
+                run.RestoreInventoryState(Load(), run.InventoryRevision, run.Inventory.Placements, run.ItemSplitSequence);
             foreach (BoardEntityState entity in board.GetEntities())
             {
                 if (!Load().Items.TryGetDefinition(entity.Definition.ContentId, out _) || board.TryGetGroundTool(entity.Id, out _)) continue;
