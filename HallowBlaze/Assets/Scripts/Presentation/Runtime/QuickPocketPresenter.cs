@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using HallowBlaze.Core.Board.Primitives;
 using HallowBlaze.Core.Turns.Contracts;
 using HallowBlaze.Core.Turns.Resolution;
 using UnityEngine;
@@ -13,26 +14,30 @@ namespace HallowBlaze.Presentation.Runtime
         private BoardRuntime runtime;
         private CommandPresentationCoordinator coordinator;
         private Func<bool> inputAllowed;
+        private Func<string, bool> beginStoneAim;
         private bool disposed;
 
         /// <summary>Gets the selected exact snapshot, or null for an ordinary unmodified next command.</summary>
         public QuickPocketOption Selection { get; private set; }
 
         /// <summary>Borrows one board lifetime and the existing sole command coordinator.</summary>
-        public void Bind(BoardRuntime runtime, CommandPresentationCoordinator coordinator, Func<bool> inputAllowed = null)
+        public void Bind(BoardRuntime runtime, CommandPresentationCoordinator coordinator, Func<bool> inputAllowed = null,
+            Func<string, bool> beginStoneAim = null)
         {
             if (this.runtime != null || disposed) throw new InvalidOperationException("A quick selection belongs to one board.");
             this.runtime = runtime ?? throw new ArgumentNullException(nameof(runtime));
             this.coordinator = coordinator ?? throw new ArgumentNullException(nameof(coordinator));
             this.inputAllowed = inputAllowed;
+            this.beginStoneAim = beginStoneAim;
         }
 
         /// <summary>Chooses or replaces one legal pocket snapshot for free; pause, setup, replay and other modals cannot select.</summary>
-        public bool TrySelect(string pocketId)
+        public bool TrySelect(string pocketId, GridPosition? landing = null)
         {
             if (!CanSelect()) return false;
-            QuickPocketOption option = runtime.QuickPockets.GetOption(runtime.BoardState, runtime.RunState, runtime.PlayerId, pocketId);
+            QuickPocketOption option = runtime.QuickPockets.GetOption(runtime.BoardState, runtime.RunState, runtime.PlayerId, pocketId, landing);
             if (option == null) return false;
+            if (option.Effect.IsStoneThrow && !landing.HasValue && beginStoneAim != null) return beginStoneAim(pocketId);
             Selection = option;
             return true;
         }

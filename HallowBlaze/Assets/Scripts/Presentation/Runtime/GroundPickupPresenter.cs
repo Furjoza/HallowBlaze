@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using HallowBlaze.Core.Board.Primitives;
 using HallowBlaze.Core.State;
 using HallowBlaze.Core.Turns.Contracts;
 using HallowBlaze.Core.Turns.Resolution;
@@ -63,19 +64,24 @@ namespace HallowBlaze.Presentation.Runtime
         public bool SelectPlacement(string containerId, int column = 0, int row = 0)
         {
             if (!CanChoose() || !Option.CanStore) return false;
-            var proposed = new InventoryLayoutEntry(Option.Item.InstanceId, containerId, column, row);
+            if (column < 0 || column >= InventoryState.MainGridWidth || row < 0 || row >= InventoryState.MainGridHeight) return false;
+            ItemInstanceState destination = containerId == InventoryLayoutEntry.MainGrid ? AvailableInventory.GetMainGridItem(column, row) :
+                containerId == InventoryLayoutEntry.LeftPocket ? AvailableInventory.GetPocketItem(InventoryContainer.LeftPocket) :
+                containerId == InventoryLayoutEntry.RightPocket ? AvailableInventory.GetPocketItem(InventoryContainer.RightPocket) : null;
+            bool merge = Option.Item.DefinitionId == StoneItemContent.DefinitionId && destination?.DefinitionId == StoneItemContent.DefinitionId;
+            var proposed = new InventoryLayoutEntry(merge ? destination.InstanceId : Option.Item.InstanceId, containerId, column, row);
             if (!Fits(proposed)) return false;
             placement = proposed;
             return true;
         }
 
         /// <summary>Submits one complete composite exactly once; stale rejection closes rather than silently retargeting the snapshot.</summary>
-        public async Task<CommandSubmission> ConfirmAsync(GroundPickupChoice choice, CancellationToken token = default)
+        public async Task<CommandSubmission> ConfirmAsync(GroundPickupChoice choice, CancellationToken token = default, GridPosition? landing = null)
         {
             if (!CanChoose() || choice == GroundPickupChoice.Store && placement == null ||
                 choice == GroundPickupChoice.UseNow && !Option.UseAvailable || choice == GroundPickupChoice.Store && !Option.CanStore)
                 return new CommandSubmission(CommandSubmissionStatus.Blocked);
-            PlayerCommand command = Option.CreateCommand(choice, choice == GroundPickupChoice.Store ? placement : null);
+            PlayerCommand command = Option.CreateCommand(choice, choice == GroundPickupChoice.Store ? placement : null, landing);
             if (quick != null) command = quick.CreateCommand(command);
             submitting = true;
             coordinator.Gate.SetBlocked(PresentationInputBlock.Pickup, false);
@@ -116,8 +122,12 @@ namespace HallowBlaze.Presentation.Runtime
                 case InventoryLayoutEntry.RightPocket: container = InventoryContainer.RightPocket; break;
                 default: return false;
             }
+            if (entry.InstanceId != Option.Item.InstanceId)
+                return Option.Item.DefinitionId == StoneItemContent.DefinitionId && AvailableInventory.TryGetPlacement(entry.InstanceId, out InventoryPlacement destination) &&
+                    destination.Item.DefinitionId == StoneItemContent.DefinitionId && destination.Item.Quantity < StoneItemContent.MaximumQuantity &&
+                    destination.Container == container && destination.Column == entry.Column && destination.Row == entry.Row;
             return (availableInventory ?? runtime.RunState.Inventory).TryPlace(new InventoryPlacement(new ItemInstanceState(Option.Item.InstanceId,
-                Option.Item.DefinitionId), container, entry.Column, entry.Row), out _, out _);
+                Option.Item.DefinitionId, Option.Item.Quantity), container, entry.Column, entry.Row), out _, out _);
         }
 
         private void Update()

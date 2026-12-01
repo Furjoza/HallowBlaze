@@ -40,7 +40,7 @@ namespace HallowBlaze.Presentation.Runtime
                 {
                     if (action.Kind != InventoryItemActionKind.Use || !run.Inventory.TryGetPlacement(action.InstanceId, out InventoryPlacement placement) ||
                         !run.InventoryContent.Items.TryGetDefinition(placement.Item.DefinitionId, out ItemDefinition definition) ||
-                        !run.InventoryContent.Effects.TryGetDefinition(definition.EffectId, out ConsumableEffectDefinition effect)) continue;
+                        !run.InventoryContent.Effects.TryGetDefinition(definition.EffectId, out ConsumableEffectDefinition effect) || effect.IsStoneThrow) continue;
                     bool heals = effect.Resource == ConsumableResource.Health;
                     var gain = new ResourceGain(heals ? health : satiety, effect.Amount,
                         heals ? run.ResourceRules.MaximumHealth : run.ResourceRules.MaximumSatiety);
@@ -56,7 +56,7 @@ namespace HallowBlaze.Presentation.Runtime
         {
             int health = run.Health, satiety = run.Satiety;
             long healthWaste = 0, satietyWaste = 0;
-            if (quick != null)
+            if (quick != null && !quick.Effect.IsStoneThrow)
             {
                 bool heals = quick.Effect.Resource == ConsumableResource.Health;
                 var gain = new ResourceGain(heals ? health : satiety, quick.Effect.Amount,

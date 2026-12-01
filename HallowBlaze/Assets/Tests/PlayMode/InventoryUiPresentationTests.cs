@@ -25,6 +25,27 @@ namespace HallowBlaze.Tests.PlayMode
     /// <summary>Checks the PC inventory presentation against the real draft and authoritative ownership boundary.</summary>
     public sealed class InventoryUiPresentationTests
     {
+        /// <summary>Stone drafts preview no fabricated health/satiety gain and retain the single pre-effect bag cost.</summary>
+        [Test]
+        public void StoneDraftPreviewDoesNotInventResourceGainsOrAllocateSplitIdentity()
+        {
+            InventoryContent content = GroundPickupContent.Load();
+            var run = new RunState("stone-ui-preview", 510, new RunStateConfiguration(95, 101, 0, "start", inventoryContent: content));
+            run.RestoreInventoryState(content, 0, new[]
+            { new InventoryPlacement(new ItemInstanceState("pile", StoneItemContent.DefinitionId, 5), InventoryContainer.MainGrid) });
+            string before = PersistenceJsonSerializer.SerializeRun(run);
+            var draft = new InventoryDraft(run);
+            Assert.That(draft.TrySplit("pile", 2, InventoryContainer.LeftPocket), Is.True);
+            Assert.That(draft.TryStage(InventoryItemActionKind.Use, "pile", new GridPosition(2, 1)), Is.True);
+            InventoryResourcePreview preview = new InventoryUiModel(run, new ActionCostPolicy()).Preview(draft);
+            Assert.That(preview.Health, Is.EqualTo(95));
+            Assert.That(preview.Satiety, Is.EqualTo(99));
+            Assert.That(preview.Cost, Is.EqualTo(2));
+            Assert.That(preview.HealthWaste + preview.SatietyWaste, Is.Zero);
+            Assert.That(PersistenceJsonSerializer.SerializeRun(run), Is.EqualTo(before));
+            Assert.That(run.ItemSplitSequence, Is.Zero);
+        }
+
         /// <summary>View-driven repacking changes only the draft and shares the resolver's pre-effect cost rule.</summary>
         [Test]
         public void PlacementAndResourcePreviewCannotMutateRun()
