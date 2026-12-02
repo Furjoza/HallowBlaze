@@ -27,6 +27,12 @@ namespace HallowBlaze.Presentation.Runtime
         public const KeyCode Notes = KeyCode.N;
         /// <summary>Toggles the informational enemy-intent legend without resolving a turn.</summary>
         public const KeyCode Legend = KeyCode.L;
+        /// <summary>Opens the one-turn bag session; only Finish completes it.</summary>
+        public const KeyCode Backpack = KeyCode.B;
+        /// <summary>Selects or clears the left quick pocket before an ordinary command.</summary>
+        public const KeyCode LeftPocket = KeyCode.Alpha1;
+        /// <summary>Selects or clears the right quick pocket before an ordinary command.</summary>
+        public const KeyCode RightPocket = KeyCode.Alpha2;
         /// <summary>Compatible arrow alias for previous interaction object or replacement slot.</summary>
         public const KeyCode PreviousObjectAlias = KeyCode.LeftArrow;
         /// <summary>Compatible arrow alias for next interaction object or replacement slot.</summary>
@@ -82,6 +88,9 @@ namespace HallowBlaze.Presentation.Runtime
                 hints.Add(new ControlHint("Visual right - free", TurnRight));
                 hints.Add(new ControlHint("Atlas", Notes));
                 hints.Add(new ControlHint("Enemy intents", Legend));
+                hints.Add(new ControlHint("Backpack - Finish costs one turn", Backpack));
+                hints.Add(new ControlHint("Left quick pocket", LeftPocket));
+                hints.Add(new ControlHint("Right quick pocket", RightPocket));
                 hints.Add(new ControlHint("Pause", Cancel));
             }
             else if (context == PcInputContext.Interaction)

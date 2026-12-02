@@ -11,7 +11,7 @@ namespace HallowBlaze.Core.Turns.Resolution
     /// Resolves one player command against authoritative board and run state.
     /// Rejected commands leave both states unchanged.
     /// </summary>
-    public sealed class TurnResolver : IPlayerPhaseResolver
+    public sealed partial class TurnResolver : IPlayerPhaseResolver
     {
         private readonly ActionNoiseProfile noiseProfile;
         private readonly InteractionQuery interactions;
@@ -30,6 +30,7 @@ namespace HallowBlaze.Core.Turns.Resolution
             this.interactions = interactions ?? new InteractionQuery();
             this.tools = tools ?? new ToolUseQuery();
             this.pickups = pickups ?? new ToolPickupQuery();
+            groundPickups = new GroundPickupQuery(this.interactions, this.tools);
         }
 
         /// <summary>Validates and resolves one player command.</summary>
@@ -62,28 +63,49 @@ namespace HallowBlaze.Core.Turns.Resolution
 
             int selectedCost = tools.ActionCosts.GetCost(runState);
             int satietyAtStart = runState.Satiety;
+            QuickUsePlan quick = null;
+            if (command is QuickPocketCommand quickCommand)
+            {
+                CommandRejectionCode rejection = ValidateQuick(boardState, runState, player, quickCommand, out quick);
+                if (rejection != CommandRejectionCode.None) return new RejectedTurnResult(rejection);
+                command = quickCommand.Primary;
+            }
             TurnResult result;
             switch (command)
             {
                 case MoveCommand moveCommand:
-                    result = ResolveMove(boardState, runState, player, moveCommand, selectedCost, satietyAtStart);
+                    if (groundPickups.GetOption(boardState, runState, playerId, command) != null)
+                        return new RejectedTurnResult(CommandRejectionCode.PickupRequired);
+                    result = ResolveMove(boardState, runState, player, moveCommand, selectedCost, satietyAtStart, quick: quick);
                     break;
                 case WaitCommand _:
-                    result = ResolveWait(runState, playerId, selectedCost, satietyAtStart);
+                    result = ResolveWait(boardState, runState, playerId, selectedCost, satietyAtStart, quick);
                     break;
                 case InteractCommand interactCommand:
-                    result = ResolveInteract(boardState, runState, player, interactCommand, selectedCost, satietyAtStart);
+                    if (groundPickups.GetOption(boardState, runState, playerId, command) != null)
+                        return new RejectedTurnResult(CommandRejectionCode.PickupRequired);
+                    result = ResolveInteract(boardState, runState, player, interactCommand, selectedCost, satietyAtStart, quick);
                     break;
                 case UseToolCommand toolCommand:
-                    result = ResolveUseTool(boardState, runState, player, toolCommand, selectedCost, satietyAtStart);
+                    if (groundPickups.GetOption(boardState, runState, playerId, command) != null)
+                        return new RejectedTurnResult(CommandRejectionCode.PickupRequired);
+                    result = ResolveUseTool(boardState, runState, player, toolCommand, selectedCost, satietyAtStart, quick);
                     break;
                 case PickupToolCommand pickupCommand:
-                    result = ResolvePickupTool(boardState, runState, player, pickupCommand, selectedCost, satietyAtStart);
+                    result = ResolvePickupTool(boardState, runState, player, pickupCommand, selectedCost, satietyAtStart, quick);
+                    break;
+                case ManageInventoryCommand inventoryCommand:
+                    result = ResolveManageInventory(boardState, runState, player, inventoryCommand, selectedCost, satietyAtStart);
+                    break;
+                case GroundPickupCommand groundCommand:
+                    result = ResolveGroundPickup(boardState, runState, player, groundCommand, selectedCost, satietyAtStart, quick);
                     break;
                 default:
                     return new RejectedTurnResult(CommandRejectionCode.InvalidCommand);
             }
-            int strength = command is MoveCommand ? noiseProfile?.MovementStrength ?? 0 : 0;
+            int strength = command is MoveCommand || command is GroundPickupCommand composite && composite.Primary is MoveCommand
+                ? noiseProfile?.MovementStrength ?? 0 : 0;
+            if (command is GroundPickupCommand stonePickup && stonePickup.Landing.HasValue) strength = 0;
             if (!result.Accepted || strength == 0)
                 return result;
             boardState.TryGetEntity(playerId, out BoardEntityState currentPlayer);
@@ -99,7 +121,8 @@ namespace HallowBlaze.Core.Turns.Resolution
             BoardState boardState,
             RunState runState,
             BoardEntityState player,
-            MoveCommand command, int selectedCost, int satietyAtStart)
+            MoveCommand command, int selectedCost, int satietyAtStart, GroundPickupCommand pickup = null,
+            GroundTransferPlan pickupPlan = null, QuickUsePlan quick = null)
         {
             GridPosition destination;
             try
@@ -126,25 +149,15 @@ namespace HallowBlaze.Core.Turns.Resolution
             if (boardState.TryGetEntity(BoardLayer.Actor, destination, out _))
                 return new RejectedTurnResult(CommandRejectionCode.Blocked);
 
-            BoardEntityState automaticFood = null;
-            if (boardState.TryGetEntity(BoardLayer.Item, destination, out BoardEntityState item) &&
-                item.Definition.AutomaticFoodReward > 0)
-            {
-                automaticFood = item;
-            }
-
+            var events = new List<GameEvent>();
+            ApplyQuick(boardState, runState, player.Id, quick, events);
             if (!boardState.TryMove(player.Id, destination))
-                return new RejectedTurnResult(CommandRejectionCode.Blocked);
-
-            var events = new List<GameEvent>
-            {
-                new EntityMovedEvent(player.Id, player.Position, destination)
-            };
+                throw new InvalidOperationException("Prevalidated synchronous movement changed during commit.");
+            events.Add(new EntityMovedEvent(player.Id, player.Position, destination));
             PlateGateEventRecorder.Append(boardState, events);
-            if (automaticFood != null)
-            {
-                CollectAutomaticFood(boardState, runState, player.Id, automaticFood, events);
-            }
+            if (pickupPlan?.Landing != null && (noiseProfile?.MovementStrength ?? 0) > 0)
+                events.Add(new NoiseEvent(boardState.EmitNoise(player.Id, destination, noiseProfile.MovementStrength, noiseProfile.MovementLifetimeTurns)));
+            if (pickup != null) ApplyPickup(boardState, runState, player.Id, pickup, pickupPlan, events, quick != null);
             ApplyCost(runState, player.Id, events, selectedCost, satietyAtStart);
             if (runState.Satiety == 0)
             {
@@ -156,12 +169,11 @@ namespace HallowBlaze.Core.Turns.Resolution
             return new AcceptedTurnResult(events);
         }
 
-        private TurnResult ResolveWait(RunState runState, EntityId playerId, int selectedCost, int satietyAtStart)
+        private TurnResult ResolveWait(BoardState boardState, RunState runState, EntityId playerId, int selectedCost, int satietyAtStart, QuickUsePlan quick = null)
         {
-            var events = new List<GameEvent>
-            {
-                new EntityWaitedEvent(playerId)
-            };
+            var events = new List<GameEvent>();
+            ApplyQuick(boardState, runState, playerId, quick, events);
+            events.Add(new EntityWaitedEvent(playerId));
             ApplyCost(runState, playerId, events, selectedCost, satietyAtStart);
             if (runState.Satiety == 0)
                 events.Add(new PlayerStarvedEvent(playerId));
@@ -172,7 +184,7 @@ namespace HallowBlaze.Core.Turns.Resolution
             BoardState boardState,
             RunState runState,
             BoardEntityState player,
-            InteractCommand command, int selectedCost, int satietyAtStart)
+            InteractCommand command, int selectedCost, int satietyAtStart, QuickUsePlan quick = null)
         {
             InteractionAvailability availability = interactions.Validate(boardState, runState, player.Id, command,
                 out BoardEntityState target, out IInteractionAction action);
@@ -186,10 +198,9 @@ namespace HallowBlaze.Core.Turns.Resolution
                 return new RejectedTurnResult(reason);
             }
 
-            var events = new List<GameEvent>
-            {
-                new InteractionPerformedEvent(player.Id, target.Id)
-            };
+            var events = new List<GameEvent>();
+            ApplyQuick(boardState, runState, player.Id, quick, events);
+            events.Add(new InteractionPerformedEvent(player.Id, target.Id));
             action.Apply(boardState, runState, player, target, events);
             PlateGateEventRecorder.Append(boardState, events);
             ApplyCost(runState, player.Id, events, selectedCost, satietyAtStart);
@@ -207,12 +218,14 @@ namespace HallowBlaze.Core.Turns.Resolution
         }
 
         private TurnResult ResolveUseTool(BoardState boardState, RunState runState, BoardEntityState player, UseToolCommand command,
-            int selectedCost, int satietyAtStart)
+            int selectedCost, int satietyAtStart, QuickUsePlan quick = null)
         {
             CommandRejectionCode rejection = tools.Validate(boardState, runState, player.Id, command,
                 out BoardEntityState target, out ToolAction action);
             if (rejection != CommandRejectionCode.None) return new RejectedTurnResult(rejection);
-            var events = new List<GameEvent> { new ToolUsedEvent(player.Id, command, action.DefinitionId) };
+            var events = new List<GameEvent>();
+            ApplyQuick(boardState, runState, player.Id, quick, events);
+            events.Add(new ToolUsedEvent(player.Id, command, action.DefinitionId));
             action.Behavior.Apply(boardState, runState, player, target, events);
             PlateGateEventRecorder.Append(boardState, events);
             if (action.ChargeCost > 0)
@@ -230,10 +243,12 @@ namespace HallowBlaze.Core.Turns.Resolution
         }
 
         private TurnResult ResolvePickupTool(BoardState board, RunState run, BoardEntityState player, PickupToolCommand command,
-            int selectedCost, int satietyAtStart)
+            int selectedCost, int satietyAtStart, QuickUsePlan quick = null)
         {
             CommandRejectionCode rejection = pickups.Validate(board, run, player.Id, command, out GroundToolState ground);
             if (rejection != CommandRejectionCode.None) return new RejectedTurnResult(rejection);
+            var events = new List<GameEvent>();
+            ApplyQuick(board, run, player.Id, quick, events);
             ToolInstanceState old = run.ToolSlots[command.SlotIndex].Instance;
             GroundToolState displaced = old == null ? null : new GroundToolState(ground.EntityId, old.InstanceId, old.DefinitionId, old.Charges);
             bool transferred = old == null ? board.TryRemove(ground.EntityId) : board.TryExchangeGroundTool(ground, displaced);
@@ -241,29 +256,13 @@ namespace HallowBlaze.Core.Turns.Resolution
             var incoming = new ToolInstanceState(ground.InstanceId, ground.DefinitionId, ground.Charges);
             if (old == null) run.EquipTool(command.SlotIndex, incoming);
             else run.ReplaceTool(command.SlotIndex, incoming);
-            var events = new List<GameEvent> { new ToolPickedUpEvent(player.Id, command, displaced) };
+            events.Add(new ToolPickedUpEvent(player.Id, command, displaced));
             if (old == null) events.Add(new ItemCollectedEvent(player.Id, ground.EntityId));
             ApplyCost(run, player.Id, events, selectedCost, satietyAtStart);
             if (noiseProfile != null && noiseProfile.InteractionStrength > 0)
                 events.Add(new NoiseEvent(board.EmitNoise(player.Id, player.Position, noiseProfile.InteractionStrength, noiseProfile.LifetimeTurns)));
             if (run.Satiety == 0) events.Add(new PlayerStarvedEvent(player.Id));
             return new AcceptedTurnResult(events);
-        }
-
-        private static void CollectAutomaticFood(
-            BoardState boardState,
-            RunState runState,
-            EntityId playerId,
-            BoardEntityState item,
-            ICollection<GameEvent> events)
-        {
-            if (!boardState.TryRemove(item.Id))
-                throw new InvalidOperationException("Validated automatic food item could not be removed.");
-
-            int reward = item.Definition.AutomaticFoodReward;
-            ResourceGain gain = AutomaticFoodCompatibility.Apply(runState, reward);
-            events.Add(new ItemCollectedEvent(playerId, item.Id));
-            events.Add(new FoodRestoredEvent(playerId, item.Id, gain.Applied, gain.Wasted));
         }
 
         private static void ApplyCost(

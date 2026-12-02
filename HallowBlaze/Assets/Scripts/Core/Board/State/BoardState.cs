@@ -103,6 +103,7 @@ namespace HallowBlaze.Core.Board.State
             obstacleWork.Remove(id);
             cacheWork.Remove(id);
             groundTools.Remove(id);
+            groundItems.Remove(id);
             pits.Remove(id);
             ReleasePitActor(id);
             listenerNoises.Remove(id);
@@ -133,7 +134,8 @@ namespace HallowBlaze.Core.Board.State
             if (tool == null || !TryGetEntity(tool.EntityId, out BoardEntityState entity) ||
                 entity.Definition.Layer != BoardLayer.Item || !entity.Definition.Kind.Equals(EntityKind.Item) ||
                 entity.Definition.AutomaticFoodReward != 0 || entity.Definition.Traits.IsExit ||
-                entity.Definition.ContentId != tool.DefinitionId || groundTools.ContainsKey(tool.EntityId)) return false;
+                entity.Definition.ContentId != tool.DefinitionId || groundTools.ContainsKey(tool.EntityId) ||
+                groundItems.ContainsKey(tool.EntityId)) return false;
             foreach (GroundToolState existing in groundTools.Values)
                 if (existing.InstanceId == tool.InstanceId) return false;
             groundTools.Add(tool.EntityId, tool);
@@ -203,9 +205,10 @@ namespace HallowBlaze.Core.Board.State
         /// <param name="requiredWork">Positive authored total shared by manual and shovel alternatives.</param>
         /// <param name="rewardDefinition">Non-exit item content, separate from the cache marker definition.</param>
         /// <param name="reward">The exact newly revealed item on completion, otherwise null.</param>
+        /// <param name="instanceId">Stable run/boundary identity predicted by the owning pickup query; null retains board-only compatibility identity.</param>
         /// <returns>False without mutation for a missing/invalid/already revealed source.</returns>
         public bool TryWorkCache(EntityId cacheId, int work, int requiredWork, BoardEntityDefinition rewardDefinition,
-            out CacheRewardItem reward)
+            out CacheRewardItem reward, string instanceId = null)
         {
             if (work <= 0) throw new ArgumentOutOfRangeException(nameof(work));
             if (requiredWork <= 0) throw new ArgumentOutOfRangeException(nameof(requiredWork));
@@ -217,7 +220,7 @@ namespace HallowBlaze.Core.Board.State
                 return false;
             int remaining = requiredWork - Math.Min(requiredWork, GetCacheWork(cacheId));
             if (work < remaining) { cacheWork[cacheId] = requiredWork - remaining + work; return true; }
-            reward = new CacheRewardItem(cache, rewardDefinition);
+            reward = new CacheRewardItem(cache, rewardDefinition, instanceId);
             cacheWork.Remove(cacheId);
             cacheRewards.Add(cacheId, reward);
             entitiesById[cacheId] = reward.Entity;
@@ -469,6 +472,9 @@ namespace HallowBlaze.Core.Board.State
                 clone.cacheWork.Add(progress.Key, progress.Value);
             foreach (var reward in cacheRewards)
                 clone.cacheRewards.Add(reward.Key, reward.Value);
+            foreach (var item in groundItems)
+                clone.groundItems.Add(item.Key, item.Value);
+            clone.PickupRevision = PickupRevision;
             foreach (var tool in groundTools)
                 clone.groundTools.Add(tool.Key, tool.Value);
             clone.nextPitId = nextPitId;
@@ -538,6 +544,35 @@ namespace HallowBlaze.Core.Board.State
             if (nextNoiseId == long.MaxValue)
                 throw new InvalidOperationException("The board noise identifier sequence is exhausted.");
 
+            var noise = new BoardNoise(nextNoiseId, sourceId, position, strength, lifetimeTurns, ComputeAudibleCells(position, strength));
+            activeNoises.Add(noise);
+            nextNoiseId++;
+            foreach (EntityId listenerId in new List<EntityId>(listenerNoises.Keys))
+                if (TryGetEntity(listenerId, out BoardEntityState listener) && noise.IsAudible(listener.Position))
+                    listenerNoises[listenerId] = noise;
+            return noise;
+        }
+
+        /// <summary>Computes the exact emission footprint without allocating an emission ID, aging noise or changing hearing.</summary>
+        /// <param name="position">The in-bounds landing/source cell.</param>
+        /// <param name="strength">Nonnegative orthogonal path budget, using the same terrain/obstacle rules as emission.</param>
+        /// <returns>A detached coordinate-ordered footprint; later board changes cannot alter it.</returns>
+        /// <exception cref="ArgumentOutOfRangeException">The position is outside the board or strength is negative.</exception>
+        public IReadOnlyList<GridPosition> PreviewNoise(GridPosition position, int strength)
+        {
+            Bounds.RequireContains(position);
+            if (strength < 0) throw new ArgumentOutOfRangeException(nameof(strength));
+            var cells = new List<GridPosition>(ComputeAudibleCells(position, strength));
+            cells.Sort((left, right) => left.X != right.X ? left.X.CompareTo(right.X) : left.Y.CompareTo(right.Y));
+            return cells.AsReadOnly();
+        }
+
+        /// <summary>Gets whether a synchronous accepted result can reserve this many monotonically identified emissions.</summary>
+        /// <returns>False for a negative count or exhausted board sequence; this check reserves nothing.</returns>
+        public bool CanEmitNoises(int count) => count >= 0 && count <= long.MaxValue - nextNoiseId;
+
+        private HashSet<GridPosition> ComputeAudibleCells(GridPosition position, int strength)
+        {
             var audibleCells = new HashSet<GridPosition> { position };
             var queue = new Queue<GridPosition>();
             queue.Enqueue(position);
@@ -580,13 +615,7 @@ namespace HallowBlaze.Core.Board.State
                 remainingDistance--;
             }
 
-            var noise = new BoardNoise(nextNoiseId, sourceId, position, strength, lifetimeTurns, audibleCells);
-            activeNoises.Add(noise);
-            nextNoiseId++;
-            foreach (EntityId listenerId in new List<EntityId>(listenerNoises.Keys))
-                if (TryGetEntity(listenerId, out BoardEntityState listener) && noise.IsAudible(listener.Position))
-                    listenerNoises[listenerId] = noise;
-            return noise;
+            return audibleCells;
         }
 
         /// <summary>

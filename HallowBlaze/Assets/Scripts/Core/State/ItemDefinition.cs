@@ -46,6 +46,9 @@ namespace HallowBlaze.Core.State
         public bool QuickPocketEligible { get; }
         /// <summary>Gets the referenced use-effect ID, not a Unity object or executable callback.</summary>
         public string EffectId { get; }
+        /// <summary>Gets the stone-only pile limit; all other definitions remain single-unit items.</summary>
+        public int MaximumQuantity => Id == StoneItemContent.DefinitionId && Width == 1 && Height == 1
+            ? StoneItemContent.MaximumQuantity : 1;
 
         internal static void RequireId(string value, string parameterName)
         {

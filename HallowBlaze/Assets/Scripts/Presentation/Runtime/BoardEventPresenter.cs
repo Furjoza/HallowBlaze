@@ -97,10 +97,11 @@ namespace HallowBlaze.Presentation.Runtime
         /// <param name="interactionInputAllowed">Optional production lifecycle permission for free target selection.</param>
         /// <param name="observeFact">Optional durable knowledge sink invoked only after presenting the corresponding actual noise or Shambler trap.</param>
         /// <param name="observeObservation">Optional typed mechanical observation sink for idempotent Field Notes discovery after actual replay.</param>
+        /// <param name="itemSprite">Optional read-only lookup of existing item sprites; no new asset or definition is created.</param>
         public BoardEventPresenter(BoardRuntime runtime, IRunHud hud, ITurnFeedback feedback,
             IBoardOutcomeSink outcomes, Action<PresentationDiagnostic> diagnostic, float moveDuration = 0.1f,
             EnemyIntentPresenter intents = null, Func<bool> interactionInputAllowed = null, Action<string> observeFact = null,
-            Action<FactObservation> observeObservation = null)
+            Action<FactObservation> observeObservation = null, Func<string, Sprite> itemSprite = null)
         {
             this.runtime = runtime ?? throw new ArgumentNullException(nameof(runtime));
             this.hud = hud ?? throw new ArgumentNullException(nameof(hud));
@@ -131,9 +132,22 @@ namespace HallowBlaze.Presentation.Runtime
                     DiggingDisplay.Refresh();
                     GroundToolsDisplay.Refresh();
                 });
+            InventoryDisplay = new InventorySessionPresenter(runtime, Coordinator, interactionInputAllowed);
+            var quickOwner = new GameObject("Quick pockets") { hideFlags = HideFlags.DontSave };
+            QuickDisplay = quickOwner.AddComponent<QuickPocketPresenter>();
+            QuickDisplay.Bind(runtime, Coordinator, interactionInputAllowed, pocketId => StoneAim.TryOpenPocket(pocketId));
+            var pickupOwner = new GameObject("Ground pickup") { hideFlags = HideFlags.DontSave };
+            PickupDisplay = pickupOwner.AddComponent<GroundPickupPresenter>();
+            PickupDisplay.Bind(runtime, Coordinator, interactionInputAllowed, QuickDisplay.Complete);
+            var aimOwner = new GameObject("Stone target") { hideFlags = HideFlags.DontSave };
+            StoneAim = aimOwner.AddComponent<StoneAimPresenter>();
+            StoneAim.Bind(runtime, this, interactionInputAllowed);
+            var inventoryOwner = new GameObject("Inventory screen") { hideFlags = HideFlags.DontSave };
+            InventoryScreen = inventoryOwner.AddComponent<InventoryScreenPresenter>();
+            InventoryScreen.Bind(runtime, this, interactionInputAllowed, itemSprite);
             var interactionOwner = new GameObject("Board interaction") { hideFlags = HideFlags.DontSave };
             InteractionDisplay = interactionOwner.AddComponent<InteractionPresenter>();
-            InteractionDisplay.Bind(runtime, Coordinator, interactionInputAllowed);
+            InteractionDisplay.Bind(runtime, Coordinator, interactionInputAllowed, command => SubmitAsync(command));
             if (intents != null)
                 intents.Bind(runtime.BoardState, () => disposed || runtime.IsDisposed || runtime.Controller.IsTerminal
                     ? null : runtime.BoardState);
@@ -150,6 +164,12 @@ namespace HallowBlaze.Presentation.Runtime
                 return ShowFeedback(gameEvent);
             });
             Dispatcher.Register<EntityWaitedEvent>((gameEvent, token) => ShowFeedback(gameEvent));
+            Dispatcher.Register<StoneThrownEvent>((gameEvent, token) =>
+            {
+                StoneAim.PresentImpact(gameEvent);
+                RefreshHud();
+                return ShowFeedback(gameEvent);
+            });
             Dispatcher.Register<InteractionPerformedEvent>((gameEvent, token) => ShowFeedback(gameEvent));
             Dispatcher.Register<ToolUsedEvent>((gameEvent, token) => ShowFeedback(gameEvent));
             Dispatcher.Register<ToolChargeSpentEvent>((gameEvent, token) => ShowFeedback(gameEvent));
@@ -190,6 +210,31 @@ namespace HallowBlaze.Presentation.Runtime
                 return Task.CompletedTask;
             });
             Dispatcher.Register<FoodRestoredEvent>((gameEvent, token) => RefreshFood(gameEvent));
+            Dispatcher.Register<GroundPickupResolvedEvent>((gameEvent, token) =>
+            {
+                RefreshHud();
+                if (gameEvent.Applied > 0)
+                    (hud as ITurnResourceGains)?.AddResourceGains(gameEvent.ResourceId == "health" ? gameEvent.Applied : 0,
+                        gameEvent.ResourceId == "satiety" ? gameEvent.Applied : 0);
+                return ShowFeedback(gameEvent);
+            });
+            Dispatcher.Register<InventoryItemActionEvent>((gameEvent, token) =>
+            {
+                RefreshHud();
+                (hud as ITurnResourceGains)?.AddResourceGains(
+                    gameEvent.ResourceId == InventoryItemActionEvent.Health ? gameEvent.Applied : 0,
+                    gameEvent.ResourceId == InventoryItemActionEvent.Satiety ? gameEvent.Applied : 0);
+                return ShowFeedback(gameEvent);
+            });
+            Dispatcher.Register<InventoryCommittedEvent>((gameEvent, token) => ShowFeedback(gameEvent));
+            Dispatcher.Register<QuickItemUsedEvent>((gameEvent, token) =>
+            {
+                RefreshHud();
+                (hud as ITurnResourceGains)?.AddResourceGains(
+                    gameEvent.ResourceId == InventoryItemActionEvent.Health ? gameEvent.Applied : 0,
+                    gameEvent.ResourceId == InventoryItemActionEvent.Satiety ? gameEvent.Applied : 0);
+                return ShowFeedback(gameEvent);
+            });
             Dispatcher.Register<HealthRestoredEvent>((gameEvent, token) =>
             {
                 RefreshHud();
@@ -218,6 +263,12 @@ namespace HallowBlaze.Presentation.Runtime
 
         /// <summary>Gets the one command path borrowing the runtime's existing controller.</summary>
         public CommandPresentationCoordinator Coordinator { get; }
+        /// <summary>Gets the minimal modal bag draft adapter; final B/grid/hotbar presentation belongs to M10.7.</summary>
+        public InventorySessionPresenter InventoryDisplay { get; }
+        /// <summary>Gets the board-owned PC bag/pickup UI; it edits only the existing draft and command proposal owners.</summary>
+        public InventoryScreenPresenter InventoryScreen { get; }
+        /// <summary>Gets the shared free stone-cell target owner for pockets, backpack and ground pickup.</summary>
+        public StoneAimPresenter StoneAim { get; }
         /// <summary>Gets the extensible registry; future concrete events can register handlers before replay.</summary>
         public OrderedEventDispatcher Dispatcher { get; }
         /// <summary>Gets this presenter's owned debug hearing display; snapshots are never recomputed by presentation.</summary>
@@ -244,6 +295,7 @@ namespace HallowBlaze.Presentation.Runtime
         /// </summary>
         public void SynchronizeFromState()
         {
+            StoneAim?.Synchronize();
             (feedback as IPlayerStepAudio)?.StopStep();
             (hud as ITurnResourceGains)?.ClearResourceGains();
             if (disposed || runtime.IsDisposed)
@@ -448,6 +500,29 @@ namespace HallowBlaze.Presentation.Runtime
             return Task.CompletedTask;
         }
 
+        /// <summary>Gets the board-owned pre-command consumable modal.</summary>
+        public GroundPickupPresenter PickupDisplay { get; }
+        /// <summary>Gets the board-owned transient one-pocket selector; it never modifies a bag draft or resolves a free use.</summary>
+        public QuickPocketPresenter QuickDisplay { get; }
+
+        /// <summary>Freezes the selected pocket through any required pickup decision, otherwise submits one composite through the sole coordinator.</summary>
+        public Task<CommandSubmission> SubmitAsync(PlayerCommand command, CancellationToken token = default)
+        {
+            if (disposed || !Coordinator.CanSubmit) return Task.FromResult(new CommandSubmission(CommandSubmissionStatus.Blocked));
+            if (token.IsCancellationRequested) return Task.FromResult(new CommandSubmission(CommandSubmissionStatus.Canceled));
+            if (PickupDisplay.TryOpen(command, QuickDisplay.Selection)) return Task.FromResult(new CommandSubmission(CommandSubmissionStatus.NoCommand));
+            return QuickDisplay.SubmitAsync(command, token);
+        }
+
+        /// <summary>Samples at most one intent only while idle, then routes it through the same pre-command decision path.</summary>
+        public Task<CommandSubmission> SubmitFromAsync(ICommandSource source)
+        {
+            if (disposed || !Coordinator.CanSubmit) return Task.FromResult(new CommandSubmission(CommandSubmissionStatus.Blocked));
+            if (source == null || !source.TryTakeCommand(out PlayerCommand command))
+                return Task.FromResult(new CommandSubmission(CommandSubmissionStatus.NoCommand));
+            return SubmitAsync(command);
+        }
+
         private Task RefreshHud()
         {
             hud.Refresh(runtime.RunState.Health, runtime.RunState.Satiety);
@@ -456,6 +531,11 @@ namespace HallowBlaze.Presentation.Runtime
 
         private Task NotifyOutcome(GameEvent gameEvent)
         {
+            StoneAim.Dispose();
+            InventoryScreen.Dispose();
+            InventoryDisplay.Dispose();
+            QuickDisplay.Dispose();
+            PickupDisplay.Dispose();
             (hud as ITurnResourceGains)?.ClearResourceGains();
             CloseIntents();
             NoiseDisplay.Dispose();
@@ -490,6 +570,31 @@ namespace HallowBlaze.Presentation.Runtime
             if (disposed)
                 return;
             disposed = true;
+            if (StoneAim != null)
+            {
+                StoneAim.Dispose();
+                if (Application.isPlaying) UnityEngine.Object.Destroy(StoneAim.gameObject);
+                else UnityEngine.Object.DestroyImmediate(StoneAim.gameObject);
+            }
+            if (InventoryScreen != null)
+            {
+                InventoryScreen.Dispose();
+                if (Application.isPlaying) UnityEngine.Object.Destroy(InventoryScreen.gameObject);
+                else UnityEngine.Object.DestroyImmediate(InventoryScreen.gameObject);
+            }
+            InventoryDisplay.Dispose();
+            if (QuickDisplay != null)
+            {
+                QuickDisplay.Dispose();
+                if (Application.isPlaying) UnityEngine.Object.Destroy(QuickDisplay.gameObject);
+                else UnityEngine.Object.DestroyImmediate(QuickDisplay.gameObject);
+            }
+            if (PickupDisplay != null)
+            {
+                PickupDisplay.Dispose();
+                if (Application.isPlaying) UnityEngine.Object.Destroy(PickupDisplay.gameObject);
+                else UnityEngine.Object.DestroyImmediate(PickupDisplay.gameObject);
+            }
             Coordinator.Dispose();
             attacks.Dispose();
             CloseIntents();

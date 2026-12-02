@@ -832,6 +832,103 @@ Hałas łączy ruch, narzędzia, przeciwników i puzzle w jeden system. Daje gra
 - Nie ma ukrytego losowego testu „czy zombie usłyszało”.
 - Siła hałasu jest konfigurowalna i czytelnie komunikowana.
 
+### 12.1. Stone-lure prototype - owner decisions
+
+**Status:** `Accepted` on 2026-11-30 for the controlled M5.8-M5.11 prototype.
+
+**Owner amendment (2026-12-02):** Stone impact lifetime is `4`, replacing the initial `2`.
+Only the stone signal changes; movement/interaction noise and enemy cadence remain unchanged.
+Aiming distinguishes orange legal landing outlines from menu-blue hearing outlines (`#32A4A4`);
+the selected cursor remains white when legal and gray when forbidden.
+
+**Owner prototype verdict (2026-12-02):** `Accept` after the corrected owner playtest confirmed
+deliberate diversion/passage and storage into new/existing piles, with an explanation of the
+isolated inaudible landing. The initial incorrect prediction and later hints remain part of
+the evidence, not blind success. This verdict closes M5.11 only; normal-run supply and production
+integration still require a separately approved policy and implementation scope.
+
+**Owner normal-game supply decision (2026-12-02), M5.12:** Stones are ordinary ground items,
+placed on generated boards through the same item-placement and explicit pickup flow as food.
+They are not pushable boulders, food rewards, tool charges or an automatic starting allowance.
+Use the existing `Use now` / `Store` / `Leave`, one-stone throw and stone-only stack rules.
+Keep the existing food/medical supply bands; stone placement must not replace guaranteed food.
+Carried quantities still survive ordinary transitions and Continue without refills. New supply
+uses a new generation version; saved older board identities retain their published placement.
+The following prototype-only distribution restriction records the M5.8-M5.11 boundary;
+this explicit M5.12 decision now authorizes ordinary ground supply, not a new loot subsystem.
+Implementation and its focused validation remain M5.12, not an already completed rollout.
+
+- A stone lands on an empty walkable cell other than the player's cell, at Manhattan distance
+	at most `3`. Intermediate obstacles do not block the throw. Occupied, obstructed, missing,
+	nonwalkable and out-of-bounds landing cells reject without cost.
+- The landing emits one noise with strength `4` and lifetime `4`, using the existing noise
+	propagation and accepted-command aging rules: creation does not age the new noise; each
+	subsequent accepted command ages it once before the enemy phase. Rejection ages nothing.
+	There is no additional throw-origin emission, damage or stun.
+	A Listener executes its already locked action before a new signal affects its next plan;
+	later audible noise replaces its memory under section 11.3.2. Shamblers remain unchanged.
+- Stones are carried items, not tools or a new run-level counter. A stone pile occupies `1x1`
+	main-grid cells and holds `1..5` stones. Each side pocket may also hold one pile of up to `5`.
+	This is an owner-approved stone-only exception
+	to section 27.4's no-stack baseline, not permission for general item stacking.
+- Pocket use throws one stone before one otherwise ordinary non-inventory primary command,
+	under section 27.8's atomic one-item/one-cost/one-enemy-phase budget. A throw alone pairs with
+	`Wait`. Landing legality and range use the player's pre-primary position. A later movement
+	or interaction emission in that same accepted result may supersede the lure for listeners
+	that hear it. An invalid primary or landing rejects the entire proposal without consumption.
+- In `B`, throwing is one ordered `Use` action under section 27.7. Up to two throws, including
+	two units from one pile, may share that paid session. Both targets are selected in the draft
+	before `Finish`; all effects and the final layout are validated before any mutation. Each
+	accepted throw emits in action order; the last audible emission wins. Other item actions
+	retain the same two-action total. A stone is never silently converted into health or satiety.
+- Stones on the ground use `Use now` / `Store` / `Leave`. `Use now` selects a legal landing from
+	the post-primary player cell and throws one unit after the entry/reveal effect but before
+	the single action cost and enemy phase. A remainder stays on that ground identity. Invalid
+	aiming and cancellation are free. The normal entry-only reoffer rule remains unchanged.
+- `Store` into an explicitly selected existing stone pile transfers as many units as fit up
+	to `5`; excess stays on the same ground identity. An empty valid anchor receives the pile
+	under the existing transfer contract. Full piles, unavailable anchors and stale quantities
+	reject without loss or a fallback placement. No automatic global packing or merging occurs.
+- Merging and splitting stone piles are reorganization within one paid bag session, not extra
+	item actions. They preserve the total quantity after its ordered uses/discards. A merge
+	keeps the chosen destination identity and removes an emptied source; a split creates a fresh
+	stable run-local identity only on accepted commit. Preview allocates no authoritative IDs.
+	`Discard` destroys the entire selected pile. Quantity zero is represented by removing the
+	item, never by an owned empty pile. Non-stone items retain quantity `1` and their old behavior.
+- Item quantities and any split-identity allocation state are run-owned and versioned with
+	the run save. Migrate every older carried item to quantity `1` without granting stones or
+	changing its identity, resources, travel, RNG or profile. Reject malformed quantities,
+	non-stone stacks and incompatible content; exercise isolated backup/recovery behavior.
+	Preview and rejected commands mutate neither quantities, allocation state nor revision.
+- Ordinary board/route transitions preserve committed piles without refills. Continue restores
+	the existing stable checkpoint, including its exact quantities, without a separate grant;
+	unsaved local turns retain the existing checkpoint rollback semantics. Death/victory/new run
+	discard old inventory without erasing profile knowledge. No exact-turn resume is introduced.
+- The controlled puzzle starts with `3` stones: one in each pocket and one in the main grid.
+	Explicit test-ground piles exercise collection and stacking. Throwing consumes a unit and
+	never creates a recoverable landing item. No automatic refill, normal-run starting supply,
+	production drop, generator change or mandatory stone-dependent exit is authorized.
+- M5.11 uses one actual playtest with the owner as explicitly limited prototype evidence.
+	Before revealing outcomes, the participant predicts locked-action versus next-plan timing
+	and chooses an audible landing; then deliberately passes the Listener and explains an
+	inaudible or overwritten lure. Record actual attempts, quantities, costs and explanations,
+	followed by a dated owner `Accept`, `Revise` or `Defer`. This is not a cohort success-rate
+	estimate, and automated tests cannot provide the human observations or verdict.
+
+The accepted timing examples assume the Listener starts with a locked `Wait`, unless noted.
+All accepted rows pay one centrally sampled cost (`1` or `2` satiety), never a per-stone cost.
+
+| Proposal | Quantity and immediate effects | Locked opportunity | Next plan |
+| --- | --- | --- | --- |
+| Pocket throw + `Wait`, audible landing | Spend one; one strength-4/lifetime-4 landing emission | Executes the already shown `Wait` | Investigates that landing if still active and reachable |
+| Audible throw with an existing locked investigation | Spend one; new landing memory replaces the old signal | Executes the original recorded step, or blocks under its original rule | Uses the new landing; no execution-time retargeting |
+| Inaudible throw + `Wait` | Spend one; old unexpired hearing memory remains | Original opportunity only | Old memory, or `Wait` if none |
+| Pocket throw + later audible step | Spend one; impact, then normal movement noise | Original opportunity only | The later heard step wins; an unheard step does not replace the impact |
+| Two bag throws in one `Finish` | Spend two; emit in action order; one bag turn | One original opportunity, not two | Latest audible impact wins |
+| Out-of-range/blocked/stale/depleted throw or invalid primary | Spend zero; no effect, emission, aging, revision or cost | Not executed | Unchanged |
+| Latest heard signal expires | No older signal is resurrected | A recorded investigation may explicitly block | `Wait` unless a newer active signal was heard |
+| Shambler near an audible impact | Throw still spends one normally | Its original pursuit/rest/attack rule | Ordinary Shambler planning, never stone attraction |
+
 ## 13. Narzędzia
 
 ### 13.1. Ogólna rola
@@ -1482,7 +1579,7 @@ Poniższe pytania mają status **Open**. Agent nie może rozstrzygnąć ich sam,
 | ID | Decyzja właściciela | Warunek ponownego otwarcia |
 | --- | --- | --- |
 | O-002 | 2026-09-27 — po nagrodzie i koszcie najpierw rozstrzygana jest śmierć z głodu; martwy gracz nie kończy planszy, nawet jeśli akcja weszła na wyjście. | Osobna decyzja produktowa zmieniająca priorytet terminalnych wyników tej samej akcji. |
-| O-003 | 2026-09-27 — until M9, food is collected automatically on entry and resolved before the action cost; tools require conscious interaction. M9 replaces only the food/consumable pickup rule with section 27.6. | A separate product decision changing conscious tool pickup or the accepted M9 transfer semantics. |
+| O-003 | 2026-09-27: automatic food on entry was the pre-inventory transition. M10.5 replaces that runtime path with section 27.6's pre-command Use now / Store / Leave decision; effects still precede the preselected cost. Conscious tool pickup remains separate equipment behavior. | A separate product decision changing conscious tool pickup or section 27.6 transfer semantics. |
 | O-004 | 2026-09-08 — PC jest platformą referencyjną dla vertical slice. Mobile ma zachować tę samą semantykę po ustabilizowaniu interakcji. | Osobna decyzja produktowa zmieniająca platformę referencyjną lub wymagająca równorzędnej walidacji filesystemu na mobile. |
 | O-005 | 2026-08-27 — leaderboard online nie jest częścią bieżącego projektu; najpierw powstaje prywatne podsumowanie wyprawy. Usuniętej integracji Dreamlo nie przywracamy, a rotację starej wartości właściciel świadomie odkłada. | Osobna decyzja produktowa o ponownym wprowadzeniu funkcji online; wtedy wymagane są nowy model bezpieczeństwa, nowa integracja i poświadczenia, bez ponownego użycia historycznej wartości. |
 | O-006 | 2026-09-09 — `Exit to Menu` zachowuje poprawny run save dla `Continue`; trwałe porzucenie jest osobną, jednoznaczną akcją. | Osobna decyzja produktowa zmieniająca oczekiwania gracza wobec wznowienia lub zamknięcia runu. |
@@ -1883,6 +1980,7 @@ The atlas becomes tangible metaprogression when repeated travel improves a usefu
 - Every run starts with a spatial backpack whose main area is a fixed `3×3` grid. The initial M9 configuration starts it empty; future starting contents remain explicit run configuration rather than hidden UI state.
 - Carried consumable items are rectangular and have immutable definition IDs plus run-local instance IDs.
 - Initial M9 supports fixed orientation only: no rotation, irregular shapes, or stacks. A berry bundle is one `1×1` item rather than a stack system.
+- **Stone-only amendment (2026-11-30):** Section 12.1 permits `1x1` stone piles of `1..5` units in the main grid or one side pocket. All other items retain quantity `1`; the existing topology and two tool slots are unchanged.
 - Two side pockets each hold exactly one eligible item. A pocket item must be `QuickPocketEligible`, one cell wide, and one to three cells tall; a `1×1` item still occupies the whole pocket.
 - The two generic tool slots remain separate from the bag and pockets.
 - Initial M9 has no bag expansion, weight, crafting, spoilage, rarity affixes, or drop-to-ground command.

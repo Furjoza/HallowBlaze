@@ -33,6 +33,41 @@ namespace HallowBlaze.Tests.EditMode
         }
 
         [Test]
+        public void StonePilesContinueAndRecoveryRetainExactQuantitiesAllocationAndProfile()
+        {
+            RunState run = StoneLureTests.NewRun(5);
+            var store = new FileSystemSaveStore(testRootPath, inventoryContent: run.InventoryContent);
+            ProfileState profile = CreateProfile("stone-owner");
+            profile.DiscoverFact("stone-kept-fact");
+            Assert.That(store.SaveProfile(profile).IsSuccess, Is.True);
+            string profileBefore = File.ReadAllText(Path.Combine(testRootPath, "profile.json"));
+            Assert.That(store.SaveRun(run).IsSuccess, Is.True);
+            string previous = PersistenceJsonSerializer.SerializeRun(run);
+            var draft = new InventoryDraft(run);
+            Assert.That(draft.TrySplit("pile", 2, InventoryContainer.MainGrid), Is.True);
+            Assert.That(draft.TryStage(InventoryItemActionKind.Use, "pile", new GridPosition(3, 1)), Is.True);
+            Assert.That(new TurnController(StoneLureTests.NewBoard(), run, StoneLureTests.PlayerId).Resolve(draft.CreateCommand()).Accepted, Is.True);
+            Assert.That(store.SaveRun(run).IsSuccess, Is.True);
+            string current = PersistenceJsonSerializer.SerializeRun(run);
+            for (int attempt = 0; attempt < 3; attempt++)
+            {
+                RunState loaded = store.LoadRun().Data;
+                Assert.That(PersistenceJsonSerializer.SerializeRun(loaded), Is.EqualTo(current));
+                Assert.That(loaded.Inventory.Placements.Sum(value => value.Item.Quantity), Is.EqualTo(4));
+                Assert.That(loaded.ItemSplitSequence, Is.EqualTo(1));
+            }
+            File.WriteAllText(Path.Combine(testRootPath, "run.json"), "{broken");
+            SaveStoreResult<RunState> recovered = store.LoadRun();
+            Assert.That(recovered.Type, Is.EqualTo(SaveStoreResultType.Recovered));
+            Assert.That(PersistenceJsonSerializer.SerializeRun(recovered.Data), Is.EqualTo(previous));
+            Assert.That(File.ReadAllText(Path.Combine(testRootPath, "profile.json")), Is.EqualTo(profileBefore));
+            var fresh = new RunState("new-stone-run", 59, new RunStateConfiguration(100, 100, 0, "start", inventoryContent: run.InventoryContent));
+            Assert.That(fresh.Inventory.Placements, Is.Empty);
+            Assert.That(fresh.ItemSplitSequence, Is.Zero);
+            Assert.That(File.ReadAllText(Path.Combine(testRootPath, "profile.json")), Is.EqualTo(profileBefore));
+        }
+
+        [Test]
         public void SaveAndLoadKeepProfileAndRunInSeparateFiles()
         {
             FileSystemSaveStore store = new FileSystemSaveStore(testRootPath);
@@ -243,7 +278,7 @@ namespace HallowBlaze.Tests.EditMode
             Assert.That(restored.ToolSlots[0].Instance.InstanceId, Is.EqualTo(tool.InstanceId));
             Assert.That(restored.ToolSlots[0].Instance.Charges, Is.EqualTo(2));
             Assert.That(restored.Satiety, Is.EqualTo(run.Satiety));
-            Assert.That(File.ReadAllText(Path.Combine(testRootPath, "run.json")), Does.Contain("\"schemaVersion\": 8"));
+            Assert.That(File.ReadAllText(Path.Combine(testRootPath, "run.json")), Does.Contain("\"schemaVersion\": 9"));
             Assert.That(controller.Resolve(command).Accepted, Is.False);
             Assert.That(run.ToolSlots[0].Instance.Charges, Is.EqualTo(2));
         }
@@ -294,7 +329,7 @@ namespace HallowBlaze.Tests.EditMode
             Assert.That(migrated.TravelHistory.All(entry => entry.EdgeId == null && entry.LegId == null), Is.True);
             Assert.That(File.ReadAllText(runPath), Is.EqualTo(legacy), "Reading must not rewrite an old file.");
             Assert.That(store.SaveRun(migrated).IsSuccess, Is.True);
-            Assert.That(File.ReadAllText(runPath), Does.Contain("\"schemaVersion\": 8")
+            Assert.That(File.ReadAllText(runPath), Does.Contain("\"schemaVersion\": 9")
                 .And.Contain(RunState.LegacyRandomAlgorithmId));
             Assert.That(File.ReadAllText(Path.Combine(testRootPath, "run.backup.json")), Is.EqualTo(legacy));
             Assert.That(File.ReadAllBytes(profilePath), Is.EqualTo(profileBytes));
@@ -540,7 +575,7 @@ namespace HallowBlaze.Tests.EditMode
             string backupPath = Path.Combine(testRootPath, "run.backup.json");
             string backup = File.ReadAllText(backupPath);
             var document = Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(currentPath));
-            document["schemaVersion"] = 9;
+            document["schemaVersion"] = 10;
             string future = document.ToString();
             File.WriteAllText(currentPath, future);
             Assert.That(store.LoadRun().Type, Is.EqualTo(SaveStoreResultType.UnsupportedFutureSchema));
