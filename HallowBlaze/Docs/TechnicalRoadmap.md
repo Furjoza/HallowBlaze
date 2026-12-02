@@ -5389,6 +5389,38 @@ Owner-approved scope amendment (2026-11-30): `Assets/Scripts/Presentation/Runtim
 
 **Acceptance and next action (2026-12-02):** Accept applies only to this finite-supply prototype. Propose a separately approved optional production-supply/integration task: decide which existing supply sources may offer stones and their quantity/budget policy, then reuse the existing pickup, stack and throw paths. Its closed scope must include deterministic source/budget tests, no grants or refills on Continue, compatible committed inventory and a tool-free mandatory-exit regression. The supply policy is an unresolved owner decision; no generator, drop rate, starting grant, new branch for implementation or production rollout is activated by this closeout.
 
+**Follow-up decision (2026-12-02):** The owner resolved the source question: stones simply lie on the ground like food. M5.12 below is the concrete normal-game integration task. No separate source-system design or new prototype verdict is required. This later decision does not rewrite the limited acceptance of M5.11.
+
+---
+
+## `M5.12` - Ordinary Ground Stones In Normal Games
+
+**Status:** `Planned` (2026-12-02) - owner-approved next task; repository and scope preparation only, implementation not started.
+**Priority:** P1 after M5.11; the owner explicitly requested this continuation.
+**Related contract:** Section 12.1, the 2026-12-02 normal-game supply decision, and the existing item/pickup rules.
+
+**Rationale:** The accepted throw already works. Normal play needs actual stones on the ground, not another supply mechanic or a test-only grant.
+
+**Current behavior:** The isolated M5.11 fixture contains collectible piles. The ordinary generated-board catalog and configuration do not yet place `consumable.stone`; registering its use effect alone does not make it appear in normal games. M5.8-M5.11 remain Done.
+
+**Expected outcome:** A normal generated board can contain visible stone pickups. The player can leave them, store them in a new slot or existing stone pile, and throw them through the already accepted pocket/bag/ground flow.
+
+**Scope:** Register the existing stable stone definition as an ordinary Item-layer resource, and place it through the existing resource-budget/placement pipeline alongside food. Use a separate stone count band so existing food and medical bands remain unchanged. Start with ordinary single-stone pickups; carried piles retain the accepted 1..5 capacity. Record the small configurable spawn-count range with the implementation rather than introducing another distribution subsystem. Use deterministic gameplay generation and the existing item manifest/identity. Provide a small-stone visual distinct from pushable boulders in normal board materialization, without depending on test fixture code. Advance the ordinary generation version for the new distribution and preserve all published older versions and fallbacks.
+
+**Non-goals:** A free starting inventory, refills on board entry or Continue, special fixed sources, crafting, mining, enemy drops, recoverable thrown stones, a new equipment slot, changes to food rewards or budgets, altered enemy AI, or another targeting/pickup system. Stones cannot become required for a mandatory exit. Do not reopen M5.8-M5.11 or unrelated inventory/route tasks.
+
+**Dependencies:** M5.8-M5.11 Done, including the owner's Accept verdict. Reuse the current stone item/effect, stack, persistence and ground-pickup implementations.
+
+**Allowed file area:** Closed initial project-relative implementation scope: `Assets/Scripts/Presentation/Runtime/OrdinaryBoardContent.cs`, `Assets/Scripts/Presentation/Runtime/GroundPickupContent.cs`, `Assets/Scripts/BoardManager.cs`, `Assets/Scripts/Core/Generation/OrdinaryBoardGenerator.cs`, `Assets/Scripts/Core/Generation/Pipeline/BoardGenerationPipeline.cs`, `Assets/Scripts/Core/Generation/Pipeline/OrdinaryBoardFallbacks.cs`; existing `Assets/Tests/EditMode/OrdinaryBoardGeneratorTests.cs`, `Assets/Tests/EditMode/BoardGenerationPipelineTests.cs`, `Assets/Tests/EditMode/BoardGenerationSeedSeriesTests.cs`, `Assets/Tests/EditMode/PersistenceDtoTests.cs` and `Assets/Tests/PlayMode/StoneLurePresentationTests.cs`; `Docs/GameDesignContract.md`, `Docs/BoardGeneration.md`, `Docs/Testing.md` and this roadmap. A minimal new runtime pile-view helper and its Unity-generated meta may be added only if needed to keep collectible presentation reusable. Enumerate its exact path before the first implementation edit. No scene/prefab, package, ProjectSettings or protected agent-configuration changes are included. Any additional owner must be identified and explicitly added to scope before editing, not changed opportunistically.
+
+**Acceptance criteria:** New-version normal boards actually contain stones when their configured count requests them, on reachable walkable cells without overlapping actors, obstacles or other items. Counts, IDs and the resource manifest agree, including retry/fallback output. Stone placement leaves existing food/medical bands and their rewards unchanged. Entering a stone cell uses the same conscious pickup decision as food; Use now consumes one, Store fills a named new/existing pile up to five, excess retains its ground identity, and Leave/cancel/stale/rejected decisions lose nothing. Collected stones can be thrown from the existing interfaces, with range 3, strength 4 and lifetime 4. Collectible art cannot be mistaken for a full-cell pushable boulder. Continue preserves old generation identities and committed inventory without adding or refilling stones. Ordinary exits remain reachable with no stones.
+
+**Test plan:** Focused EditMode deterministic repeated seeds, manifest/count/placement assertions, unchanged food bands, representative ordinary segments and valid fallback output; retain old-version generation fixtures. Focused PlayMode on an actual normal generated board covers visible stone pickup, Store into empty/existing piles, partial remainder, Leave/cancel and one throw through the real coordinator. Check current save round-trip/Continue and no-grant behavior using isolated storage. Include desktop/portrait visuals and an ordinary tool-free exit regression. Do not run full authoring-window suites or a new benchmark as a substitute for these checks.
+
+**Save and compatibility impact:** Reuse the existing run schema 9 quantities and split identities; no profile change, player-save reset or new checkpoint is planned. New generation is versioned independently so a saved older board does not silently acquire a different layout or supply. If implementation reveals a required persistence-format change, stop and agree that change before writing it.
+
+**Required evidence:** Exact configured stone count range, new/retained generation versions, deterministic seeds and fallback results, food-band preservation, real normal-game pickup/throw/Continue evidence, focused test counts and current visual checks. Lead implements and validates; independent read-only review follows when available, otherwise disclose the existing review-service failure and explicit self-review. Implementation must not be reported Done merely because this card or its branch exists.
+
 ---
 
 # M6 — Landmark z głazami, płytami i bramami
