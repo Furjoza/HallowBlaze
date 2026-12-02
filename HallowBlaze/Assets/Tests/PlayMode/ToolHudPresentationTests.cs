@@ -26,7 +26,9 @@ namespace HallowBlaze.Tests.PlayMode
             {
                 Assert.That(hud.GetSlotText(0), Is.EqualTo("Axe"));
                 Assert.That(hud.GetSlotText(1), Is.EqualTo("Axe"));
-                Assert.That(hud.Root.GetComponentsInChildren<Button>(), Is.Empty);
+                Assert.That(hud.Root.GetComponentsInChildren<Button>(), Has.Length.EqualTo(3));
+                Assert.That(hud.Root.GetComponentsInChildren<Button>().All(button => !button.interactable), Is.True,
+                    "Unbound pocket/B controls cannot submit any command.");
                 Assert.That(run.TrySpendToolCharge(0, first.InstanceId), Is.True);
                 hud.Refresh();
                 Assert.That(hud.GetSlotText(0), Is.EqualTo("Axe"));
@@ -88,7 +90,7 @@ namespace HallowBlaze.Tests.PlayMode
             Assert.Throws<ArgumentNullException>(() => AxeContent.ReadRules("{}"));
         }
 
-        /// <summary>Both populated slot labels render in a bounded top band at desktop and narrow portrait dimensions.</summary>
+        /// <summary>Four hotbar cells render in the bottom band at desktop and narrow portrait dimensions.</summary>
         [TestCase(1280, 720)]
         [TestCase(320, 640)]
         public void TwoSlotHudRendersReadableLabelsAtDesktopAndPortraitSizes(int width, int height)
@@ -125,9 +127,11 @@ namespace HallowBlaze.Tests.PlayMode
                     for (int slot = 0; slot < RunState.ToolSlotCount; slot++)
                     {
                         int bright = 0;
-                        int start = Mathf.RoundToInt(hud.Bounds.xMin + slot * hud.Bounds.width / 2f);
-                        int end = Mathf.RoundToInt(hud.Bounds.xMin + (slot + 1) * hud.Bounds.width / 2f);
-                        for (int vertical = height - 60; vertical < height - 8; vertical++)
+                        RectTransform rect = (RectTransform)hud.Root.transform.Find("Generic tool slot " + (slot + 1));
+                        var corners = new Vector3[4]; rect.GetWorldCorners(corners);
+                        int start = Mathf.RoundToInt(RectTransformUtility.WorldToScreenPoint(camera, corners[0]).x);
+                        int end = Mathf.RoundToInt(RectTransformUtility.WorldToScreenPoint(camera, corners[2]).x);
+                        for (int vertical = 8; vertical < 64; vertical++)
                             for (int horizontal = start; horizontal < end; horizontal++)
                             {
                                 Color color = pixels.GetPixel(horizontal, vertical);

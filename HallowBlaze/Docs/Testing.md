@@ -1,5 +1,904 @@
 # HallowBlaze Testing
 
+## M5.11 Playable Stone Passage And Owner Protocol
+
+**Status: Done, 2026-12-02. Owner verdict: Accept for the controlled prototype.** The owner
+confirmed deliberate diversion and passage, legal-cell throwing, and storage into new and
+existing piles. The completed isolated session records the real exit and finite costs; the
+owner explained the inaudible isolated-cell variant. The initial incorrect prediction and
+blocked attempt remain recorded below. This is informed single-owner evidence after feedback
+and fixes, not a blind study or authorization for production supply.
+
+### Reproducible Setup
+
+Use the Editor menu **HallowBlaze > Stone Prototype > Start**. Saved scenes, an empty
+Untitled scene, a camera-bearing Untitled scene and unsaved edits do not require a save.
+The launcher refuses another play/recovery owner and requires Unity's Reload Scene option;
+it never silently changes that option. It prepares the existing external
+`BoardAuthoringTestContext` without opening, closing, replacing or saving any Edit Mode scene.
+Unity preserves the original Editor scene setup and uses the existing Main scene as a controlled
+Play Mode entry point. Before Awake, the bootstrap disables that copy's roots, including the
+normal gameplay bootstrap; only after EnteredPlayMode does it create and activate the disposable
+fixture scene. Original additive scenes are not started alongside it. Stop restores the original
+scene contents, active scene, dirty flags and previous Play
+Mode start scene. Recovery checks that state instead of reopening files or replacing Untitled
+with an empty scene. A mismatch retains recovery metadata and reports an error, without
+saving or closing scenes. No scene, prefab, project-setting or player-profile write is needed.
+It uses the actual `LegacyBoardRuntimeComposer`, `BoardEventPresenter`, `PcCommandSource`,
+inventory/hotbar/aim owners and ordinary Listener AI, not a fixture resolver or planner.
+The authoring catalog is unchanged; the fixture supplies the existing Listener archetype.
+
+Coordinates are `x.y`, horizontal then vertical. Seed 511, health 100, satiety 100, no tools:
+
+| State | Exact initial value |
+| --- | --- |
+| Player | 1.2 |
+| Listener | 3.2, locked Wait |
+| Mandatory passage/exit | Corridor 1.2 through 6.2; exit 6.2 |
+| Audible lure alcove | 3.3 |
+| Legal isolated landing | 1.4; surrounded by walls, no audible route to the Listener |
+| Left/right pockets | One stone each, `puzzle.left` / `puzzle.right` |
+| Bag | One stone, `puzzle.bag`, anchor 0.0 |
+| Ground | Three at 2.2, two at 5.2; normal explicit pickup decisions |
+
+An automated witness throws the left stone to 3.3 with Wait, then makes five East moves,
+choosing Leave at the two ground prompts. The Listener first executes its locked Wait,
+then the announced step into 3.3 opens the passage. Later movement may replace the lure
+using normal hearing, without retroactively changing the executed announcement. Actual
+result: six paid turns, health 100, satiety 94, two carried stones, one StoneThrown and the
+real exit event. This is a reproducible technical solution, not an observed owner attempt.
+
+The same layout supports an inaudible throw to 1.4 and an audible throw followed by a newer
+East footstep at 2.2. The latter replaces investigation memory only for the next plan.
+Invalid landing and zero-stock commands reject for free; a selected ground Store transfers
+three units to the explicitly selected pocket in one entry turn. No automatic refill occurs.
+
+### Actual Automated Evidence
+
+Unity 6000.3.21f1 CLI/Pipeline, external temporary reports, zero failed/skipped/inconclusive:
+
+| Report | Actual result | Scope |
+| --- | --- | --- |
+| `m511-scene-edit-bootstrap.xml` | 43/43 passed | Stone mechanics, seven scene-reload guards, cancel/admission failure, four real Untitled round trips and named plus dirty-additive preservation |
+| `m511-four-turns-domain-live.json` | 44/44 passed in the live aggregate | Current four-turn stone mechanics plus the existing scene checks; Pipeline retains only 17 detailed cases across domain reloads |
+| `m511-collectible-piles-play-live.json` | 23/23 passed, all detailed results present | Current shared aiming, full passage, two-color raster, counted collectible piles, partial ground use and complete collection |
+
+The new `ListenerFollowsFourTurnStoneUntilExpirationWithoutNewNoise` case also passed by
+itself, 1/1, before the full EditMode run. It preserves the initial locked Wait, executes three
+investigation steps toward the same noise with no fresh emissions, then loses the expired
+signal. The three pocket-quantity cases now check 4 -> 3 -> 2 -> 1 -> expiry and verify that a
+rejected stale command does not age the signal. The complete historical scene XML remains
+available; the current live aggregate is not represented as a new complete XML report.
+
+Earlier unchanged-production evidence remains `m511-domain-self-reviewed-final.xml`, 41/41:
+the then-current StoneLure 35, ordinary production fallback/budget cases 5 and real tool-free
+radio-tower fallback 1. The 2026-12-01 cursor repair changed only presentation. The 2026-12-02
+owner amendment changes stone noise lifetime, leaving AI, persistence and content distribution
+unchanged.
+
+Final logs have no compiler, unhandled, reference or GUI errors. Raster checks use actual
+player/enemy/floor/wall/stone-placeholder/exit art at 1280x720 and 360x640, nonblank markers
+and actor viewport bounds. Captures are external (`HB-M511-puzzle-*.png`). No authoring-window,
+full-suite, benchmark, production-distribution or human-readability gate is claimed.
+
+The owner sandbox test caught an initial legacy seed request on an active leg. That path now
+uses the existing addressed `BoardRequest.CreateFromRun`; the identical 22-case filter passed
+after correction. The temporary sandbox log records real event snapshots and sampled walking
+commands; it is not a portable replay or a fabricated observation sheet. The initial resource
+grant exists only in this explicit disposable fixture and never on Continue or normal new runs.
+
+### Editor Scene Ownership
+
+The 2026-12-01 owner setup exposed two technical defects before gameplay began: copying an
+animated prefab's empty base sprite hid the Listener, and requiring a saved/empty scene kept
+blocking the launcher. The fixture now takes an existing authored animation frame and raster
+checks require non-null actor sprites and nonzero bounds. No new art or prefab edit is needed.
+
+The scene fix preserves Unity's native Edit/Play/Edit boundary. A scene's empty path does not
+mean it is dirty, and an empty scene may still be dirty. Neither condition licenses discarding
+contents or an automatic save. Do not call NewScene in Edit Mode to prepare a temporary play
+session. BeforeSceneLoad can find loaded-but-inactive objects with FindObjectsInactive.Include;
+SceneManager root enumeration and a scene.IsValid filter are not reliable isolation guards at
+that stage. Create the playable fixture only after entry, when assigning its active scene works.
+Use one controlled start scene: allowing original additive scenes to load independently let
+their gameplay bootstrap claim the sandbox before the fixture. The existing Main asset is
+borrowed read-only and its runtime roots are disabled before Awake; no permanent empty scene
+or project-setting change solves that ownership problem.
+
+Direct native smoke verified dirty Untitled plus its original Main Camera -> one Puzzle camera
+in the fixture scene -> Stop -> the original active camera, empty path and dirty flag, with no
+save and no remaining launch lock. The four clean/dirty x empty/default-camera real UTF cycles
+passed 4/4 (`m511-scene-cycles-final.json`), including camera values and prior start scene.
+The final full XML passed 43/43, including the additional named Main plus dirty unnamed additive
+case, which checks that normal GameManager components stay inactive. Cancel and injected failed
+Play admission retain the same objects, dirty state, prior start scene and no launch lock.
+These are technical observations, not the owner's comprehension result. The temporary
+EmptyScene created during setup was removed with its meta through AssetDatabase, with owner
+approval, because it was only a workaround and is not required by the verified launcher.
+
+UTF has its own save-scene preflight before test execution. Run the runner from a clean saved
+scene and construct dirty/Untitled cases inside the regression; never ask an owner to save
+their working scene solely for that test infrastructure. Avoid live eval/console requests
+during a domain transition: a Pipeline main-thread timeout is an actual unexpected test log,
+not an error to suppress with LogAssert or convert to a passed assertion. Pipeline also returned
+an aggregate 42/43 while retaining only 17 detailed cases after domain reloads; the complete
+batch XML identified the additive bootstrap conflict, which was corrected and rerun to 43/43.
+
+### Owner Aiming Feedback
+
+On 2026-12-01 the owner reported an actual enemy response to a thrown stone, but the cursor
+disappeared over forbidden cells. The owner clarified that the white sideways U marks appeared
+while aiming, not after impact. Render drew the cursor only when a legal landing preview
+existed; the range outlines also had four vertices with loop disabled, leaving one side open.
+
+The shared presenter now draws a larger white cursor on legal cells and an opaque gray cursor
+on illegal cells, including occupied ground piles. Movement stops at board bounds instead of
+losing the cursor off-board. Both Throw and Ready are disabled for illegal cells. Range and
+hearing outlines are closed; accepted impact rendering is unchanged.
+
+The existing desktop/portrait raster test now checks the actual cursor pixels at 1280x720 and
+320x480 for legal, actor-occupied, stone-occupied and out-of-range cells. It also checks closed
+outlines, retained selection at both board edges, disabled confirmation and unchanged saved
+state/resolution count. External captures are `HB-M511-cursor-*.png`. The first expanded run
+failed because the test retained its illegal selection between sizes; resetting the selection
+at each size fixed that test isolation defect without weakening assertions. The focused case
+and final full 22-case PlayMode filter passed after the board-boundary correction.
+
+### Owner Color And Lifetime Tuning
+
+On 2026-12-02 the owner requested distinct range/hearing colors and a longer signal. Legal
+landing outlines are orange; hearing uses the menu-button blue accent, RGB 50/164/164
+(`#32A4A4`). The white legal cursor and gray forbidden cursor remain distinct. Both raster
+tests require visible orange, blue and white pixels at desktop and portrait sizes. The header
+reads range, strength and lifetime from `StoneThrowQuery`, and the raster regression requires
+`Noise 4/4t` rather than the old hardcoded `4/2t`.
+
+Stone impact lifetime is now four accepted commands, excluding creation. The existing aging
+order, rejected-command behavior, locked-intent execution and later-noise replacement remain
+unchanged. This does not change enemy cadence: the noise-driven Listener and the pursuit/rest
+Shambler retain their existing rules. The isolated Listener regression demonstrates three
+consecutive investigation steps under an otherwise silent four-turn lure, not a new AI rule.
+
+The live Editor initially failed to discover the new test before importing scripts. Zero
+executed cases were not accepted as validation. After AssetDatabase.Refresh, a compiled-assembly
+probe confirmed lifetime 4 and the new test method; the 1-case, 44-case aggregate and final
+22-case presentation results above were obtained against that current assembly.
+
+### Predeclared Moderation
+
+One owner session is accepted as explicitly limited evidence. The owner has already received
+the rule explanation and technical witness sequence; this is not a blind comprehension study.
+Do not infer a population success rate or close historical M4.9/M6.6/M8.8 human gates.
+
+1. Before confirming the first chosen landing, record the predicted current locked action,
+    the next Listener plan and why the chosen cell is audible or inaudible. Do not reveal the
+    actual result before this prediction is recorded.
+2. Record actual attempts, chosen cells, spent stones/turns and whether the owner deliberately
+    crossed the guarded passage. Keep failed attempts, hints and restarts separate from success.
+3. Use a fresh explicit session for the inaudible/overwritten examples as needed. Record the
+    owner's explanation of no reaction or the newer audible footstep, not an automated verdict.
+4. Record the dated owner Accept, Revise or Defer, remaining defects and a concrete next action.
+    Accept approves only this prototype; production supply/integration needs a separate scope.
+
+### Owner Sessions And Verdict, 2026-12-02
+
+Earlier setup was blocked by the technical defects above. The owner later reported that the
+enemy followed a stone, requested the recorded aiming/lifetime corrections and confirmed that
+the corrected appearance was satisfactory. The owner explicitly chose to complete the remaining
+playtest rather than close M5.11 with missing observations. That appearance approval is not a
+final prototype verdict.
+
+A fresh seed-511 session started with player 1.2, Listener 3.2, locked Wait, health/satiety
+100/100, three carried stones and zero paid turns. Before confirmation, the owner chose the
+legal audible landing 4.2 and predicted an immediate one-cell eastward move to the stone,
+because the enemy would hear it. This prediction did not distinguish the already locked Wait
+from the next plan; do not retrospectively score it as correct.
+
+After the throw, the owner reported that the enemy had not moved because its previous intent
+was Wait, and that the magnifier announced the next investigation toward the landing. The
+owner predicted that a subsequent Wait would execute that movement. Live state and the isolated
+session event log confirm player 1.2, Listener 3.2, next Investigate step 4.2, health 100,
+satiety 99, two carried stones, one accepted turn and exactly one strength-4/lifetime-4 impact.
+This is a post-outcome correction based on the visible intent, not a successful initial prediction.
+
+When asked to attempt the passage, the owner reported no sensible strategy other than going
+around the rocks and tried to push a gray rock to support a throw toward 3.3. The owner explicitly
+clarified that the attempted push targeted the gray rock, not a wall. The fixture uses the
+`Tiles/Boulder` sprite for the collectible stone piles at 2.2 and 5.2, although both are Item-layer
+pickups, not pushable obstacles. Reusing the boulder appearance therefore communicates the wrong
+interaction and is an open presentation defect, not evidence that the owner misunderstood a
+clearly presented puzzle. No passage success was observed. Explaining that these objects are
+collectible counts as a hint for any continuation; a visually corrected restart is a separate
+attempt and must not erase this blocked attempt.
+
+The owner authorized stopping this attempt and correcting the pile appearance before another
+attempt. The external archive `m511-owner-attempt-01-blocked.jsonl` preserves one actual throw,
+no exit event, player 1.2, Listener 4.2, health 100, satiety 86 and two carried stones. Do not
+infer an accepted-turn total from the presenter's resolution-attempt counter.
+
+The fixture now disables each full-cell boulder renderer and composes a small cluster of
+existing sprite pebbles with a numeric quantity. The number and visible pebble count follow
+the authoritative ground remainder; the entire view hides when collection removes the item.
+No push rule, item rule, collision, board topology or project asset changed. The new focused
+PlayMode case passed 1/1; the complete presentation filter passed 23/23 with full detailed
+results and refreshed desktop/portrait rasters. The subsequent owner report confirms that the
+corrected flow works; automated geometry and pixel evidence are separate from that report.
+
+In the subsequent retest, the owner withdrew the movement concern and explicitly reported
+that the controls worked correctly. The owner confirmed legal-cell throwing, deliberately
+drawing the enemy into the upper cell to pass beneath it, and storing stones both in a new
+slot and in an existing pile. The owner judged the current behavior satisfactory. This is
+post-exposure evidence after the earlier clarification and presentation repair, not a blind
+success and not a correction of the initial prediction score. Exact final quantities, costs,
+attempt count and an exit event must come from the session record, not from this statement.
+
+The completed session is preserved externally as `m511-owner-completed-session.jsonl`. It
+starts from the declared three-stone state. One pocket throw lands at 3.3; the initial locked
+Wait executes before the next investigation. On entry to 2.2, Store transfers three stones
+into a new main-grid pile at 1.0. On entry to 5.2, Store merges two stones into that same
+identity, reaching quantity five. The real ExitReached event ends at player 6.2, Listener 3.3,
+health 100, satiety 94 and seven carried stones: 3 initial - 1 thrown + 3 collected + 2 collected.
+There are six paid actions in that completed sequence. The earlier movement concern was
+withdrawn by the owner after the pickup-decision flow was clarified; no input fix was required.
+The intermediate non-completing session is not merged into this successful sequence or erased
+from the record. No overall attempt count or population success rate is inferred.
+
+For the isolated 1.4 variant, the owner explained that sound does not pass through the walls.
+In this layout that is the relevant causal explanation: the surrounding walls leave no acoustic
+route to the Listener. The overwritten-noise variant remains covered by automation; no separate
+human observation of that variant is claimed. The initial prediction remains incorrect, followed
+by a correct post-outcome reading of the locked Wait and next investigation.
+
+The owner's explicit judgment that the behavior works correctly and is satisfactory is recorded
+as **Accept, 2026-12-02**, limited to the controlled prototype and the evidence above. Deliberate
+passage, the corrected interaction and the inaudible explanation are now owner-confirmed. The
+participant already knew the rule explanation and had received pickup clarification; this is
+not blind comprehension evidence. No remaining prototype defect was reported at acceptance.
+Native scene preservation and the aiming correction are covered separately above.
+Independent review remains unavailable after the concrete service
+failure recorded under M5.10; the prior Lead self-review is not an independent PASS. The owner's
+collectible-versus-pushable presentation finding has an implemented and self-reviewed correction,
+and the subsequent owner report confirms the corrected interaction. The earlier
+saved/empty-scene guard was superseded by native
+scene-copy ownership, not bypassed by granting permission to discard unsaved contents.
+Human acceptance closes M5.11 only. Optional production supply/integration requires a separately
+approved scope and supply policy; normal runs, generators and mandatory exits remain unchanged.
+
+## M5.10 Shared Stone Aiming And Pile Presentation
+
+Validated on 2026-11-30 with explicit Lead self-review after the review service failed. This increment adds no
+normal-run supply, scene/prefab change, gameplay rule or persisted aim state.
+
+- One board-owned `StoneAimPresenter` serves the existing pocket, paid bag and ground
+    Use now flows. Legal cells and the selected hearing footprint come from `StoneThrowQuery`;
+    ground aiming projects the existing entry command rather than using the old player cell.
+- Selection, preview, Ready and cancellation are free. Ready freezes the targeted pocket
+    snapshot for one ordinary primary; standalone Throw uses Wait. Bag confirmation stages
+    one action and Finish remains the only paid exit. Ground confirmation uses one entry turn.
+- The action bar shows pile quantity, selected cell, range, noise strength/lifetime, one
+    consumed stone and central satiety cost. Range outlines, selected-cell squares and the
+    retained intent glyph remain distinct without audio. Accepted impact rings follow the
+    recorded `StoneThrownEvent.Noise`; cosmetic recovery never emits another signal.
+- Inventory and hotbar show stone quantities. Split/merge edits only the draft; partial Store
+    previews the explicitly selected destination's received units and ground remainder.
+    A fresh bag selection clears unfinished transfer mode. Stone previews invent no healing
+    or satiety restoration and never allocate authoritative split identities.
+- Aiming owns only the existing Interaction flag and retains its bag/pickup parent owner.
+    Closing-frame ownership prevents confirmation from also becoming an ordinary Wait;
+    external modal flags survive cancellation, disabling and disposal.
+
+Final Unity 6000.3.21f1 graphics-enabled CLI PlayMode batch (`-silent-crashes`), external
+temporary report `m510-self-reviewed-final.xml`: **83/83 passed**, 0 failed/skipped/inconclusive.
+
+| Covered identities | Actual passed cases |
+| --- | --- |
+| `StoneLurePresentationTests` | 17 |
+| `InventoryUiPresentationTests` | 35 |
+| `InventorySessionPresentationTests` | 7 |
+| `QuickPocketPresentationTests` | 11 |
+| `GroundPickupPresentationTests` | 10 |
+| Production pause Controls, Day/backpack Escape and pickup Escape lifecycle cases | 3 |
+
+The new cases compare preview/event footprints, exact stock/cost and one resolution; exercise
+both animation modes, two ordered bag throws, explicit split and partial Store, ground Use
+now, ready-plus-move, stale stock, rapid confirmation, external modal/disable/dispose and
+canceled animated replay. The real Listener/intent presenter smoke retains the visible locked
+Wait while aiming, executes that scheduled action on impact, then displays and executes the
+next investigation. Free reopening/cancel does not replan it.
+
+Raster checks render existing assets at 1280x720 and 320x480, require nonblank range/footprint
+pixels and keep action buttons inside the canvas. Captures are external (`HB-M510-aim-*.png`).
+Final compiler, unhandled, reference and GUI diagnostic scans are clean. The automated Editor
+smoke is not a human comprehension result: interactive manual smoke and the owner's moderated
+playtest are **Not run**. M5.11 must provide its own playable three-stone puzzle and actual verdict.
+No authoring-window, full-suite, production-rollout or benchmark gate is claimed.
+
+The configured independent reviewer invocation failed with `TypeError: terminated`
+(client request `5475daf1-fa3c-404f-810e-008b51ce48b8`); no independent review result exists and
+no provider/model substitution or repeated invocation was used. Lead self-review corrected
+native uGUI Submit retargeting a keyboard-moved cursor, the selected identity after a full
+merge, and pile controls during discard confirmation. The final gate includes both Submit
+event orders and conservation/confirmation regressions; no material finding remains open.
+
+## M5.9 Stone Piles And Atomic Throw Mechanics
+
+Technical candidate on 2026-11-30; shared aiming/pile controls and the playable owner puzzle
+belong to M5.10/M5.11, not this domain/persistence increment. The accepted rules are in
+[GameDesignContract.md](GameDesignContract.md#121-stone-lure-prototype---owner-decisions).
+
+- `ItemInstanceState.Quantity` is immutable and positive. Only `consumable.stone` admits
+    1..5 units in one 1x1 placement or one pocket; ordinary items remain quantity 1.
+- Pocket proposals capture quantity, inventory revision, source cell and landing. One unit
+    resolves before the validated ordinary primary; a later audible step can replace the lure.
+- Bag proposals retain the existing two-action budget and one cost. Two targeted uses may
+    consume two units of the same pile. Explicit merge/split operations are sequenced between
+    actions, conserve quantities, and create fresh split IDs only on accepted commit.
+- Ground proposals capture quantity and pickup revision. Use now selects its target from
+    the post-entry position, emits entry noise before impact and leaves unspent units on the
+    same ground identity. Store fills only its explicit pile up to five and leaves any excess;
+    no global automatic merge or fallback anchor is used. Discard destroys the whole pile.
+- `StoneThrowQuery` and `BoardState.PreviewNoise` share the real emission footprint. Aiming
+    changes no emission ID, hearing, quantity, revision, RNG or enemy intent. Rejection is free.
+- Run schema 9 requires `inventory.splitSequence` and each item's `quantity`; v1-v7 still
+    restore empty inventory, and v8 restores existing identities with quantity 1/sequence 0.
+    Historical DTOs/mappers and profile schema 2 are unchanged. Strict token/range/content
+    validation rejects malformed piles; the existing isolated backup recovery rules remain.
+- Normal new runs receive no stones. Ordinary travel retains quantities and Continue uses
+    the existing committed checkpoint without a refill or exact-turn resume. Trusted content
+    registration alone adds no drop, generation change, scene or starting-supply grant.
+
+Focused Unity 6000.3.21f1 CLI batch, `-nographics -silent-crashes`, external temporary reports:
+
+| Gate | Actual result | Covered identities |
+| --- | --- | --- |
+| `m59-runtime-final.xml` | 448/448 passed, 0 failed/skipped/inconclusive | StoneLure, InventoryState/Turn, QuickPocket, GroundPickup, PersistenceDto/Storage, BoardNoise/NoiseTurn, ListenerNoiseMemory/Turn |
+| `m59-play-final.xml` | 22/22 passed, 0 failed/skipped/inconclusive | InventorySession, QuickPocket, real menu Continue with a stored consumable, death restart, both victory actions |
+
+An initial new Listener test expected an investigation after arriving beside an occupied
+source, where the accepted rule correctly plans Wait. Its geometry was corrected to test
+replacement before arrival; the identical filter then passed 139/139. Initial PlayMode was
+21/22 because one unchanged assertion expected writer 8; the owner authorized that single
+expectation update to 9, retaining draft-exclusion and exact ownership assertions. Final logs
+have no compiler, unhandled, reference or GUI errors. No authoring-window, full-suite,
+production-distribution, graphics-readability, human-playtest or portable-replay gate is claimed.
+
+Independent review identified an allocation-consistency gap in the initial 444/444 candidate:
+a v9 split ID could exceed its recorded high-water mark. The reader now rejects that document;
+three boundary cases and Continue -> discard -> next split verify that a consumed identity is
+not reused. Focused correction passed 209/209 before the final 448/448 and 22/22 reruns above.
+
+## M10.7a PC Inventory UI And Available Route Context
+
+Technical candidate validated on 2026-11-29. The owner approved this child scope only:
+usable backpack, hotbar, pickup and already available route context. Full M10.7 acceptance,
+M8.4 historical resource observations, M8.5 fixed-source knowledge and moderated human
+comprehension feedback remain pending. No supply, domain rule, save schema, scene,
+prefab, package or project-setting change is part of this delivery.
+
+### Pickup Default-Focus Follow-Up (2026-11-29)
+
+The owner reported that the PC flow works and identified inconsistent remembered pickup
+focus across board boundaries. The final explicit decision is to focus `Use now` on every
+new pickup opening, not remember the last action for a board or run. This supersedes the
+briefly proposed run-wide focus preference; no such preference or save field was added.
+
+`InventoryScreenPresenter.Refresh` resets pickup focus only when the modal becomes visible.
+Later refreshes preserve deliberate keyboard/mouse navigation inside that open modal.
+The refresh guard prevents nested `OnEnable`/`OnSelect` callbacks from consuming opening
+initialization before EventSystem completes selection. Blocked panels do not enable their
+focus owner; initialization waits until the modal regains exclusive input ownership.
+Unavailable Use falls back to the neutral first grid cell, never another consuming command.
+Store still requires a new explicit anchor. Opening/focusing never resolves a turn; Space
+confirms through the existing handler and retains the existing closing-frame input block.
+Bag focus, action costs, item names, shared menu navigation and domain APIs are unchanged.
+
+Baseline: clean `ee7fdda4318150b187c88a6bb4ccd87d3b8df170` on `M10/7/UiAcceptance`.
+Closed scope: existing inventory screen, its PlayMode fixture and the two owning documents.
+Unity 6000.3.21f1 CLI batch PlayMode, no authoring-window tests or interactive Editor:
+
+- `default-focus.xml`: **3/3 PASS** after Store, Leave or grid focus, cancel/reopen and a
+    recreated board screen; opening changes no run state, retains no Store anchor and Space
+    applies Use exactly once.
+- `leave-reentry-focus.xml`: **1/1 PASS** for actual Leave, movement away and reentry on the
+    same ground identity, followed by default Use confirmed with Space.
+- `pickup-focus-review-final.xml`: **46/46 PASS**, zero failed/skipped/inconclusive: full
+    InventoryUi 34, GroundPickup 10 and two production Day/Escape/pause lifecycle cases.
+    Actual D3D11 raster checks and previous same-frame/hotbar/Store-target regressions remain
+    included. Final log has no compiler, unhandled, reference, GUI or reentrant-selection errors.
+- Initial follow-up review found an animated Store reentrancy path despite the earlier
+    `pickup-focus-reviewed.xml` **43/43 PASS**. The corrected `animated-store-focus.xml`
+    passed **1/1** using actual animated Store through Space, disabled focus during replay,
+    a second ground item and default Use confirmed once; the replay-only initial probe is
+    not used as acceptance evidence for reopening focus.
+- `focus-boundaries-fixed.xml`: **3/3 PASS** for animated Store, unavailable Use and a
+    blocked external modal. Its initial **2/3** run exposed focus being cleared on blocked
+    panel activation; disabling the focus owner before activation fixed the same cases.
+
+Evidence: `%TEMP%/HB-PickupFocus-609488eb181b4af8981c7d948acc9e94`.
+Independent read-only re-review returned **PASS** on 2026-11-29, explicitly closing the
+animated Store finding and validating the focus guard/ownership boundaries. All four
+candidate hashes were unchanged during review; only these acceptance records changed
+afterward. Owner usability feedback does not accept parent M10.7's missing M8.4/M8.5 route
+knowledge or the M10.8 release gate.
+
+### Input And Ownership
+
+| Input | Result | Ownership/cost |
+| --- | --- | --- |
+| B or bottom B button while walking | Open the detached 3x3 bag/two-pocket draft | Idle live board only; forget pending quick selection; opening/repacking is free |
+| Mouse cell/pocket selection; keyboard Tab/Shift+Tab, menu navigation and Enter/Space | Select one item, then choose its fixed-orientation destination | Same guarded draft methods; no rotation, stacking or automatic repacking |
+| Use | Stage one exact owned item effect | Removed from draft only; ordered two-action budget includes Use and Discard |
+| Discard, then Destroy/Keep | Confirm permanent destruction, or abandon the confirmation | Opening/canceling confirmation is free; pending confirmation disables Finish |
+| Finish | Submit the complete immutable proposal | Exactly one turn and pre-effect cost tier, including no-op; only accepted result changes run ownership |
+| Escape in backpack | Cancel pending discard, otherwise retain the bag and show Finish cost | No free bag cancellation and no simultaneous production pause |
+| 1/2 or left/right hotbar button | Select, replace or clear one exact quick-pocket snapshot | Free selection; never automatically retarget; no quick modifier for bag Finish |
+| Pickup opens, then Use/Store/Leave/Cancel | Use now is initially focused on every opening; confirm the captured primary and exact incoming item | No remembered action or Store anchor; Store needs explicit legal placement; quick+Store may fill the freed pocket; Cancel is free |
+
+The old IMGUI debug selectors are removed. `BoardEventPresenter` owns one transient uGUI
+inventory screen; its draft owner and existing pickup/quick presenters remain the command
+authorities. Submit, external modal, setup, Day, route, terminal and disposal gates do not
+grant an alternate mutation path. Stale Finish rebases the still-open draft and clears its
+obsolete selection/actions. Disposal abandons presentation state without inventory commit.
+Hotbar buttons accept pointer clicks but disable menu navigation and ignore native uGUI
+Submit. Walking Space belongs only to Wait; B/1/2 remain explicit keyboard entry points.
+Closing modal input is held through LateUpdate, not replayed into walking in the same frame.
+
+### Displayed-Value Sources
+
+| Visible value/state | Owning source |
+| --- | --- |
+| 3x3 cells, fixed footprint, pockets, names/art | Immutable `InventoryPlacement` plus trusted `InventoryContent.Items`; existing prefab sprites read by production adapter |
+| Bag preview and invalid-placement reason | `InventoryDraft.Inventory`, exact survivor repack through trusted inventory validation; detached hover proposal |
+| Pickup capacity/ghost and Store availability | `GroundPickupPresenter.AvailableInventory`, frozen quick projection, `GroundPickupOption` and explicit selected anchor |
+| Persistent Store target and button caption | Exact `GroundPickupPresenter.Placement`; independent from hover ghost or a rejected subsequent anchor |
+| Incoming item's applied gain/waste after quick use | `GroundPickupPresenter.ResourcesBeforeChoice` projects the frozen quick effect first; ground effect then caps against those resources |
+| 0/2..2/2 action counter and discarded/used item disappearance | Ordered `InventoryDraft.Actions`; `InventorySessionPresenter.TryStage` |
+| Current/projected health, satiety, applied gain and cap waste | Run resources/rules, trusted consumable effects and ordered `ResourceGain` projection; aggregate waste uses `long` |
+| Finish/next-action cost and starvation warning | `ActionCostPolicy` sampled from current run before restoration; preview subtracts it after all staged effects |
+| Accepted resources/ownership | Existing resource, `InventoryItemAction`, `InventoryCommitted`, `QuickItemUsed` and ground-pickup events replayed through the board presenter |
+| One selected quick pocket | Transient exact pocket/instance/definition snapshot in `QuickPocketPresenter`; never persisted or substituted |
+| Left / Tool 1 / Tool 2 / Right | Run pocket placements and generic `ToolSlots`; catalog names and finite remaining uses, no reusable axe charge counter |
+| Route length/clue | Inspectable atlas snapshot plus matching known world edge board count; undiscovered edges remain filtered |
+| Route need/capacity/pockets/tools | Current run resource rules/cost, occupied main-grid footprint area and exact pocket/tool state; visible beside route choices |
+| Resource observations / fixed sources | Explicit `Unrecorded` / `Unknown`, not fabricated ranges, guarantees or discovery; no M8.4/M8.5 writes |
+
+### Accessibility And Evidence
+
+- Native keyboard focus and actual uGUI submit events exercise the same buttons as mouse
+    input. Focus returns through the existing `KeyboardMenuFocus` owner. Scroll input reaches
+    the viewport rather than being swallowed by a hover `EventTrigger`.
+- Selection uses a textual `>` marker, invalid/fitting placement uses `Blocked`/`Fits`,
+  warnings and disabled states include text; meaning is not carried by color alone.
+  Starvation has a separate fixed line, so invalid-edit feedback cannot hide it. Store has
+  a persistent textual target and matching button caption independent from hover feedback.
+- Grid/pocket geometry is stable. Finish, action buttons, discard confirmation and warning
+    stay outside the scrolling item viewport. No animation is required to understand a draft.
+- Raster tests render actual production berry sprites and generated text through a real
+    camera/RenderTexture. They check viewport containment, visible glyphs, label word widths
+    and nonblank pixels rather than accepting an empty canvas.
+- Inventory screenshots: `%TEMP%/HB-M107a-{empty,full,invalid,two-actions,pickup}-1280x720.png`,
+    `HB-M107a-full-640x480.png`, `HB-M107a-full-320x640.png`. Quick selection:
+    `HB-M107a-quick-hotbar-1280x720.png`. Hotbar desktop/portrait:
+    `%TEMP%/HB-M52-HUD-{1280x720,320x640}.png`. Route raster series:
+    `%TEMP%/HB-M725-routes-{2,3}-{width}x{height}.png` at the existing atlas test sizes.
+    Narrow feedback states: `%TEMP%/HB-M107a-{pickup-target,starvation-error}-320x640.png`.
+- Automated geometry, screenshots and event assertions are technical evidence, not a human
+    readability/comprehension verdict. Final art polish, controller/mobile design and full
+    route-history/source states are not claimed.
+
+### Validation
+
+Unity 6000.3.21f1 via Unity CLI batchmode, `-force-d3d11 -silent-crashes`, no interactive
+Editor or authoring-window tests. Fresh XML/logs are outside the repository in
+`%TEMP%/HB-M107a-21f2f0a4ed0440d69b60ca6931a6f50e`.
+
+- `ui-play-final-r4.xml`: **87/87 passed**, zero failed/skipped/inconclusive. Includes
+    InventoryUi 27, AtlasScreen 5, ToolHud 5, InventorySession 7, QuickPocket 11,
+    GroundPickup 9, OrderedPresentation 9, Shovel 3, ToolPickup 4, six actual production
+    lifecycle/layout/Continue/menu/pause cases and the contextual input-hint contract.
+- `context-graphics-final.xml`: **25/25 passed** and `ui-play-scoped-final.xml`:
+    **75/75 passed** before review. The final 80-case run supersedes those results for the
+    first review changes; the final 85-case run also includes the second-round corrections.
+- The new UI tests cover detached repacking, ordered capped previews/overflow, invalid
+    footprints, third action rejection, stale Finish, no-op cost, discard confirmation,
+    keyboard/mouse submission, full-bag quick+Store, native focus, real Day/HUD ownership,
+    real production Escape/pause and raster states at desktop/short/portrait sizes.
+- Initial independent review returned four required corrections: same-frame Space leaking
+    from Finish to Wait, ground-item cap preview omitting the frozen quick effect, short-window
+    atlas inspector clipping, and partially overlapping 1x2 movement toggling selection instead.
+    GUI completion now retains its input block until LateUpdate; direct programmatic pickup
+    API semantics stay unchanged. Preview matches quick-then-ground resolver events. Compact
+    atlas reserves at least 64 px for full detail rows at 640x480 and 320x480. Clicking a
+    selected item's non-anchor cell attempts the legal new anchor, not deselection.
+- Focused correction reports: `review-input-frame.xml` **3/3**, `review-pickup-cap.xml`
+    **1/1**, `review-overlap-placement.xml` **1/1**, `review-atlas-layout.xml` **1/1**, all PASS.
+    The intermediate integrated `ui-play-review-fixed.xml` was **77/80**, exposing three
+    programmatic pickup callers affected by placing the frame hold too low. Moving the hold
+    to the uGUI handler restored all existing cases; the identical final 80-case gate passed.
+- Re-review closed all four original findings, then required three adjacent corrections:
+    edit errors hiding starvation, ghost versus committed Store-target ambiguity, and the
+    hotbar warning ignoring selected quick restoration. The independent warning and Store
+    target now remain visible; hotbar uses the same exact quick-effect projection before
+    cost. New regressions cover error+warning with legal Finish, valid target followed by
+    invalid click/hover then actual Store, and food/medicine/no selection at satiety 1.
+    `review-warning-independent.xml`, `review-store-target.xml` and
+    `review-hotbar-warning.xml` each passed **1/1**. `review-feedback-raster.xml` passed
+    **9/9**, including both new narrow feedback states. The final integrated 85-case gate
+    covers these same final sources. No domain behavior or programmatic pickup API changed.
+- Third review closed the preceding seven findings and found a walking hotbar native-Submit
+    collision: a previously clicked pocket/B could receive Space in addition to gameplay.
+    Pointer-only hotbar buttons now ignore menu Submit and cannot take navigation focus.
+    `review-hotbar-submit-fixed.xml` passed **2/2**, covering pointer/select/Submit before and
+    after gameplay sampling, food at satiety 1, and clicked B followed by Finish and Space on
+    the next frame. Each Space resolves exactly one intended turn without retoggling food or
+    reopening the bag. The first probe failed because its fixture lacked an EventSystem before
+    any modal opened; the fixture now creates and disposes that test-only owner. Final **87/87**
+    covers the actual final source, superseding `ui-play-reviewed-candidate.xml` **85/85**.
+- Earlier probes exposed fixture day/Transform mismatches, an unavailable LINQ call,
+    portrait legend/header geometry and a one-pixel narrow hotbar label shortage. Corrected
+    locally and rerun; no pixel threshold, domain rule or rejection assertion was weakened.
+- A broader `ui-play-final.xml` run was **93/97 passed**, not PASS: four unchanged
+    `PlayModeInfrastructureTests` cases (`SupportedFoodRewardsBeforeCostAndSynchronizesHud`,
+    both `FullSatietyWasteAndTieredCostReachHud` variants and
+    `AnimationModesHaveSameSodaPickupHudWithInstantStepsSilent`) still expect automatic eating
+    on movement without confirming the M10.5 pickup decision. The fixture is identical to
+    baseline HEAD; no baseline A/B execution was performed. This broader suite was not repaired
+    or claimed green. The final scoped gate includes its owning input-hint test, not these
+    obsolete-flow assertions.
+- CLI licensing warnings occurred alongside the completed 97-case run; fresh XML, not
+    those warnings, established its four assertion failures. The final required gate passed.
+
+Final independent read-only review returned **PASS** on 2026-11-29, explicitly closing all
+eight material findings across the correction rounds. All 19 frozen candidate hashes were
+unchanged during that review; only these two acceptance records changed afterward.
+The reviewed technical candidate may be published with explicit owner UI/comprehension
+feedback still **PENDING**. This does not accept the child or full M10.7, M8.4/M8.5 or M10.8.
+No full-suite, Editor-authoring, content/economy, benchmark, mid-board save or portable replay
+gate is claimed.
+
+## M10.6 Quick-Pocket Composite Turns
+
+`QuickPocketCommand` wraps one immutable primary snapshot, its player source cell,
+the expected inventory revision and exactly one `QuickItemUse` (pocket, instance and
+definition IDs). A malformed list remains representable so the central resolver rejects
+two items, duplicate references, null/empty payloads or nested quick/bag commands before
+mutation. Zero modifiers use the ordinary unwrapped command. No effect or trusted item
+definition comes from the caller.
+
+### Supported Primary Matrix
+
+| Primary | Admission | Complete accepted result |
+| --- | --- | --- |
+| Move without a ground decision | Existing bounds/terrain/obstacle/actor validation | One pocket use, move, selected cost and normal movement noise |
+| Wait | Live player/run | One pocket use and Wait; never an independently resolved free use |
+| Interact | Current shared action query must accept the exact target/action | One effect/work step and cost; legacy collect/first-aid entry restrictions remain enforced |
+| UseTool | Current exact slot/instance/charges/target/action validation | One tool effect and its existing zero-or-one charge cost; no extra quick-use phase |
+| PickupTool | Existing conscious equipment-transfer snapshot | Original generic tool exchange/ownership, still separate from consumable pockets |
+| GroundPickup (Move / final cache interaction or tool) | Complete exact ground snapshot, Use/Store/Leave and any placement must validate | Pocket removal plus any Store addition commit inventory once; Store may explicitly fill the freed pocket |
+| ManageInventory / nested quick / unknown primary | Not supported | Cost-free rejection; a normal bag session does not inherit a pending quick selection |
+
+The 56-case domain matrix covers both pockets, all 14 concrete primary/ground-choice
+variants above, and accepted versus invalidated-primary snapshots. The other 31 cases
+cover detached payloads, movement rejection, 20 malformed/incompatible proposals,
+consecutive pockets, caps and starvation/exit ordering.
+
+### Event And Commit Chronology
+
+1. Sample the action-cost tier and initial satiety before any restoration. Validate live
+    player/run, one supported primary, exact pocket/instance/definition, revision and source
+    cell, eligibility and trusted effect. An exhausted inventory revision cannot advance.
+2. Reuse the existing primary validation before consumption. A ground decision additionally
+    checks its player/item positions, identity, inventory and pickup revisions, choice and
+    complete proposed Store layout after the selected item is removed. Invalid placement
+    cannot move, excavate, spend a tool charge, or consume the pocket item.
+3. Within the synchronous accepted primary path, commit the final inventory once and apply
+    the trusted quick effect. Emit `QuickItemUsedEvent` with actual applied/wasted restoration,
+    followed by `InventoryCommittedEvent`. For quick+Store, that layout already includes the
+    exact incoming ground identity; no intermediate inventory is published.
+4. Emit primary effects (movement/Wait/interaction/tool/equipment and optional exact ground
+    transfer), followed by its existing tool charge and one preselected `ActionCostApplied`.
+    Existing noise, cache/pit and plate/gate event contracts are preserved. The transient
+    pickup sequence advances only for an accepted ground decision, not for quick use alone.
+5. The unchanged controller checks immediate starvation/exit, executes the single retained
+    hostile batch and environment, checks terminal state, and plans once. Exit/starvation
+    still suppress later phases. Presentation replays only the accepted result.
+
+`InventoryRevision` advances exactly once, including quick+Store, so duplicate submit is
+stale. Two quick items cannot pass the count check, even if both identities are legal or
+the same item is listed twice. Nesting cannot evade the limit in either envelope direction.
+
+### Explicit State Evidence
+
+| Scenario | Before | After |
+| --- | --- | --- |
+| Left `food` / `berry`, eat 10 + Wait | Health 95, Satiety 100, revision 0, both pockets occupied | Health 95, Satiety 109, revision 1, only left consumed; one cost 1 |
+| Fresh right `medicine`, heal 10 + Move | Health 95, Satiety 100, revision 0 | Health 100, Satiety 99, applied 5/wasted 5, one move/cost |
+| Consecutive left then right + Wait | Both same exact identities, revision 0 | Two ordinary turns, revision 2, Satiety 107; second cost samples the now-sated tier |
+| Quick+Store with full grid and both pockets | Existing left `food`, exact bound ground item | Same ground identity replaces consumed left item, 11 total carried items, one inventory commit/cost/controller call |
+| Production berry + Wait + real locked attack | Health 95, Satiety 100, `legacy.food` left | Health 85, Satiety 104, actual gain 5, one attack; both animation modes |
+| Production medicine + Wait + real locked attack | Health 95, Satiety 100, `legacy.aid` right | Health 90, Satiety 99, actual gain 5/waste 5, one attack; both animation modes |
+
+For every invalidated primary and malformed payload the tests compare the complete run
+serialization, board entities, inventory ownership, pickup revision, cache work and/or
+active noise snapshots as relevant, with no events, turn or later phase. The tool snapshot
+includes charges; final-cache rejection does not reveal a reward. The full-bag presentation
+test verifies the same authoritative inventory object remains untouched during preview.
+
+Selection/replacement/clearing are free and limited to an idle live board. The minimal
+mouse selector permits only one pocket; final hotbar/key/focus design belongs to M10.7.
+Pause, setup, other modals and replay block selection/submission. Pickup freezes the selected
+snapshot and uses an immutable projected layout for capacity preview. Cancel abandons the
+primary without consumption; a domain result forgets the selected snapshot, including stale
+rejection or accepted replay failure. It is never automatically replaced with a new item.
+Disposal releases only owned presentation state. Existing schema-v8 save/load tests prove
+that a selected modifier is not persisted and only completed ownership is saved at the
+existing boundaries. No mid-board snapshot or portable replay extension is claimed.
+
+### Validation
+
+Actual Unity 6000.3.21f1 checks on 2026-11-27, noninteractive batchmode with `-nographics`:
+
+- `quick-runtime-final.xml`: **381/381 passed**, zero failed/skipped/inconclusive. Includes
+  QuickPocket 87, GroundPickup 35, InventoryTurn 37, Movement 16, Interaction 63, Shovel 28,
+  ToolPickup 26, Controller 44, PresentationPipeline 33 and ResourceRules 12.
+- `quick-play-final.xml`: **46/46 passed**, zero failed/skipped/inconclusive. Includes
+  QuickPocket 11, GroundPickup 9, InventorySession 7, OrderedPresentation 9, Shovel 3,
+  ToolPickup 4 and three production Continue/menu/pause lifecycle cases.
+
+XML/log evidence is outside the repository in `%TEMP%/HB-M106-d4df6e33483b4a69901e70a6238397c1`.
+Earlier probes caught incorrect test API names, an unallocated fixture tool ID, a missing
+test import and a cost assertion addressed to feedback rather than the authoritative result;
+each was corrected locally and the same focused checks rerun. No production rule or
+assertion was weakened to hide them. No full-suite, authoring-window, visual/human M10.7
+acceptance, generation distribution, benchmark or portable replay claim is made.
+Independent read-only review returned `PASS` on 2026-11-27 without material findings.
+Source and metadata hashes remained unchanged during review; only these acceptance
+records were updated afterward. This does not accept future M10.7/human/replay gates.
+
+## M10.5 Atomic Ground Pickup
+
+The production command entry points now open a board-owned `GroundPickupPresenter` before
+submitting a movement or final cache-work intent. The modal observes state only. Cancel
+abandons the entire pending primary intent for free; it does not move the player or reveal
+the cache. Confirm submits one `GroundPickupCommand` through the existing coordinator and
+central resolver. There is no suspended half-resolved movement or excavation.
+
+### Availability And Placement
+
+| Option | Available when | Accepted ownership change |
+| --- | --- | --- |
+| Use now | Exact trusted definition/effect exists, the instance is not already carried, and the run can act; capacity is irrelevant | Remove exactly that ground binding/entity, apply its capped effect, report actual gain/waste |
+| Store | Same content/identity checks, inventory revision can advance, and the explicitly selected fixed-orientation grid/pocket anchor fits | Remove the ground entity, retain the same instance/definition in the chosen container, advance inventory revision once |
+| Leave | Exact primary/player/item/revision snapshots are still current | Finish the primary action; retain the same immutable ground instance and entity |
+| Cancel | The modal has not submitted its command | No movement, work, charge, item, cost or hostile phase |
+
+The query reports missing-content/duplicate-ownership, exhausted revision and no-legal-placement
+reasons. Full and fragmented bags do not disable legal Use. At a resource cap, deliberate Use
+still consumes the item and exposes the wasted amount. Store never selects a best anchor,
+rotates an item, repacks existing items, or replaces equipment. The modal previews occupied
+cells and allows only a chosen legal anchor; two side pockets remain separate whole-item slots.
+
+### Atomic Transfer Chronology
+
+1. Validate the live run/player and select the satiety cost tier before any consumable effect.
+2. Recompute the primary query, including movement or interaction/tool preconditions. Match
+    the player source position, item entity/position/instance/definition, inventory revision,
+    and transient board pickup revision. Validate choice, trusted effect and complete proposed
+    Store addition. No authoritative mutation has occurred.
+3. Commit the movement, or the final cache work. A cache produces one predicted concrete
+    reward and binds that exact identity before transfer. Earlier manual work steps do not
+    produce a pickup decision. Invalid Store cannot reveal a cache or spend a shovel charge.
+4. Advance the transient pickup sequence once, including Leave. Store commits inventory
+    once; Use/Store remove one exact ground entity/binding. Leave retains both. Apply a
+    prevalidated Use effect, then emit `GroundPickupResolvedEvent` with exact identity and
+    capped resource accounting. Item removal also emits `ItemCollectedEvent`.
+5. For a tool primary, spend its one validated charge. Apply the one preselected action cost
+    and existing movement/interaction/tool noise. The existing controller owns terminal
+    priority and the single locked-hostile/environment/planning opportunity.
+6. Replay accepted events once. Rapid input and other modal owners remain blocked. A stale
+    rejection closes the obsolete pickup snapshot without retargeting it. Scene disposal
+    releases only pickup ownership and tolerates Unity destroying its view before the manager.
+
+Standing or Wait does not trigger a new prompt. Moving off and reentering observes the same
+ground instance but produces a fresh decision. The board pickup sequence prevents replaying
+the original Leave after returning to its original source cell. Carried Discard remains the
+M10.4 destruction operation and never adds an item to the board. Tool pickup/replacement
+retains the separate M5.6 equipment flow.
+
+Legacy `collect` and `use-first-aid` options are disabled with `Entry required`, including
+at distance zero after Leave. Raw and forged interaction composites cannot bypass that
+domain restriction. Only an interaction that produces a new cache reward may complete
+its decision without movement. Escape keeps pickup input ownership through its closing
+frame so the same edge cannot also open production pause.
+
+### Identity And Compatibility Evidence
+
+The runtime content adapter publishes existing food, medicine and shovel-ration IDs with
+explicit effect IDs and existing restoration values. Initial carried footprints are fixed
+1x1 eligible items, including the contract's 1x1 berry bundle. It adds no supply, generation
+rolls, equipment or balance amounts. New-run construction and `FileSystemSaveStore` share
+this same trusted content, so stored production items can be read by Continue.
+
+Identity uses the persisted run ID, completed day count, traversal sequence, active segment
+index and deterministic board entity ID, not Unity object identity or a random allocator.
+The visual fixture demonstrates:
+
+| State | Ground instance | Player / resources | Ownership |
+| --- | --- | --- | --- |
+| Before confirmation | `pickup-presentation.ground.0.0.0.9` | 0.0 / Satiety 100 | Ground only; preview is free |
+| Accepted Leave | Same exact identity | 1.0 / Satiety 99 | Ground only; one move and cost |
+| Off tile, reentry preview | Same exact identity | 0.0 / Satiety 98 | Ground only; the second entry is still unsubmitted |
+| Accepted Store in runtime test | Same exact identity | 1.0 / one additional selected cost | Carried only, one inventory revision increment |
+
+The PlayMode reload fixture actually reconstructs a runtime from the saved entry and
+observes the same ground identity, then stores it and round-trips its exact identity and
+container through schema v8. This is existing entry/checkpoint rollback, not a mid-board
+snapshot promise: unsaved moves/choices are rolled back together with unsaved inventory.
+M9.1 and portable replay M9.7 remain deferred; no new save schema or replay format is added.
+
+O-003's pre-inventory automatic-food transition is now replaced by section 27.6. Both
+`AutomaticFoodCompatibility` and `CacheRewardCompatibility` are removed. The retained
+`AutomaticFoodReward` content field still describes historical generation/content values;
+the resolver no longer uses it to collect or restore automatically. Neighboring tests now
+submit explicit decisions. Existing `legacy.food` is still worth 5, not 10.
+
+### Validation
+
+Actual Unity 6000.3.21f1 scoped checks on 2026-11-26 and 2026-11-27:
+
+- `pickup-runtime-reviewed.xml`: **488/488 passed**, zero failed/skipped/inconclusive across
+  pickup, movement, interactions, shovel, equipment, turns, presentation gates, resources,
+    inventory and schema-v8 DTO/storage fixtures. This includes 35 focused pickup cases.
+- `pickup-play-reviewed.xml`: **35/35 passed**, zero failed/skipped/inconclusive, including
+  modal/reentry/reload, real hostile response in both animation modes, bag regression,
+    shovel/tool regression, ordered replay/cancellation, actual Main Continue, actual menu
+    Continue with a carried item, production Escape/pause handlers and a left revealed ration.
+- `pickup-solver-final.xml`: **39/39 passed**, zero failed/skipped/inconclusive, for the
+    existing bounded solver and three explicitly selected backend Check Board methods.
+    A corridor with Satiety 2 requires food on its first of three moves; both direct checking
+    and bounded search reproduce conscious Use through fresh real-controller replay.
+- `pickup-visual-evidence.xml`: **1/1 passed** in noninteractive D3D11 batchmode. Existing
+  sprites rendered nonblank Leave and reentry board states to `%TEMP%/HB-M105-leave.png`
+  and `%TEMP%/HB-M105-reentry-preview.png`; the log records the matching instance ID.
+  These are camera-rendered board states, not a screenshot of the IMGUI modal itself.
+
+XML/log evidence is outside the repository in `%TEMP%/HB-M105-12a8a45f20da4e23b9dba0f668defa8a`.
+An earlier synchronous animated save fixture deadlocked and was stopped, then corrected
+and rerun; it produced no XML and is not a passing result. The owner explicitly authorized
+removing its sole generated `InitTestScene2b09109d-ea0c-41b6-a63e-ffdcca60dfaf.unity`/`.meta`
+pair. The final PlayMode run also caught and verified the scene-disposal null guard.
+No full-suite, authoring-window, generation-distribution, benchmark or final M10.7 UI acceptance
+claim is made. Success evidence does not waive the remaining M10 human/release gates.
+
+The first independent review required three corrections: menu storage lacked the trusted
+item catalogue, legacy consumable interactions bypassed entry-only retry, and pause did
+not honor pickup's cancel-frame block. All three were repaired with focused regressions
+and the final 488/35 gates above. The owner explicitly authorized the two additional menu
+adapter/lifecycle-test paths. The second review verified those fixes and found the existing
+Check Board solver still used raw movement without consumable bindings. The owner authorized
+five solver/adapter/test paths to repair that compatibility regression without window changes.
+The adapter now supplies trusted content/bindings; search generates conscious Use/Leave,
+copies the run inventory context/state, and preserves exact pickup proposals during replay.
+The structural key includes carried ownership/binding state and pickup-sequence exhaustion;
+ordinary sequence values are irrelevant to reachability because proposals are always fresh.
+This is not a new backpack planner: Store, bag management and quick-use search remain outside
+the existing solver's declared model. Final independent review returned `PASS` on 2026-11-27
+and explicitly confirmed all four findings resolved. Source/metadata hashes remained unchanged
+during review; only these acceptance records were subsequently updated. Earlier 486/32 results
+do not validate later corrections.
+
+## M10.4 Atomic Backpack Session
+
+`ManageInventoryCommand` uses the existing `TurnResolver`, `TurnController` and presentation
+coordinator. It adds no save schema, automatic checkpoint, production item catalogue, pickup,
+quick-use wrapper, B binding, grid UI or hotbar. Final player-facing presentation belongs to
+M10.7. The minimal `BoardEventPresenter.InventoryDisplay` adapter is available to isolated
+test/debug callers on an active board; it grants no items and does not bypass lifecycle gates.
+
+### Payload And Ownership
+
+| Payload | Meaning / authority |
+| --- | --- |
+| `ExpectedRevision` | Exact revision observed at draft opening; no-op acceptance also makes it stale |
+| `Actions[0..2]` | Ordered immutable `InventoryItemAction(Use/Discard, instanceId)`; every target must be currently owned and unique |
+| `FinalLayout` | Exactly all survivors, each once, as `InventoryLayoutEntry(instanceId, containerId, column, row)` |
+| `containerId` | Exact `main-grid`, `left-pocket` or `right-pocket`; pockets require anchor 0.0 |
+| Definitions / effects | Resolved only from run-owned `InventoryContent`; the command cannot provide or replace a definition |
+| `InventoryDraft` | Detached transient proposal; staging/repacking never mutates resources, inventory or revision |
+
+The payload copies its sequences and exposes read-only collections of immutable values.
+Repacking is a whole-layout proposal, so swaps do not require a collision-free intermediate
+state. No action can add/rename an instance, target another actor, affect the board or create
+a ground item. Both Use and Discard permanently remove the selected carried identity; only
+Use applies its trusted restoration. Legal Use at the cap still consumes the item and reports
+its wasted amount under the M10.2 effect contract.
+
+### Validation And Commit Chronology
+
+1. Existing run/player validation rejects terminal, zero-resource or missing-player state.
+    The resolver samples the satiety cost tier once before any item effect.
+2. Validate expected revision, nonnull sequences, at most two actions and available revision
+    space. Validate every action kind, currently owned target and unique action identity.
+3. Resolve required effects and calculate ordered capped gains/waste using local projected
+    resources. Validate the exact survivor set, all anchors, unique ownership and compatibility.
+    No authoritative mutation occurs in these validation steps.
+4. Commit the validated final inventory once using `TryCommitInventory`; advance revision
+    exactly once, including no-op. Apply the already validated restoration effects in payload
+    order. Synchronous controller ownership excludes external mutations during resolution.
+5. Emit ordered `InventoryItemActionEvent` facts (Use/Discard, exact instance/definition,
+    effect/resource and applied/wasted accounting), then one `InventoryCommittedEvent` with
+    the final layout/new revision, then one `ActionCostAppliedEvent` using the preselected tier.
+6. Apply the existing immediate starvation check. A nonterminal result executes one locked
+    hostile phase, one environment phase and existing next-intent planning. Immediate terminal
+    results stop later phases under O-002; no item grants an extra opportunity or replans an intent.
+7. Presentation replays the accepted facts once. Applied resource gains stay separate from
+    the later cost/damage. Its gate remains held until replay or recovery finishes; presentation
+    failure cannot refund, repeat or reopen an accepted bag transaction.
+
+| Action mix | Removed items | Resource effects | Final layout / turn |
+| --- | --- | --- | --- |
+| None | None | None | Arbitrary valid repack or no-op; revision +1, one cost/hostile opportunity |
+| Use | One | One capped effect | Every other instance exactly once; same single turn |
+| Discard | One | None | Every other instance exactly once; no ground entity; same single turn |
+| Use, Use | Two distinct | Both in submitted order, with per-item waste | All survivors exactly once; same single turn |
+| Use, Discard | Two distinct | First effect only | Same single turn |
+| Discard, Use | Two distinct | Second effect only | Same single turn |
+| Discard, Discard | Two distinct | None | Same single turn |
+
+The action-mix fixture starts at health 95/satiety 100 with three 1x1 test berries, each +10.
+It explicitly expects `99 + 10 * numberOfUses` satiety, unchanged health, `3 - actionCount`
+survivors at their requested anchors, revision 1 and exactly one hostile/environment/planning
+call for every mix. Separate real-Shambler scenarios use food +50 and medicine up to +10:
+health 95 -> 100 -> 90 after one announced attack, satiety 100 -> 150 -> 149 with cost 1;
+the next bag no-op pays 2 and the announced enemy rest does not become another attack.
+
+### Rejection And Modal Matrix
+
+| Attempt | Result / unchanged authority |
+| --- | --- |
+| Old expected revision / repeated accepted payload | `StaleInventory`; no event, item, resource, turn or later-phase change |
+| Third/duplicate/null/unsupported action or foreign target | `InvalidInventory`; the first valid action cannot leak an effect |
+| Null/missing/extra/duplicate survivor, foreign identity or removed target in final layout | `InvalidInventory`; no implicit loss/substitution |
+| Overlap, out-of-bounds, unknown container, incompatible pocket or nonzero pocket anchor | `InvalidInventory`; original layout and resources retained |
+| Missing required effect | Cannot enter trusted run inventory; restore/content validation rejects without mutation, and resolver never substitutes an effect |
+| Revision `Int32.MaxValue` | `InvalidInventory`; no wrap, effect or cost |
+| Terminal, zero-resource or missing-player state | Existing `InvalidState`; no revival or post-terminal command |
+| Quick use / a primary command inside a bag payload | Not part of this sealed payload; no modifier or nested command dispatch exists in M10.4 |
+| Movement/Wait/interaction while bag is open | Independent `Inventory` input block; no coordinator invocation |
+| Pause, other modal or pending replay during Finish | Blocked; unrelated input ownership stays intact |
+| Stale Finish | Draft stays open and rebases to current run, with cleared staged actions; not a free close |
+| Canceled before resolution | No command/cost; unfinished draft remains open |
+| Rapid Finish while resolving/replaying or after accepted close | Blocked; one controller invocation only |
+| Board/terminal/presenter disposal | Lifecycle-only draft disposal; removes only its own input block and grants no gameplay close shortcut |
+
+`InventorySessionPresenter.TryOpen()` is free, but it has no normal Cancel/Close API.
+`FinishAsync()` is the normal exit even for no-op. `Dispose()` is reserved for lifecycle
+teardown, not a free inventory action. Opening and Finish both recheck live input permission.
+Items repacked into pockets cannot be used through another submission until the complete
+turn and its replay release the shared gate. M10.6 owns the actual quick-use path.
+
+### Validation And Limits
+
+On 2026-11-26 Unity 6000.3.21f1 passed **454/454** scoped runtime EditMode cases (inventory
+commands/model, resource rules, turn contracts/controller, movement, interactions, tool pickup,
+shared gate/replay, DTO and filesystem store) and **10/10** required PlayMode cases: seven new
+bag adapter cases plus three real Main Continue/terminal ownership cases. Both final reports
+have zero failures/skips/inconclusive results; final compiler/unhandled-error checks were clear.
+All invocations used `-nographics -silent-crashes`, and all XML/logs are outside the project.
+Save tests use isolated temporary directories. Schema v8 round-trip and backup recovery preserve
+the committed post-turn state; saving during a detached draft contains only the unchanged run.
+
+A broader presentation probe was **12/14**, not PASS. The unchanged
+`OrderedBoardPresentationTests.AnimationOnOff_HasIdenticalFinalViewsHudAndGate_AndBlocksRapidInput`
+and `CancellationDuringMove_SnapsAllViewsAndHudWithoutApplyingAnotherTurn` expect satiety 109
+from legacy Food, while the unchanged mapping uses the accepted RaspberryFoodReward 5 and
+therefore produces 104. The fixture and catalog/composer files were byte-identical to the
+recorded M10.3 baseline; the legacy movement/reward path is unchanged. This is source evidence,
+not a separately executed baseline A/B test. Their stale assertions were not edited in M10.4.
+The final required-scope report is separate and does not turn that broader probe into a pass.
+No full-suite, authoring-window, graphical/pixel, manual UI or portable-replay acceptance is
+claimed. Human/release gates and M10.5-M10.8 remain separate.
+
 ## M10.3 Inventory Persistence
 
 Run schema `8` extends the resource-aware v7 boundary. Historical card references to the
