@@ -1,5 +1,269 @@
 # HallowBlaze Testing
 
+## M5.11 Playable Stone Passage And Owner Protocol
+
+**Status: Done, 2026-12-02. Owner verdict: Accept for the controlled prototype.** The owner
+confirmed deliberate diversion and passage, legal-cell throwing, and storage into new and
+existing piles. The completed isolated session records the real exit and finite costs; the
+owner explained the inaudible isolated-cell variant. The initial incorrect prediction and
+blocked attempt remain recorded below. This is informed single-owner evidence after feedback
+and fixes, not a blind study or authorization for production supply.
+
+### Reproducible Setup
+
+Use the Editor menu **HallowBlaze > Stone Prototype > Start**. Saved scenes, an empty
+Untitled scene, a camera-bearing Untitled scene and unsaved edits do not require a save.
+The launcher refuses another play/recovery owner and requires Unity's Reload Scene option;
+it never silently changes that option. It prepares the existing external
+`BoardAuthoringTestContext` without opening, closing, replacing or saving any Edit Mode scene.
+Unity preserves the original Editor scene setup and uses the existing Main scene as a controlled
+Play Mode entry point. Before Awake, the bootstrap disables that copy's roots, including the
+normal gameplay bootstrap; only after EnteredPlayMode does it create and activate the disposable
+fixture scene. Original additive scenes are not started alongside it. Stop restores the original
+scene contents, active scene, dirty flags and previous Play
+Mode start scene. Recovery checks that state instead of reopening files or replacing Untitled
+with an empty scene. A mismatch retains recovery metadata and reports an error, without
+saving or closing scenes. No scene, prefab, project-setting or player-profile write is needed.
+It uses the actual `LegacyBoardRuntimeComposer`, `BoardEventPresenter`, `PcCommandSource`,
+inventory/hotbar/aim owners and ordinary Listener AI, not a fixture resolver or planner.
+The authoring catalog is unchanged; the fixture supplies the existing Listener archetype.
+
+Coordinates are `x.y`, horizontal then vertical. Seed 511, health 100, satiety 100, no tools:
+
+| State | Exact initial value |
+| --- | --- |
+| Player | 1.2 |
+| Listener | 3.2, locked Wait |
+| Mandatory passage/exit | Corridor 1.2 through 6.2; exit 6.2 |
+| Audible lure alcove | 3.3 |
+| Legal isolated landing | 1.4; surrounded by walls, no audible route to the Listener |
+| Left/right pockets | One stone each, `puzzle.left` / `puzzle.right` |
+| Bag | One stone, `puzzle.bag`, anchor 0.0 |
+| Ground | Three at 2.2, two at 5.2; normal explicit pickup decisions |
+
+An automated witness throws the left stone to 3.3 with Wait, then makes five East moves,
+choosing Leave at the two ground prompts. The Listener first executes its locked Wait,
+then the announced step into 3.3 opens the passage. Later movement may replace the lure
+using normal hearing, without retroactively changing the executed announcement. Actual
+result: six paid turns, health 100, satiety 94, two carried stones, one StoneThrown and the
+real exit event. This is a reproducible technical solution, not an observed owner attempt.
+
+The same layout supports an inaudible throw to 1.4 and an audible throw followed by a newer
+East footstep at 2.2. The latter replaces investigation memory only for the next plan.
+Invalid landing and zero-stock commands reject for free; a selected ground Store transfers
+three units to the explicitly selected pocket in one entry turn. No automatic refill occurs.
+
+### Actual Automated Evidence
+
+Unity 6000.3.21f1 CLI/Pipeline, external temporary reports, zero failed/skipped/inconclusive:
+
+| Report | Actual result | Scope |
+| --- | --- | --- |
+| `m511-scene-edit-bootstrap.xml` | 43/43 passed | Stone mechanics, seven scene-reload guards, cancel/admission failure, four real Untitled round trips and named plus dirty-additive preservation |
+| `m511-four-turns-domain-live.json` | 44/44 passed in the live aggregate | Current four-turn stone mechanics plus the existing scene checks; Pipeline retains only 17 detailed cases across domain reloads |
+| `m511-collectible-piles-play-live.json` | 23/23 passed, all detailed results present | Current shared aiming, full passage, two-color raster, counted collectible piles, partial ground use and complete collection |
+
+The new `ListenerFollowsFourTurnStoneUntilExpirationWithoutNewNoise` case also passed by
+itself, 1/1, before the full EditMode run. It preserves the initial locked Wait, executes three
+investigation steps toward the same noise with no fresh emissions, then loses the expired
+signal. The three pocket-quantity cases now check 4 -> 3 -> 2 -> 1 -> expiry and verify that a
+rejected stale command does not age the signal. The complete historical scene XML remains
+available; the current live aggregate is not represented as a new complete XML report.
+
+Earlier unchanged-production evidence remains `m511-domain-self-reviewed-final.xml`, 41/41:
+the then-current StoneLure 35, ordinary production fallback/budget cases 5 and real tool-free
+radio-tower fallback 1. The 2026-12-01 cursor repair changed only presentation. The 2026-12-02
+owner amendment changes stone noise lifetime, leaving AI, persistence and content distribution
+unchanged.
+
+Final logs have no compiler, unhandled, reference or GUI errors. Raster checks use actual
+player/enemy/floor/wall/stone-placeholder/exit art at 1280x720 and 360x640, nonblank markers
+and actor viewport bounds. Captures are external (`HB-M511-puzzle-*.png`). No authoring-window,
+full-suite, benchmark, production-distribution or human-readability gate is claimed.
+
+The owner sandbox test caught an initial legacy seed request on an active leg. That path now
+uses the existing addressed `BoardRequest.CreateFromRun`; the identical 22-case filter passed
+after correction. The temporary sandbox log records real event snapshots and sampled walking
+commands; it is not a portable replay or a fabricated observation sheet. The initial resource
+grant exists only in this explicit disposable fixture and never on Continue or normal new runs.
+
+### Editor Scene Ownership
+
+The 2026-12-01 owner setup exposed two technical defects before gameplay began: copying an
+animated prefab's empty base sprite hid the Listener, and requiring a saved/empty scene kept
+blocking the launcher. The fixture now takes an existing authored animation frame and raster
+checks require non-null actor sprites and nonzero bounds. No new art or prefab edit is needed.
+
+The scene fix preserves Unity's native Edit/Play/Edit boundary. A scene's empty path does not
+mean it is dirty, and an empty scene may still be dirty. Neither condition licenses discarding
+contents or an automatic save. Do not call NewScene in Edit Mode to prepare a temporary play
+session. BeforeSceneLoad can find loaded-but-inactive objects with FindObjectsInactive.Include;
+SceneManager root enumeration and a scene.IsValid filter are not reliable isolation guards at
+that stage. Create the playable fixture only after entry, when assigning its active scene works.
+Use one controlled start scene: allowing original additive scenes to load independently let
+their gameplay bootstrap claim the sandbox before the fixture. The existing Main asset is
+borrowed read-only and its runtime roots are disabled before Awake; no permanent empty scene
+or project-setting change solves that ownership problem.
+
+Direct native smoke verified dirty Untitled plus its original Main Camera -> one Puzzle camera
+in the fixture scene -> Stop -> the original active camera, empty path and dirty flag, with no
+save and no remaining launch lock. The four clean/dirty x empty/default-camera real UTF cycles
+passed 4/4 (`m511-scene-cycles-final.json`), including camera values and prior start scene.
+The final full XML passed 43/43, including the additional named Main plus dirty unnamed additive
+case, which checks that normal GameManager components stay inactive. Cancel and injected failed
+Play admission retain the same objects, dirty state, prior start scene and no launch lock.
+These are technical observations, not the owner's comprehension result. The temporary
+EmptyScene created during setup was removed with its meta through AssetDatabase, with owner
+approval, because it was only a workaround and is not required by the verified launcher.
+
+UTF has its own save-scene preflight before test execution. Run the runner from a clean saved
+scene and construct dirty/Untitled cases inside the regression; never ask an owner to save
+their working scene solely for that test infrastructure. Avoid live eval/console requests
+during a domain transition: a Pipeline main-thread timeout is an actual unexpected test log,
+not an error to suppress with LogAssert or convert to a passed assertion. Pipeline also returned
+an aggregate 42/43 while retaining only 17 detailed cases after domain reloads; the complete
+batch XML identified the additive bootstrap conflict, which was corrected and rerun to 43/43.
+
+### Owner Aiming Feedback
+
+On 2026-12-01 the owner reported an actual enemy response to a thrown stone, but the cursor
+disappeared over forbidden cells. The owner clarified that the white sideways U marks appeared
+while aiming, not after impact. Render drew the cursor only when a legal landing preview
+existed; the range outlines also had four vertices with loop disabled, leaving one side open.
+
+The shared presenter now draws a larger white cursor on legal cells and an opaque gray cursor
+on illegal cells, including occupied ground piles. Movement stops at board bounds instead of
+losing the cursor off-board. Both Throw and Ready are disabled for illegal cells. Range and
+hearing outlines are closed; accepted impact rendering is unchanged.
+
+The existing desktop/portrait raster test now checks the actual cursor pixels at 1280x720 and
+320x480 for legal, actor-occupied, stone-occupied and out-of-range cells. It also checks closed
+outlines, retained selection at both board edges, disabled confirmation and unchanged saved
+state/resolution count. External captures are `HB-M511-cursor-*.png`. The first expanded run
+failed because the test retained its illegal selection between sizes; resetting the selection
+at each size fixed that test isolation defect without weakening assertions. The focused case
+and final full 22-case PlayMode filter passed after the board-boundary correction.
+
+### Owner Color And Lifetime Tuning
+
+On 2026-12-02 the owner requested distinct range/hearing colors and a longer signal. Legal
+landing outlines are orange; hearing uses the menu-button blue accent, RGB 50/164/164
+(`#32A4A4`). The white legal cursor and gray forbidden cursor remain distinct. Both raster
+tests require visible orange, blue and white pixels at desktop and portrait sizes. The header
+reads range, strength and lifetime from `StoneThrowQuery`, and the raster regression requires
+`Noise 4/4t` rather than the old hardcoded `4/2t`.
+
+Stone impact lifetime is now four accepted commands, excluding creation. The existing aging
+order, rejected-command behavior, locked-intent execution and later-noise replacement remain
+unchanged. This does not change enemy cadence: the noise-driven Listener and the pursuit/rest
+Shambler retain their existing rules. The isolated Listener regression demonstrates three
+consecutive investigation steps under an otherwise silent four-turn lure, not a new AI rule.
+
+The live Editor initially failed to discover the new test before importing scripts. Zero
+executed cases were not accepted as validation. After AssetDatabase.Refresh, a compiled-assembly
+probe confirmed lifetime 4 and the new test method; the 1-case, 44-case aggregate and final
+22-case presentation results above were obtained against that current assembly.
+
+### Predeclared Moderation
+
+One owner session is accepted as explicitly limited evidence. The owner has already received
+the rule explanation and technical witness sequence; this is not a blind comprehension study.
+Do not infer a population success rate or close historical M4.9/M6.6/M8.8 human gates.
+
+1. Before confirming the first chosen landing, record the predicted current locked action,
+    the next Listener plan and why the chosen cell is audible or inaudible. Do not reveal the
+    actual result before this prediction is recorded.
+2. Record actual attempts, chosen cells, spent stones/turns and whether the owner deliberately
+    crossed the guarded passage. Keep failed attempts, hints and restarts separate from success.
+3. Use a fresh explicit session for the inaudible/overwritten examples as needed. Record the
+    owner's explanation of no reaction or the newer audible footstep, not an automated verdict.
+4. Record the dated owner Accept, Revise or Defer, remaining defects and a concrete next action.
+    Accept approves only this prototype; production supply/integration needs a separate scope.
+
+### Owner Sessions And Verdict, 2026-12-02
+
+Earlier setup was blocked by the technical defects above. The owner later reported that the
+enemy followed a stone, requested the recorded aiming/lifetime corrections and confirmed that
+the corrected appearance was satisfactory. The owner explicitly chose to complete the remaining
+playtest rather than close M5.11 with missing observations. That appearance approval is not a
+final prototype verdict.
+
+A fresh seed-511 session started with player 1.2, Listener 3.2, locked Wait, health/satiety
+100/100, three carried stones and zero paid turns. Before confirmation, the owner chose the
+legal audible landing 4.2 and predicted an immediate one-cell eastward move to the stone,
+because the enemy would hear it. This prediction did not distinguish the already locked Wait
+from the next plan; do not retrospectively score it as correct.
+
+After the throw, the owner reported that the enemy had not moved because its previous intent
+was Wait, and that the magnifier announced the next investigation toward the landing. The
+owner predicted that a subsequent Wait would execute that movement. Live state and the isolated
+session event log confirm player 1.2, Listener 3.2, next Investigate step 4.2, health 100,
+satiety 99, two carried stones, one accepted turn and exactly one strength-4/lifetime-4 impact.
+This is a post-outcome correction based on the visible intent, not a successful initial prediction.
+
+When asked to attempt the passage, the owner reported no sensible strategy other than going
+around the rocks and tried to push a gray rock to support a throw toward 3.3. The owner explicitly
+clarified that the attempted push targeted the gray rock, not a wall. The fixture uses the
+`Tiles/Boulder` sprite for the collectible stone piles at 2.2 and 5.2, although both are Item-layer
+pickups, not pushable obstacles. Reusing the boulder appearance therefore communicates the wrong
+interaction and is an open presentation defect, not evidence that the owner misunderstood a
+clearly presented puzzle. No passage success was observed. Explaining that these objects are
+collectible counts as a hint for any continuation; a visually corrected restart is a separate
+attempt and must not erase this blocked attempt.
+
+The owner authorized stopping this attempt and correcting the pile appearance before another
+attempt. The external archive `m511-owner-attempt-01-blocked.jsonl` preserves one actual throw,
+no exit event, player 1.2, Listener 4.2, health 100, satiety 86 and two carried stones. Do not
+infer an accepted-turn total from the presenter's resolution-attempt counter.
+
+The fixture now disables each full-cell boulder renderer and composes a small cluster of
+existing sprite pebbles with a numeric quantity. The number and visible pebble count follow
+the authoritative ground remainder; the entire view hides when collection removes the item.
+No push rule, item rule, collision, board topology or project asset changed. The new focused
+PlayMode case passed 1/1; the complete presentation filter passed 23/23 with full detailed
+results and refreshed desktop/portrait rasters. The subsequent owner report confirms that the
+corrected flow works; automated geometry and pixel evidence are separate from that report.
+
+In the subsequent retest, the owner withdrew the movement concern and explicitly reported
+that the controls worked correctly. The owner confirmed legal-cell throwing, deliberately
+drawing the enemy into the upper cell to pass beneath it, and storing stones both in a new
+slot and in an existing pile. The owner judged the current behavior satisfactory. This is
+post-exposure evidence after the earlier clarification and presentation repair, not a blind
+success and not a correction of the initial prediction score. Exact final quantities, costs,
+attempt count and an exit event must come from the session record, not from this statement.
+
+The completed session is preserved externally as `m511-owner-completed-session.jsonl`. It
+starts from the declared three-stone state. One pocket throw lands at 3.3; the initial locked
+Wait executes before the next investigation. On entry to 2.2, Store transfers three stones
+into a new main-grid pile at 1.0. On entry to 5.2, Store merges two stones into that same
+identity, reaching quantity five. The real ExitReached event ends at player 6.2, Listener 3.3,
+health 100, satiety 94 and seven carried stones: 3 initial - 1 thrown + 3 collected + 2 collected.
+There are six paid actions in that completed sequence. The earlier movement concern was
+withdrawn by the owner after the pickup-decision flow was clarified; no input fix was required.
+The intermediate non-completing session is not merged into this successful sequence or erased
+from the record. No overall attempt count or population success rate is inferred.
+
+For the isolated 1.4 variant, the owner explained that sound does not pass through the walls.
+In this layout that is the relevant causal explanation: the surrounding walls leave no acoustic
+route to the Listener. The overwritten-noise variant remains covered by automation; no separate
+human observation of that variant is claimed. The initial prediction remains incorrect, followed
+by a correct post-outcome reading of the locked Wait and next investigation.
+
+The owner's explicit judgment that the behavior works correctly and is satisfactory is recorded
+as **Accept, 2026-12-02**, limited to the controlled prototype and the evidence above. Deliberate
+passage, the corrected interaction and the inaudible explanation are now owner-confirmed. The
+participant already knew the rule explanation and had received pickup clarification; this is
+not blind comprehension evidence. No remaining prototype defect was reported at acceptance.
+Native scene preservation and the aiming correction are covered separately above.
+Independent review remains unavailable after the concrete service
+failure recorded under M5.10; the prior Lead self-review is not an independent PASS. The owner's
+collectible-versus-pushable presentation finding has an implemented and self-reviewed correction,
+and the subsequent owner report confirms the corrected interaction. The earlier
+saved/empty-scene guard was superseded by native
+scene-copy ownership, not bypassed by granting permission to discard unsaved contents.
+Human acceptance closes M5.11 only. Optional production supply/integration requires a separately
+approved scope and supply policy; normal runs, generators and mandatory exits remain unchanged.
+
 ## M5.10 Shared Stone Aiming And Pile Presentation
 
 Validated on 2026-11-30 with explicit Lead self-review after the review service failed. This increment adds no

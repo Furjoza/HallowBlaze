@@ -836,10 +836,21 @@ Hałas łączy ruch, narzędzia, przeciwników i puzzle w jeden system. Daje gra
 
 **Status:** `Accepted` on 2026-11-30 for the controlled M5.8-M5.11 prototype.
 
+**Owner amendment (2026-12-02):** Stone impact lifetime is `4`, replacing the initial `2`.
+Only the stone signal changes; movement/interaction noise and enemy cadence remain unchanged.
+Aiming distinguishes orange legal landing outlines from menu-blue hearing outlines (`#32A4A4`);
+the selected cursor remains white when legal and gray when forbidden.
+
+**Owner prototype verdict (2026-12-02):** `Accept` after the corrected owner playtest confirmed
+deliberate diversion/passage and storage into new/existing piles, with an explanation of the
+isolated inaudible landing. The initial incorrect prediction and later hints remain part of
+the evidence, not blind success. This verdict closes M5.11 only; normal-run supply and production
+integration still require a separately approved policy and implementation scope.
+
 - A stone lands on an empty walkable cell other than the player's cell, at Manhattan distance
 	at most `3`. Intermediate obstacles do not block the throw. Occupied, obstructed, missing,
 	nonwalkable and out-of-bounds landing cells reject without cost.
-- The landing emits one noise with strength `4` and lifetime `2`, using the existing noise
+- The landing emits one noise with strength `4` and lifetime `4`, using the existing noise
 	propagation and accepted-command aging rules: creation does not age the new noise; each
 	subsequent accepted command ages it once before the enemy phase. Rejection ages nothing.
 	There is no additional throw-origin emission, damage or stun.
@@ -898,7 +909,7 @@ All accepted rows pay one centrally sampled cost (`1` or `2` satiety), never a p
 
 | Proposal | Quantity and immediate effects | Locked opportunity | Next plan |
 | --- | --- | --- | --- |
-| Pocket throw + `Wait`, audible landing | Spend one; one strength-4/lifetime-2 landing emission | Executes the already shown `Wait` | Investigates that landing if still active and reachable |
+| Pocket throw + `Wait`, audible landing | Spend one; one strength-4/lifetime-4 landing emission | Executes the already shown `Wait` | Investigates that landing if still active and reachable |
 | Audible throw with an existing locked investigation | Spend one; new landing memory replaces the old signal | Executes the original recorded step, or blocks under its original rule | Uses the new landing; no execution-time retargeting |
 | Inaudible throw + `Wait` | Spend one; old unexpired hearing memory remains | Original opportunity only | Old memory, or `Wait` if none |
 | Pocket throw + later audible step | Spend one; impact, then normal movement noise | Original opportunity only | The later heard step wins; an unheard step does not replace the impact |

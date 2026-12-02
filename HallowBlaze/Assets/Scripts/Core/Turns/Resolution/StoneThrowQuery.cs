@@ -25,8 +25,8 @@ namespace HallowBlaze.Core.Turns.Resolution
         public const int Range = 3;
         /// <summary>Orthogonal hearing budget at the landing, not a player-origin interaction sound.</summary>
         public const int NoiseStrength = 4;
-        /// <summary>Accepted-command lifetime, excluding the creation command.</summary>
-        public const int NoiseLifetime = 2;
+        /// <summary>Four accepted commands of lifetime, excluding the creation command; rejected commands never age it.</summary>
+        public const int NoiseLifetime = 4;
 
         /// <summary>Reads legal empty-cell targeting without allocating emissions or modifying quantities, hearing or RNG.</summary>
         /// <param name="board">The authoritative board used by the eventual resolver.</param>

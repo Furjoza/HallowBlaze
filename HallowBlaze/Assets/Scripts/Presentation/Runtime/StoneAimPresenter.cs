@@ -88,10 +88,10 @@ namespace HallowBlaze.Presentation.Runtime
             return Begin(PresentationInputBlock.Pickup);
         }
 
-        /// <summary>Changes only the exact cursor/footprint; invalid targets stay visibly invalid rather than snapping elsewhere.</summary>
+        /// <summary>Moves the visible cursor within board bounds; illegal cells remain gray and leaving the board retains the previous selection.</summary>
         public bool ChooseCell(GridPosition cell)
         {
-            if (!CanAim()) return false;
+            if (!CanAim() || !runtime.BoardState.Bounds.Contains(cell)) return false;
             SelectedCell = cell;
             Preview = TryLanding(cell, out StoneLandingOption option) ? option : null;
             Render();
@@ -256,31 +256,33 @@ namespace HallowBlaze.Presentation.Runtime
             markers = new GameObject("Stone range and hearing preview") { hideFlags = HideFlags.DontSave };
             markers.transform.SetParent(transform, false);
             EnsureMaterial();
-            foreach (GridPosition cell in legal) Draw(cell, Color.white, 0.46f, false);
+            foreach (GridPosition cell in legal) Draw(cell, new Color(1, 0.8f, 0.2f), 0.46f, false);
             if (Preview != null)
             {
-                foreach (GridPosition cell in Preview.AudibleCells) Draw(cell, new Color(1, 0.8f, 0.2f), 0.34f, true);
-                Draw(SelectedCell, Color.white, 0.15f, true);
+                foreach (GridPosition cell in Preview.AudibleCells) Draw(cell, new Color32(50, 164, 164, 255), 0.34f, true);
             }
+            Draw(SelectedCell, Preview != null ? Color.white : new Color32(150, 150, 150, 255), 0.4f, true, true);
             int quantity = pocket?.Item.ExpectedQuantity ?? ground?.Item.Quantity ??
                 (bag != null && bag.Layout.TryGetPlacement(bagInstance, out InventoryPlacement owned) ? owned.Item.Quantity : 0);
-            status.text = "Stones " + quantity + "/5   " + SelectedCell.X + "." + SelectedCell.Y + "   Range 3   " +
-                (bag != null ? "Finish 1 turn" : "1 turn") + "\nNoise 4/2t   -1 stone   -" +
+            status.text = "Stones " + quantity + "/5   " + SelectedCell.X + "." + SelectedCell.Y + "   Range " + StoneThrowQuery.Range + "   " +
+                (bag != null ? "Finish 1 turn" : "1 turn") + "\nNoise " + StoneThrowQuery.NoiseStrength + "/" + StoneThrowQuery.NoiseLifetime + "t   -1 stone   -" +
                 runtime.Tools.ActionCosts.GetCost(runtime.RunState) + " satiety";
             confirm.interactable = Preview != null;
+            ready.interactable = Preview != null;
             confirm.GetComponentInChildren<Text>().text = bag != null ? "Stage throw" : ground != null ? "Use now" : "Throw";
             ready.gameObject.SetActive(pocket != null);
             AlignControls();
         }
 
-        private void Draw(GridPosition cell, Color color, float radius, bool closed)
+        private void Draw(GridPosition cell, Color color, float radius, bool hearing, bool cursor = false)
         {
-            var owner = new GameObject(closed ? "Hearing " + cell : "Range " + cell) { hideFlags = HideFlags.DontSave };
+            var owner = new GameObject(cursor ? "Stone cursor" : hearing ? "Hearing " + cell : "Range " + cell) { hideFlags = HideFlags.DontSave };
             owner.transform.SetParent(markers.transform, false);
-            LineRenderer line = owner.AddComponent<LineRenderer>(); Configure(line, color, closed ? 0.025f : 0.015f);
-            line.loop = closed; line.positionCount = 4;
-            line.SetPositions(new[] { new Vector3(cell.X - radius, cell.Y - radius, -0.22f), new Vector3(cell.X + radius, cell.Y - radius, -0.22f),
-                new Vector3(cell.X + radius, cell.Y + radius, -0.22f), new Vector3(cell.X - radius, cell.Y + radius, -0.22f) });
+            LineRenderer line = owner.AddComponent<LineRenderer>(); Configure(line, color, cursor ? 0.05f : hearing ? 0.025f : 0.015f);
+            line.loop = true; line.positionCount = 4;
+            float depth = cursor ? -0.24f : -0.22f;
+            line.SetPositions(new[] { new Vector3(cell.X - radius, cell.Y - radius, depth), new Vector3(cell.X + radius, cell.Y - radius, depth),
+                new Vector3(cell.X + radius, cell.Y + radius, depth), new Vector3(cell.X - radius, cell.Y + radius, depth) });
         }
 
         private void EnsureMaterial()

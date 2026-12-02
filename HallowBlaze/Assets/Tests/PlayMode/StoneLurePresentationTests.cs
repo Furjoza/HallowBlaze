@@ -27,6 +27,215 @@ namespace HallowBlaze.Tests.PlayMode
     /// <summary>Exercises the shared stone target UI through the sole production coordinator, including lifecycle and real raster evidence.</summary>
     public sealed class StoneLurePresentationTests
     {
+        /// <summary>The owner-only path claims the existing external sandbox and records real events without touching a player profile.</summary>
+        [UnityTest]
+        public IEnumerator PlayableOwnerSandboxLogsOnlyItsExternalRun()
+        {
+            Assert.That(BoardAuthoringTestContext.IsRequested, Is.False);
+            Type launcher = Type.GetType("HallowBlaze.Tests.EditMode.StoneLurePrototypeLauncher, HallowBlaze.Tests.EditMode", true);
+            string template = (string)launcher.GetProperty("TemplateJson").GetValue(null);
+            string root = BoardAuthoringTestContext.CreateSaveRootPath();
+            var owner = new GameObject("Owner sandbox regression");
+            var fixture = owner.AddComponent<StoneLurePuzzleFixture>();
+            try
+            {
+                BoardAuthoringTestContext.PrepareLocal(template, "base", 511, 100, 100, false, root);
+                fixture.Initialize(true); fixture.Presenter.AnimationsEnabled = false;
+                Assert.That(fixture.EventLogPath, Is.EqualTo(Path.Combine(root, "stone-passage-events.jsonl")));
+                Assert.That(fixture.Run.Inventory.Placements.Sum(placement => placement.Item.Quantity), Is.EqualTo(3));
+                fixture.Presenter.StoneAim.TryOpenPocket(InventoryLayoutEntry.LeftPocket);
+                fixture.Presenter.StoneAim.ChooseCell(new GridPosition(3, 3));
+                var thrown = fixture.Presenter.StoneAim.ConfirmAsync();
+                while (!thrown.IsCompleted) yield return null;
+                Assert.That(thrown.Result.Status, Is.EqualTo(CommandSubmissionStatus.Presented));
+                var rows = File.ReadAllLines(fixture.EventLogPath).Select(Newtonsoft.Json.Linq.JObject.Parse).ToArray();
+                Assert.That((string)rows[0]["event"], Is.EqualTo("Start"));
+                Assert.That(((Newtonsoft.Json.Linq.JArray)rows[0]["inventory"]).Count, Is.EqualTo(3));
+                Assert.That(rows.Count(row => (string)row["event"] == "StoneThrown"), Is.EqualTo(1));
+                Assert.That(rows.All(row => row["lockedIntent"] != null), Is.True);
+                Assert.That(fixture.Run.Satiety, Is.EqualTo(99));
+            }
+            finally { fixture.Dispose(); BoardAuthoringTestContext.Cancel(); Object.Destroy(owner); }
+            Assert.That(BoardAuthoringTestContext.IsRequested, Is.False);
+            yield return null;
+        }
+
+        /// <summary>The playable collectible pile enters only its explicitly selected pocket and never refills automatically.</summary>
+        [UnityTest]
+        public IEnumerator PlayablePuzzleGroundPileRequiresExplicitStore()
+        {
+            var owner = new GameObject("Puzzle collection regression");
+            var fixture = owner.AddComponent<StoneLurePuzzleFixture>();
+            try
+            {
+                fixture.Initialize(); fixture.Presenter.AnimationsEnabled = false;
+                var entry = fixture.Presenter.SubmitAsync(new MoveCommand(Direction.East));
+                while (!entry.IsCompleted) yield return null;
+                Assert.That(entry.Result.Status, Is.EqualTo(CommandSubmissionStatus.NoCommand));
+                Assert.That(fixture.Run.Inventory.Placements.Sum(placement => placement.Item.Quantity), Is.EqualTo(3));
+                GroundPickupOption option = fixture.Presenter.PickupDisplay.Option;
+                Assert.That(option.Item.Quantity, Is.EqualTo(3));
+                Assert.That(fixture.Presenter.PickupDisplay.SelectPlacement(InventoryLayoutEntry.RightPocket), Is.True);
+                var stored = fixture.Presenter.PickupDisplay.ConfirmAsync(GroundPickupChoice.Store);
+                while (!stored.IsCompleted) yield return null;
+                Assert.That(stored.Result.Status, Is.EqualTo(CommandSubmissionStatus.Presented));
+                Assert.That(fixture.Run.Inventory.GetPocketItem(InventoryContainer.RightPocket).Quantity, Is.EqualTo(4));
+                Assert.That(fixture.Run.Inventory.Placements.Sum(placement => placement.Item.Quantity), Is.EqualTo(6));
+                Assert.That(fixture.Runtime.BoardState.TryGetGroundItem(option.Item.EntityId, out _), Is.False);
+                Assert.That(fixture.Runtime.Views[option.Item.EntityId].activeSelf, Is.False);
+                Assert.That(fixture.Presenter.Coordinator.ResolutionCount, Is.EqualTo(1));
+            }
+            finally { fixture.Dispose(); Object.Destroy(owner); }
+            yield return null;
+        }
+
+        /// <summary>Collectible piles use several small pebbles and a live count, never a full-cell pushable-boulder silhouette.</summary>
+        [UnityTest]
+        public IEnumerator PlayablePuzzleGroundPilesLookCollectibleAndTrackRemainders()
+        {
+            var owner = new GameObject("Puzzle collectible art regression");
+            var fixture = owner.AddComponent<StoneLurePuzzleFixture>();
+            try
+            {
+                fixture.Initialize(); fixture.Presenter.AnimationsEnabled = false;
+                foreach (var expected in new[] { (Cell: new GridPosition(2, 2), Quantity: 3), (Cell: new GridPosition(5, 2), Quantity: 2) })
+                {
+                    Assert.That(fixture.Runtime.BoardState.TryGetEntity(BoardLayer.Item, expected.Cell, out BoardEntityState entity), Is.True);
+                    Assert.That(fixture.Runtime.BoardState.TryGetEntity(BoardLayer.Obstacle, expected.Cell, out _), Is.False);
+                    GameObject view = fixture.Runtime.Views[entity.Id];
+                    Assert.That(view.GetComponent<SpriteRenderer>().enabled, Is.False);
+                    SpriteRenderer[] pebbles = view.GetComponentsInChildren<SpriteRenderer>().Where(renderer => renderer.enabled).ToArray();
+                    Assert.That(pebbles.Length, Is.EqualTo(expected.Quantity));
+                    Bounds bounds = pebbles[0].bounds;
+                    foreach (SpriteRenderer pebble in pebbles)
+                    {
+                        Assert.That(pebble.sprite, Is.Not.Null);
+                        Assert.That(pebble.bounds.size.x, Is.InRange(0.1f, 0.35f));
+                        bounds.Encapsulate(pebble.bounds);
+                    }
+                    Assert.That(bounds.size.x, Is.LessThan(0.7f));
+                    Assert.That(bounds.size.y, Is.LessThan(0.7f));
+                    Assert.That(view.GetComponentInChildren<Text>().text, Is.EqualTo(expected.Quantity.ToString()));
+                }
+                var entry = fixture.Presenter.SubmitAsync(new MoveCommand(Direction.East));
+                while (!entry.IsCompleted) yield return null;
+                Assert.That(entry.Result.Status, Is.EqualTo(CommandSubmissionStatus.NoCommand));
+                var pileId = fixture.Presenter.PickupDisplay.Option.Item.EntityId;
+                Assert.That(fixture.Presenter.StoneAim.TryOpenGround(), Is.True);
+                Assert.That(fixture.Presenter.StoneAim.ChooseCell(new GridPosition(3, 3)), Is.True);
+                var thrown = fixture.Presenter.StoneAim.ConfirmAsync();
+                while (!thrown.IsCompleted) yield return null;
+                yield return null;
+                Assert.That(thrown.Result.Status, Is.EqualTo(CommandSubmissionStatus.Presented));
+                Assert.That(fixture.Runtime.BoardState.TryGetGroundItem(pileId, out GroundItemState remainder), Is.True);
+                Assert.That(remainder.Quantity, Is.EqualTo(2));
+                GameObject remainingView = fixture.Runtime.Views[pileId];
+                Assert.That(remainingView.activeInHierarchy, Is.True);
+                Assert.That(remainingView.GetComponentInChildren<Text>().text, Is.EqualTo("2"));
+                Assert.That(remainingView.GetComponentsInChildren<SpriteRenderer>().Count(renderer => renderer.enabled), Is.EqualTo(2));
+            }
+            finally { fixture.Dispose(); Object.Destroy(owner); }
+            yield return null;
+        }
+
+        /// <summary>The playable board, real actor art, retained intent and exact aim render within desktop and portrait bounds.</summary>
+        [UnityTest]
+        public IEnumerator PlayablePuzzleRendersActualBoardAndAimAtBothSizes()
+        {
+            Assert.That(SystemInfo.graphicsDeviceType, Is.Not.EqualTo(UnityEngine.Rendering.GraphicsDeviceType.Null));
+            var owner = new GameObject("Puzzle raster");
+            var fixture = owner.AddComponent<StoneLurePuzzleFixture>();
+            try
+            {
+                fixture.Initialize();
+                fixture.Presenter.StoneAim.TryOpenPocket(InventoryLayoutEntry.LeftPocket);
+                fixture.Presenter.StoneAim.ChooseCell(new GridPosition(3, 3));
+                foreach (Vector2Int size in new[] { new Vector2Int(1280, 720), new Vector2Int(360, 640) })
+                {
+                    var target = new RenderTexture(size.x, size.y, 24);
+                    var pixels = new Texture2D(size.x, size.y, TextureFormat.RGB24, false);
+                    RenderTexture previous = RenderTexture.active;
+                    fixture.Camera.targetTexture = target;
+                    fixture.Resize(new Vector2(size.x, size.y));
+                    Canvas[] canvases = fixture.GetComponentsInChildren<Canvas>(true)
+                        .Concat(new[] { fixture.Presenter.StoneAim.Root.GetComponent<Canvas>() }).ToArray();
+                    try
+                    {
+                        foreach (Canvas canvas in canvases)
+                        { canvas.renderMode = RenderMode.ScreenSpaceCamera; canvas.worldCamera = fixture.Camera; canvas.planeDistance = 1; }
+                        Canvas.ForceUpdateCanvases();
+                        yield return null;
+                        fixture.Resize(new Vector2(size.x, size.y));
+                        Canvas.ForceUpdateCanvases();
+                        fixture.Camera.Render(); RenderTexture.active = target;
+                        pixels.ReadPixels(new Rect(0, 0, size.x, size.y), 0, 0); pixels.Apply();
+                        Color32[] colors = pixels.GetPixels32();
+                        Assert.That(colors.Count(color => color.r > 150 && color.g > 110 && color.b < 100), Is.GreaterThan(30));
+                        Assert.That(colors.Count(color => color.r < 100 && color.g > 110 && color.b > 110), Is.GreaterThan(30));
+                        Assert.That(colors.Count(color => color.r > 190 && color.g > 190 && color.b > 190), Is.GreaterThan(30));
+                        foreach (var actor in new[] { fixture.Runtime.PlayerId, fixture.Runtime.Listeners.Single().ActorId })
+                        {
+                            SpriteRenderer renderer = fixture.Runtime.Views[actor].GetComponentInChildren<SpriteRenderer>();
+                            Assert.That(renderer.sprite, Is.Not.Null, "Actor " + actor);
+                            Bounds bounds = renderer.bounds;
+                            Assert.That(bounds.size.sqrMagnitude, Is.GreaterThan(0.1f), "Actor " + actor);
+                            Vector3 low = fixture.Camera.WorldToViewportPoint(bounds.min), high = fixture.Camera.WorldToViewportPoint(bounds.max);
+                            Assert.That(low.x, Is.GreaterThanOrEqualTo(0)); Assert.That(high.x, Is.LessThanOrEqualTo(1));
+                            Assert.That(low.y, Is.GreaterThanOrEqualTo(0)); Assert.That(high.y, Is.LessThanOrEqualTo(1));
+                        }
+                        File.WriteAllBytes(Path.Combine(Path.GetTempPath(), "HB-M511-puzzle-" + size.x + "x" + size.y + ".png"), pixels.EncodeToPNG());
+                    }
+                    finally
+                    {
+                        fixture.Camera.targetTexture = null; RenderTexture.active = previous;
+                        Object.Destroy(pixels); target.Release(); Object.Destroy(target);
+                    }
+                }
+            }
+            finally { fixture.Dispose(); Object.Destroy(owner); }
+            yield return null;
+        }
+
+        /// <summary>The playable three-stone fixture passes through actual targeting, ground decisions and the retained Listener intent.</summary>
+        [UnityTest]
+        public IEnumerator PlayablePuzzleUsesOneFiniteStoneAndTheRealPassage([Values(false, true)] bool animations)
+        {
+            var owner = new GameObject("Puzzle regression");
+            var fixture = owner.AddComponent<StoneLurePuzzleFixture>();
+            try
+            {
+                fixture.Initialize(); fixture.Presenter.AnimationsEnabled = animations;
+                Assert.That(fixture.Run.Inventory.Placements.Sum(placement => placement.Item.Quantity), Is.EqualTo(3));
+                Assert.That(fixture.Runtime.Listeners.Count, Is.EqualTo(1));
+                Assert.That(fixture.Presenter.StoneAim.TryOpenPocket(InventoryLayoutEntry.LeftPocket), Is.True);
+                Assert.That(fixture.Presenter.StoneAim.ChooseCell(new GridPosition(3, 3)), Is.True);
+                var thrown = fixture.Presenter.StoneAim.ConfirmAsync();
+                while (!thrown.IsCompleted) yield return null;
+                Assert.That(thrown.Result.Status, Is.EqualTo(CommandSubmissionStatus.Presented));
+                yield return null;
+                for (int step = 0; step < 5; step++)
+                {
+                    var move = fixture.Presenter.SubmitAsync(new MoveCommand(Direction.East));
+                    while (!move.IsCompleted) yield return null;
+                    if (move.Result.Status == CommandSubmissionStatus.NoCommand)
+                    {
+                        Assert.That(fixture.Presenter.PickupDisplay.IsOpen, Is.True);
+                        move = fixture.Presenter.PickupDisplay.ConfirmAsync(GroundPickupChoice.Leave);
+                        while (!move.IsCompleted) yield return null;
+                    }
+                    Assert.That(move.Result.Status, Is.EqualTo(CommandSubmissionStatus.Presented), "Puzzle step " + step);
+                }
+                Assert.That(fixture.Completed, Is.True);
+                Assert.That(fixture.Presenter.Coordinator.ResolutionCount, Is.EqualTo(6));
+                Assert.That(fixture.Run.Inventory.Placements.Sum(placement => placement.Item.Quantity), Is.EqualTo(2));
+                Assert.That(fixture.Run.Health, Is.EqualTo(100));
+                Assert.That(fixture.Run.Satiety, Is.EqualTo(94));
+                Assert.That(fixture.Events.OfType<StoneThrownEvent>().Count(), Is.EqualTo(1));
+            }
+            finally { fixture.Dispose(); Object.Destroy(owner); }
+            yield return null;
+        }
+
         /// <summary>Visible retained intents survive free aiming and the actual impact changes only the next Listener plan.</summary>
         [UnityTest]
         public IEnumerator LockedIntentRemainsVisibleUntilItsScheduledExecution([Values(false, true)] bool animations)
@@ -237,17 +446,18 @@ namespace HallowBlaze.Tests.PlayMode
             }
         }
 
-        /// <summary>Real existing assets and non-color line cues render without clipping controls at desktop and narrow portrait sizes.</summary>
+        /// <summary>Orange range, menu-blue hearing and the white or gray board-bounded cursor stay distinct at both sizes.</summary>
         [UnityTest]
         public IEnumerator TargetFootprintAndControlsRenderOnDesktopAndPortrait()
         {
             Assert.That(SystemInfo.graphicsDeviceType, Is.Not.EqualTo(UnityEngine.Rendering.GraphicsDeviceType.Null));
-            using (var fixture = new StonePresentationFixture())
+            using (var fixture = new StonePresentationFixture(ground: true))
             {
                 var aim = fixture.Presenter.StoneAim;
                 aim.TryOpenPocket(InventoryLayoutEntry.LeftPocket); aim.ChooseCell(new GridPosition(3, 1));
                 foreach (Vector2Int size in new[] { new Vector2Int(1280, 720), new Vector2Int(320, 480) })
                 {
+                    Assert.That(aim.ChooseCell(new GridPosition(3, 1)), Is.True);
                     var target = new RenderTexture(size.x, size.y, 24);
                     var pixels = new Texture2D(size.x, size.y, TextureFormat.RGB24, false);
                     RenderTexture previous = RenderTexture.active;
@@ -276,8 +486,66 @@ namespace HallowBlaze.Tests.PlayMode
                         pixels.ReadPixels(new Rect(0, 0, size.x, size.y), 0, 0); pixels.Apply();
                         Color32[] raster = pixels.GetPixels32();
                         Assert.That(raster.Count(value => value.r > 150 && value.g > 110 && value.b < 100), Is.GreaterThan(30), size.ToString());
+                        Assert.That(raster.Count(value => value.r < 100 && value.g > 110 && value.b > 110), Is.GreaterThan(30), size.ToString());
                         Assert.That(raster.Count(value => value.r > 200 && value.g > 200 && value.b > 200), Is.GreaterThan(30), size.ToString());
+                        Assert.That(aim.Root.transform.Find("Stone action bar").GetComponentsInChildren<Text>()
+                            .Any(text => text.text.Contains("Noise 4/4t")), Is.True);
                         File.WriteAllBytes(Path.Combine(Path.GetTempPath(), "HB-M510-aim-" + size.x + "x" + size.y + ".png"), pixels.EncodeToPNG());
+                        string before = PersistenceJsonSerializer.SerializeRun(fixture.Run);
+                        foreach (GridPosition cell in new[] { new GridPosition(3, 1), new GridPosition(1, 1), new GridPosition(2, 1), new GridPosition(7, 1) })
+                        {
+                            bool allowed = cell.Equals(new GridPosition(3, 1));
+                            Assert.That(aim.ChooseCell(cell), Is.EqualTo(allowed));
+                            Assert.That(aim.SelectedCell, Is.EqualTo(cell));
+                            Assert.That(aim.Preview != null, Is.EqualTo(allowed));
+                            yield return null;
+                            LineRenderer[] lines = aim.GetComponentsInChildren<LineRenderer>();
+                            Assert.That(lines.All(line => line.loop), Is.True, "Open range outlines resemble stray U-shaped glyphs.");
+                            LineRenderer[] range = lines.Where(line => line.name.StartsWith("Range ", StringComparison.Ordinal)).ToArray();
+                            Assert.That(range.Length, Is.EqualTo(aim.LegalCells.Count));
+                            Assert.That(range.All(line => line.startColor == new Color(1, 0.8f, 0.2f)), Is.True);
+                            LineRenderer[] hearing = lines.Where(line => line.name.StartsWith("Hearing ", StringComparison.Ordinal)).ToArray();
+                            Assert.That(hearing.Length, Is.EqualTo(aim.Preview?.AudibleCells.Count ?? 0));
+                            Assert.That(hearing.All(line => line.startColor == (Color)new Color32(50, 164, 164, 255)), Is.True);
+                            LineRenderer cursor = lines.Single(line => line.name == "Stone cursor");
+                            Color expected = allowed ? Color.white : new Color32(150, 150, 150, 255);
+                            Assert.That(cursor.startColor, Is.EqualTo(expected));
+                            Assert.That(cursor.positionCount, Is.EqualTo(4));
+                            Assert.That(cursor.GetPosition(0).x, Is.EqualTo(cell.X - 0.4f).Within(0.001f));
+                            Assert.That(cursor.GetPosition(0).y, Is.EqualTo(cell.Y - 0.4f).Within(0.001f));
+                            foreach (Button button in aim.Root.transform.Find("Stone action bar").GetComponentsInChildren<Button>()
+                                .Where(button => button.name != "X"))
+                                Assert.That(button.interactable, Is.EqualTo(allowed));
+                            if (!allowed)
+                            {
+                                Assert.That(aim.ConfirmAsync().Result.Status, Is.EqualTo(CommandSubmissionStatus.Blocked));
+                                Assert.That(aim.ConfirmAsync(true).Result.Status, Is.EqualTo(CommandSubmissionStatus.Blocked));
+                            }
+                            fixture.Camera.Render(); RenderTexture.active = target;
+                            pixels.ReadPixels(new Rect(0, 0, size.x, size.y), 0, 0); pixels.Apply();
+                            Vector3 lower = fixture.Camera.WorldToScreenPoint(cursor.GetPosition(0));
+                            Vector3 upper = fixture.Camera.WorldToScreenPoint(cursor.GetPosition(2));
+                            int cursorPixels = 0;
+                            for (int column = Mathf.Max(0, Mathf.FloorToInt(lower.x) - 2); column <= Mathf.Min(size.x - 1, Mathf.CeilToInt(upper.x) + 2); column++)
+                                for (int row = Mathf.Max(0, Mathf.FloorToInt(lower.y) - 2); row <= Mathf.Min(size.y - 1, Mathf.CeilToInt(upper.y) + 2); row++)
+                                {
+                                    Color color = pixels.GetPixel(column, row);
+                                    if (Mathf.Abs(color.r - expected.r) < 0.04f && Mathf.Abs(color.g - expected.g) < 0.04f &&
+                                        Mathf.Abs(color.b - expected.b) < 0.04f) cursorPixels++;
+                                }
+                            Assert.That(cursorPixels, Is.GreaterThan(12), size + " cursor " + cell);
+                            Assert.That(PersistenceJsonSerializer.SerializeRun(fixture.Run), Is.EqualTo(before));
+                            Assert.That(fixture.Presenter.Coordinator.ResolutionCount, Is.Zero);
+                            File.WriteAllBytes(Path.Combine(Path.GetTempPath(), "HB-M511-cursor-" + size.x + "x" + size.y + "-" + cell.X + "." + cell.Y + ".png"), pixels.EncodeToPNG());
+                        }
+                        foreach (GridPosition outside in new[] { new GridPosition(-1, 1), new GridPosition(8, 1) })
+                        {
+                            Assert.That(aim.ChooseCell(outside), Is.False);
+                            Assert.That(aim.SelectedCell, Is.EqualTo(new GridPosition(7, 1)));
+                            Assert.That(aim.Preview, Is.Null);
+                            Assert.That(aim.GetComponentsInChildren<LineRenderer>().Single(line => line.name == "Stone cursor").startColor,
+                                Is.EqualTo((Color)new Color32(150, 150, 150, 255)));
+                        }
                     }
                     finally
                     {
