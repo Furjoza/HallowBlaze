@@ -462,6 +462,169 @@ namespace HallowBlaze.Tests.PlayMode
             ExecuteEvents.Execute(button.gameObject, pointer, ExecuteEvents.pointerClickHandler);
         }
 
+        /// <summary>Every pickup starts on Use now, independent of previous focus or the lifetime of the preceding board screen.</summary>
+        [UnityTest]
+        public IEnumerator PickupAlwaysStartsOnUseNow([Values("Store", "Leave", "A1")] string previousControl)
+        {
+            using (var fixture = new Fixture(ground: true))
+            {
+                var screen = fixture.Presenter.InventoryScreen;
+                fixture.Presenter.SubmitAsync(new MoveCommand(Direction.East)).GetAwaiter().GetResult();
+                screen.Refresh();
+                Button useNow = screen.Root.GetComponentsInChildren<Button>().Single(button => button.name == "Use now");
+                Assert.That(EventSystem.current.currentSelectedGameObject, Is.SameAs(useNow.gameObject));
+                screen.ChooseCell(InventoryContainer.MainGrid);
+                Button previous = screen.Root.GetComponentsInChildren<Button>().Single(button => button.name == previousControl);
+                EventSystem.current.SetSelectedGameObject(previous.gameObject);
+                screen.Root.GetComponentInChildren<KeyboardMenuFocus>().RecoverFocus();
+                screen.Refresh();
+                Assert.That(EventSystem.current.currentSelectedGameObject, Is.SameAs(previous.gameObject), "An open pickup must not steal deliberate focus.");
+                string before = PersistenceJsonSerializer.SerializeRun(fixture.Run);
+                Button cancel = screen.Root.GetComponentsInChildren<Button>().Single(button => button.name == "X  Cancel");
+                ExecuteEvents.Execute(cancel.gameObject, new BaseEventData(EventSystem.current), ExecuteEvents.submitHandler);
+                yield return null;
+                fixture.Presenter.SubmitAsync(new MoveCommand(Direction.East)).GetAwaiter().GetResult();
+                screen.Refresh();
+                Assert.That(EventSystem.current.currentSelectedGameObject, Is.SameAs(useNow.gameObject));
+                Assert.That(fixture.Presenter.PickupDisplay.Placement, Is.Null, "No Store anchor is retained.");
+                Assert.That(PersistenceJsonSerializer.SerializeRun(fixture.Run), Is.EqualTo(before));
+                Assert.That(fixture.Presenter.Coordinator.ResolutionCount, Is.Zero);
+                screen.Root.GetComponentInChildren<KeyboardMenuFocus>().HandleKey(KeyCode.Space);
+                Assert.That(fixture.Run.Satiety, Is.EqualTo(104));
+                Assert.That(fixture.Presenter.Coordinator.ResolutionCount, Is.EqualTo(1));
+                Assert.That(screen.IsOpen, Is.False);
+            }
+            using (var nextBoard = new Fixture(ground: true))
+            {
+                nextBoard.Presenter.SubmitAsync(new MoveCommand(Direction.East)).GetAwaiter().GetResult();
+                nextBoard.Presenter.InventoryScreen.Refresh();
+                Button useNow = nextBoard.Presenter.InventoryScreen.Root.GetComponentsInChildren<Button>().Single(button => button.name == "Use now");
+                Assert.That(EventSystem.current.currentSelectedGameObject, Is.SameAs(useNow.gameObject));
+                Assert.That(nextBoard.Presenter.Coordinator.ResolutionCount, Is.Zero);
+            }
+        }
+
+        /// <summary>Animated Store may disable navigation during replay; re-enabling it cannot reenter default-focus initialization.</summary>
+        [UnityTest]
+        public IEnumerator AnimatedStoreCannotReenterTheNextPickupFocus()
+        {
+            using (var fixture = new Fixture(ground: true, secondGround: true))
+            {
+                fixture.Presenter.AnimationsEnabled = true;
+                var screen = fixture.Presenter.InventoryScreen;
+                fixture.Presenter.SubmitAsync(new MoveCommand(Direction.East)).GetAwaiter().GetResult();
+                screen.Refresh();
+                screen.ChooseCell(InventoryContainer.MainGrid);
+                Button store = screen.Root.GetComponentsInChildren<Button>().Single(button => button.name == "Store");
+                KeyboardMenuFocus focus = screen.Root.GetComponentInChildren<KeyboardMenuFocus>();
+                EventSystem.current.SetSelectedGameObject(store.gameObject);
+                focus.HandleKey(KeyCode.Space);
+                Assert.That(fixture.Presenter.PickupDisplay.IsOpen, Is.True, "Animated replay must still be pending.");
+                screen.Refresh();
+                Assert.That(focus.enabled, Is.False);
+                float deadline = Time.realtimeSinceStartup + 10;
+                while (fixture.Presenter.PickupDisplay.IsOpen)
+                {
+                    Assert.That(Time.realtimeSinceStartup, Is.LessThan(deadline), "Store replay did not complete.");
+                    yield return null;
+                }
+                yield return null;
+                string before = PersistenceJsonSerializer.SerializeRun(fixture.Run);
+                Assert.That(fixture.Presenter.SubmitAsync(new MoveCommand(Direction.West)).Result.Status, Is.EqualTo(CommandSubmissionStatus.NoCommand));
+                screen.Refresh();
+                Button useNow = screen.Root.GetComponentsInChildren<Button>().Single(button => button.name == "Use now");
+                Assert.That(EventSystem.current.currentSelectedGameObject, Is.SameAs(useNow.gameObject));
+                Assert.That(fixture.Presenter.PickupDisplay.Placement, Is.Null);
+                Assert.That(PersistenceJsonSerializer.SerializeRun(fixture.Run), Is.EqualTo(before));
+                Assert.That(fixture.Presenter.Coordinator.ResolutionCount, Is.EqualTo(1));
+                focus.HandleKey(KeyCode.Space);
+                while (fixture.Presenter.PickupDisplay.IsOpen)
+                {
+                    Assert.That(Time.realtimeSinceStartup, Is.LessThan(deadline), "Use replay did not complete.");
+                    yield return null;
+                }
+                Assert.That(fixture.Run.Satiety, Is.EqualTo(103));
+                Assert.That(fixture.Presenter.Coordinator.ResolutionCount, Is.EqualTo(2));
+            }
+        }
+
+        /// <summary>An unavailable Use action falls back to a neutral cell instead of silently choosing another command.</summary>
+        [Test]
+        public void UnavailableUseKeepsNeutralPickupFocus()
+        {
+            using (var fixture = new Fixture(ground: true))
+            {
+                var primary = new MoveCommand(Direction.East);
+                GroundPickupOption option = fixture.Runtime.GroundPickups.GetOption(fixture.Runtime.BoardState,
+                    fixture.Run, fixture.Runtime.PlayerId, primary);
+                fixture.Run.RestoreInventoryState(fixture.Run.InventoryContent, 0, fixture.Run.Inventory.Placements.Concat(new[]
+                { new InventoryPlacement(new ItemInstanceState(option.Item.InstanceId, option.Item.DefinitionId), InventoryContainer.MainGrid) }));
+                fixture.Presenter.SubmitAsync(primary).GetAwaiter().GetResult();
+                var screen = fixture.Presenter.InventoryScreen;
+                screen.Refresh();
+                Assert.That(fixture.Presenter.PickupDisplay.Option.UseAvailable, Is.False);
+                Assert.That(EventSystem.current.currentSelectedGameObject.name, Is.EqualTo("A1"));
+                string before = PersistenceJsonSerializer.SerializeRun(fixture.Run);
+                screen.Root.GetComponentInChildren<KeyboardMenuFocus>().HandleKey(KeyCode.Space);
+                Assert.That(screen.IsOpen, Is.True);
+                Assert.That(fixture.Presenter.Coordinator.ResolutionCount, Is.Zero);
+                Assert.That(PersistenceJsonSerializer.SerializeRun(fixture.Run), Is.EqualTo(before));
+                Assert.That(fixture.Presenter.PickupDisplay.Placement, Is.Null);
+            }
+        }
+
+        /// <summary>A blocked pickup waits to initialize its default focus until it regains exclusive input ownership.</summary>
+        [Test]
+        public void BlockedPickupDoesNotStealExternalModalFocus()
+        {
+            using (var fixture = new Fixture(ground: true))
+            {
+                fixture.Presenter.SubmitAsync(new MoveCommand(Direction.East)).GetAwaiter().GetResult();
+                var external = new GameObject("External modal action", typeof(RectTransform), typeof(Button));
+                fixture.Objects.Add(external);
+                EventSystem.current.SetSelectedGameObject(external);
+                fixture.Presenter.Coordinator.Gate.SetBlocked(PresentationInputBlock.Modal, true);
+                fixture.Presenter.InventoryScreen.Refresh();
+                Assert.That(EventSystem.current.currentSelectedGameObject, Is.SameAs(external));
+                Assert.That(fixture.Presenter.PickupDisplay.CanConfirm, Is.False);
+                fixture.Presenter.Coordinator.Gate.SetBlocked(PresentationInputBlock.Modal, false);
+                fixture.Presenter.InventoryScreen.Refresh();
+                Assert.That(EventSystem.current.currentSelectedGameObject.name, Is.EqualTo("Use now"));
+                Assert.That(fixture.Presenter.Coordinator.ResolutionCount, Is.Zero);
+                Assert.That(fixture.Run.Satiety, Is.EqualTo(100));
+            }
+        }
+
+        /// <summary>Confirming Leave never makes Leave the default for a later pickup of the same ground identity.</summary>
+        [UnityTest]
+        public IEnumerator ConfirmedLeaveDoesNotBecomeTheNextPickupDefault()
+        {
+            using (var fixture = new Fixture(ground: true))
+            {
+                var screen = fixture.Presenter.InventoryScreen;
+                fixture.Presenter.SubmitAsync(new MoveCommand(Direction.East)).GetAwaiter().GetResult();
+                screen.Refresh();
+                string ground = fixture.Presenter.PickupDisplay.Option.Item.InstanceId;
+                Button leave = screen.Root.GetComponentsInChildren<Button>().Single(button => button.name == "Leave");
+                EventSystem.current.SetSelectedGameObject(leave.gameObject);
+                screen.Root.GetComponentInChildren<KeyboardMenuFocus>().HandleKey(KeyCode.Space);
+                Assert.That(fixture.Run.Satiety, Is.EqualTo(99));
+                Assert.That(fixture.Presenter.Coordinator.ResolutionCount, Is.EqualTo(1));
+                yield return null;
+                Assert.That(fixture.Presenter.SubmitAsync(new MoveCommand(Direction.West)).Result.Status, Is.EqualTo(CommandSubmissionStatus.Presented));
+                yield return null;
+                fixture.Presenter.SubmitAsync(new MoveCommand(Direction.East)).GetAwaiter().GetResult();
+                screen.Refresh();
+                Button useNow = screen.Root.GetComponentsInChildren<Button>().Single(button => button.name == "Use now");
+                Assert.That(EventSystem.current.currentSelectedGameObject, Is.SameAs(useNow.gameObject));
+                Assert.That(fixture.Presenter.PickupDisplay.Option.Item.InstanceId, Is.EqualTo(ground));
+                Assert.That(fixture.Run.Satiety, Is.EqualTo(98));
+                screen.Root.GetComponentInChildren<KeyboardMenuFocus>().HandleKey(KeyCode.Space);
+                Assert.That(fixture.Run.Satiety, Is.EqualTo(102));
+                Assert.That(fixture.Presenter.Coordinator.ResolutionCount, Is.EqualTo(3));
+            }
+        }
+
         /// <summary>Real sprites, footprint, errors, two actions and pickup controls fit PC/narrow canvases and render nonblank pixels.</summary>
         [TestCase(1280, 720, "empty")]
         [TestCase(1280, 720, "full")]
@@ -585,7 +748,7 @@ namespace HallowBlaze.Tests.PlayMode
             internal BoardRuntime Runtime;
             internal BoardEventPresenter Presenter;
             internal readonly List<GameObject> Objects = new List<GameObject>();
-            internal Fixture(bool full = false, int satiety = 100, bool ground = false, InventoryContent content = null)
+            internal Fixture(bool full = false, int satiety = 100, bool ground = false, InventoryContent content = null, bool secondGround = false)
             {
                 if (EventSystem.current == null)
                     Objects.Add(new GameObject("Inventory input test events", typeof(EventSystem), typeof(StandaloneInputModule)));
@@ -605,6 +768,7 @@ namespace HallowBlaze.Tests.PlayMode
                     (LegacyBoardContentKind.Floor, 2, 0), (LegacyBoardContentKind.Player, 0, 0), (LegacyBoardContentKind.Exit, 2, 0) })
                     Add(layout, cell.Item1, cell.Item2, cell.Item3);
                 if (ground) Add(layout, LegacyBoardContentKind.Food, 1, 0);
+                if (secondGround) Add(layout, LegacyBoardContentKind.Food, 0, 0);
                 Runtime = LegacyBoardRuntimeComposer.Compose(new BoardRequest(Run.RunId, Run.RunSeed, Run.WorldNodeId, Run.CurrentDay,
                     Run.GetBoardSeed(), "forest", "temperate", 1), Run, new GridBounds(0, 0, 2, 0), layout);
                 var sink = new TestSink();

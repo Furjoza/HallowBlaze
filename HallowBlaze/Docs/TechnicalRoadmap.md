@@ -8842,6 +8842,24 @@ candidate hashes remained unchanged during review; only acceptance metadata chan
 afterward. The technical candidate may be published with human acceptance PENDING;
 neither this child nor the full M10.7 is declared Done.
 
+**Owner UI feedback and focus follow-up (2026-11-29):** The owner reported that the flow
+works, but the last pickup control was retained only within a board and reset on the next
+map. The final approved behavior is `Use now` initially focused on every pickup opening,
+superseding the earlier run-wide preference proposal. No preference is stored; navigation
+inside an open modal remains deliberate, unavailable Use has neutral grid focus and Store
+never inherits an anchor. No naming, domain, persistence or shared-menu change is included.
+Clean follow-up baseline: `ee7fdda4318150b187c88a6bb4ccd87d3b8df170`,
+branch `M10/7/UiAcceptance`; exact four-file scope is inventory screen, owning UI fixture
+and these two docs. Initial review identified reentrant focus initialization after animated
+Store; guarded refresh and ownership-aware activation correct that path without changing
+shared menu code. Focused regressions cover reopening, actual Leave/reentry, animated Store,
+unavailable Use and blocked external focus. Final owning UI/pickup plus production lifecycle
+PlayMode gate passed 46/46 with real raster checks and a clean log, including no reentrant
+selection errors. Independent read-only re-review returned PASS on 2026-11-29, explicitly
+closing the animated Store finding. All four candidate hashes remained unchanged during
+review; only acceptance records changed afterward. This feedback is not full parent M10.7
+acceptance and does not waive M8.4/M8.5 or activate M10.8.
+
 ---
 
 ## `M10.8` — Inventory content, economy integration, and release gate
