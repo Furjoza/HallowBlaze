@@ -5237,13 +5237,23 @@ before continuing M8. The 2026-11-03 repair follow-ups take precedence over this
 Approval to write these cards does not start implementation or waive any outstanding human gate.
 M6.6 retains its existing landmark gate. Production distribution is not authorized by this
 prototype; M5.11 must provide an owner verdict before a separately scoped rollout is planned.
-The lowest-priority scent/wind idea remains isolated in M9.8. M10 remains deferred and last.
+The lowest-priority scent/wind idea remains isolated in M9.8. The original M10-last ordering
+is superseded for this extension by the owner's 2026-11-30 execution amendment below.
+
+**Owner execution amendment (2026-11-30):** Execute M5.8-M5.11 in order, with a separate
+commit/push and dependent branch for each card. The owner's accepted stone representation
+supersedes this extension's original no-backpack assumption: stones use the existing backpack
+and side pockets, with stone-only piles of up to five units per `1x1` main-grid footprint,
+normal explicit ground pickup, quick pocket throwing and paid backpack use. M5.8 must reconcile
+these rules with the already implemented M10 inventory before M5.9 starts. The owner selected
+one personal playtest as explicitly limited M5.11 evidence; no result or final verdict exists yet.
+This amendment does not enable production drops, general stacking or another milestone.
 
 ---
 
 ## `M5.8` - Stone-lure rules and prototype contract
 
-**Status:** `Planned` - planning approved 2026-11-02; rule details require owner acceptance before implementation.
+**Status:** `Done` (2026-11-30) - owner accepted the complete section 12.1 rule table and limited playtest protocol; documentation checks and independent read-only review passed. No runtime or human-playtest result is claimed.
 **Priority:** P1 after M7 repairs and the noise gate.
 **Related contract:** sections 9, 10, 11.3.2, 12 and 13; the stone-specific contract is the output of this card.
 
@@ -5253,9 +5263,9 @@ The lowest-priority scent/wind idea remains isolated in M9.8. M10 remains deferr
 
 **Expected outcome:** An owner-accepted prototype contract and a concrete scenario table make M5.9-M5.11 executable without inventing player-facing rules in code.
 
-**Scope:** Preserve the approved baseline: choose a landing cell within a limited range; an accepted throw costs one turn, the current central action-resource cost and one stone; aiming/cancellation/rejection are free; landing emits noise at that cell; only hearing-based listeners are lured; no damage or stun. Decide the range metric/value, target legality and obstacle/line-of-throw policy, strength/lifetime, finite starting supply, refill/recovery policy, supply ownership and board/run/checkpoint reset semantics. Choose the smallest representation compatible with the two existing tool slots and no backpack prerequisite. Specify whether any throw-origin sound exists; the baseline is one impact emission, with no generic interaction sound silently replacing it as the latest signal.
+**Scope:** The owner accepted section 12.1: Manhattan range 3; empty walkable non-player landing; throw over intermediate obstacles; one impact noise of strength 4/lifetime 2; no damage/stun/origin sound. Stone piles hold 1..5 units in one 1x1 bag cell or one pocket. Quick throws precede one ordinary primary; bag throws count toward the existing two-use budget, including twice from one pile. Explicit ground pickup supports targeted Use now and partial Store into a selected pile. Bag splitting/merging preserves quantities and creates stable identities only on commit. Discard destroys a pile. Version quantities and split identity state, migrating older items to one without grants. The isolated puzzle starts with three stones, adds explicit collectible piles, and has no recovery/refill/production distribution. One owner playtest supplies explicitly limited evidence and a real verdict; no generic interaction noise may silently replace the lure.
 
-**Non-goals:** Implementation, ballistics, hit chance, bouncing, combat, a third equipment slot, general item stacking, M10 inventory, random production drops, scent or wind. A reusable landing stone or an automatic refill is not implied.
+**Non-goals:** Runtime implementation, ballistics, hit chance, bouncing, combat, a third equipment slot, stacking non-stone items, an inventory redesign, random production drops, scent or wind. A reusable landing stone or an automatic refill is not implied.
 
 **Dependencies:** The expanded M7 gate, including `M7.17`, a Proceed verdict from `M4.9`, and the accepted `M4.7`, `M4.8`, `M5.1` and `M5.3` contracts. Existing card-specific human-gate exceptions do not carry over.
 
@@ -5265,7 +5275,7 @@ The lowest-priority scent/wind idea remains isolated in M9.8. M10 remains deferr
 
 **Test plan:** Documentation consistency and a reviewed command/landing/hearing/stock/cost/locked-action/next-plan table. Check compatibility with existing noise lifetime, hearing-at-emission, initiative, action-cost and save-boundary rules; no Unity run is needed for this documentation card.
 
-**Save and compatibility impact:** Document the chosen supply owner, new-run and new-board behavior, current Continue rollback boundary, and whether persisted fields are needed. A format change requires versioned DTOs and migration in M5.9; no implicit reset, mid-board save or profile erasure is allowed.
+**Save and compatibility impact:** Run-owned item quantities and fresh split identities require a new versioned run document in M5.9. Older items migrate to quantity 1, no stones are granted, and profile schema/knowledge remain unchanged. Ordinary travel retains quantities; Continue restores the existing stable checkpoint without a refill. Terminal/new-run reset removes the previous inventory only. No mid-board save or profile erasure is allowed.
 
 **Required evidence:** Owner-approved rule table, example sequences, supply/reset decision and refined M5.9-M5.11 scopes. This acceptance specifies a prototype, not production distribution.
 
@@ -5273,7 +5283,7 @@ The lowest-priority scent/wind idea remains isolated in M9.8. M10 remains deferr
 
 ## `M5.9` - Atomic stone throw, finite supply and Listener scenarios
 
-**Status:** `Planned`
+**Status:** `Ready` (2026-11-30) - M5.8 accepted; stone piles, quantity migration and exact write scope are defined below. Implementation and runtime validation have not started.
 **Priority:** P1 after M5.8.
 **Related contract:** The stone rules accepted in M5.8 and sections 9, 10, 11.3.2 and 12.
 
@@ -5289,13 +5299,24 @@ The lowest-priority scent/wind idea remains isolated in M9.8. M10 remains deferr
 
 **Dependencies:** `M5.8`; reuse `M4.7`, `M4.8`, `M5.1` and `M5.3` rather than changing their accepted behavior.
 
-**Allowed file area:** The exact Core Turns/Board/Interaction and chosen State/Tools owners, configuration, runtime-composition entry points and existing EditMode scenario suites enumerated by M5.8. Persistence DTO/mapping and isolated persistence tests only if the accepted representation changes persisted data. Refine paths before Ready; scenes, prefabs, published generators, packages and settings remain excluded.
+**Allowed file area:** Closed project-relative scope below; new `.cs` files also allow only their Unity-generated `.meta` partners. No directory-wide permission is implied.
 
-**Acceptance criteria:** Preview does not allocate emissions or mutate stock/state. An accepted throw spends one stone and one turn, applies the shared cost policy once, and records the exact landing footprint heard by Listeners. Invalid/out-of-range/blocked/stale/depleted attempts cost nothing, emit or age nothing and run no enemy phase. The locked intent still executes or is explicitly blocked under its original rule; only the next plan uses the new signal. Inaudible impacts preserve memory; a later audible footstep supersedes the lure; expiration does not revive an older signal. Shamblers remain unchanged. Terminal ordering and one-resolution semantics are preserved.
+- `Assets/Scripts/Core/State/ItemDefinition.cs`, `ItemInstanceState.cs`, `InventoryState.cs`, `InventoryContent.cs`, `InventoryDiagnostic.cs`, `RunInventoryState.cs`, `ConsumableEffects.cs` and new `StoneItemContent.cs`, all under that same State directory.
+- `Assets/Scripts/Core/Board/State/GroundItemState.cs` and `BoardState.cs`; quantities remain item state rather than physics data.
+- `Assets/Scripts/Core/Turns/Contracts/ManageInventoryCommand.cs`, `QuickPocketCommand.cs`, `GroundPickupCommand.cs`, `InventoryEvents.cs`, `CommandRejectionCode.cs` and new `StoneThrownEvent.cs`, all under that same Contracts directory.
+- `Assets/Scripts/Core/Turns/Resolution/TurnResolver.cs`, `TurnResolver.Inventory.cs`, `TurnResolver.Quick.cs`, `TurnResolver.Pickup.cs`, `InventoryDraft.cs`, `QuickPocketQuery.cs`, `GroundPickupQuery.cs` and new `StoneThrowQuery.cs`, all under that same Resolution directory.
+- `Assets/Scripts/Core/Persistence/Dto/RunStateV9Dto.cs` and `Mapping/RunStateV9Mapper.cs` (new), `Mapping/RunStateMapper.cs`, `PersistenceJsonSerializer.cs`, `Storage/SaveMigration.cs` and `Storage/FileSystemSaveStore.cs`. Historical v1-v8 document definitions/mappers remain unchanged.
+- `Assets/Scripts/Presentation/Runtime/GroundPickupContent.cs`, `BoardRuntime.cs`, `LegacyBoardRuntimeComposer.cs` and `BlueprintBoardRuntimeComposer.cs`, for trusted content/normal composition only; no prototype grant in normal runs.
+- `Assets/Tests/EditMode/InventoryStateTests.cs`, `InventoryTurnTests.cs`, `QuickPocketTests.cs`, `GroundPickupTests.cs`, `PersistenceDtoTests.cs`, `PersistenceStorageTests.cs`, `ListenerTurnTests.cs` and new `StoneLureTests.cs`, all under that same EditMode directory.
+- `Docs/GameDesignContract.md`, `Docs/Testing.md` and `Docs/TechnicalRoadmap.md` for accurate mechanics, persistence and acceptance records.
 
-**Test plan:** Focused EditMode range/obstacle/target/supply/stale-state matrices and concrete command sequences for accepted/rejected costs, hearing-at-emission, multiple Listeners, locked-action timing, later movement noise, expiration, starvation and clone/reset isolation. Assert exact cells, stock, event order and plans, not only an event count. Add isolated save round-trip/migration/recovery tests when persisted supply changes.
+Scenes, prefabs, published generators/content layouts, tools, packages, settings and protected agent configuration remain excluded. A newly discovered required owner outside this list requires explicit scope amendment before editing.
 
-**Save and compatibility impact:** Implement precisely the M5.8 supply/checkpoint decision. If existing charge persistence suffices, retain its format and identities; otherwise version and migrate the added state, including older runs and backup recovery. Repeated Continue must reconstruct the same committed supply boundary without a new refill path; a new run must not erase profile knowledge. No exact-turn resume is added.
+**Acceptance criteria:** Preview allocates no emissions or authoritative split identities and changes no quantities/state. Each accepted throw consumes one unit; an accepted quick/primary, ground-pickup or bag command pays its existing shared cost once and records exact landing footprints heard by Listeners. Two bag throws may consume two units from one pile without creating a second turn. Explicit split/merge/partial Store preserves the sum of remaining units and stable ownership; Discard removes its whole pile. Invalid/out-of-range/blocked/stale/depleted attempts cost nothing, emit or age nothing and run no enemy phase. The locked intent still executes or is explicitly blocked under its original rule; only the next plan uses the new signal. Inaudible impacts preserve memory; a later audible footstep supersedes the lure; expiration does not revive an older signal. Shamblers remain unchanged. Terminal ordering and one-resolution semantics are preserved.
+
+**Test plan:** Focused EditMode range/obstacle/target/quantity/stale-state matrices; 1..5 capacity, overflow, two uses from one pile, merge/split conservation, partial Store/remainder identity, whole-pile Discard and rejected allocation checks; concrete quick/bag/ground sequences for costs, hearing-at-emission, multiple Listeners, locked-action timing, later movement noise, expiration, starvation and clone/reset isolation. Assert exact cells, quantities, event order and plans. Run isolated v9 round-trip, v1-v8 migration, malformed quantity, incompatible-content, future-schema and backup/recovery cases; no player saves.
+
+**Save and compatibility impact:** Add run schema v9 for required pile quantities and stable split allocation state; profile schema v2 stays unchanged. Strictly migrate v1-v8 carried items to quantity 1, preserving identities and all pre-existing run fields. Validate quantities/content and isolated backup recovery. Repeated Continue restores the committed quantities without any new grant or refill; new runs do not erase profile knowledge. Historical v1-v8 mappers remain frozen and no exact-turn resume is added.
 
 **Required evidence:** Command/event order, accepted/rejected state matrix, exact focused compilation/test results and supply/reset/compatibility evidence. No human-readability or production-rollout acceptance is claimed here.
 
@@ -5313,13 +5334,13 @@ The lowest-priority scent/wind idea remains isolated in M9.8. M10 remains deferr
 
 **Expected outcome:** The existing interaction/input flow supports free stone aiming, a legal landing-cell highlight, the exact impact hearing footprint, stock/cost feedback and one guarded confirmation in the controlled prototype.
 
-**Scope:** Extend the shared query/picker boundary to cell targets using M5.9 validation. Show the selected landing point, legal range, shared noise footprint, remaining supply and central action/stone costs before confirmation. Visually distinguish the existing locked intent from the lure source and subsequent investigation. Replay the accepted impact and supply change through existing ordered presentation; a flight animation, if present, is cosmetic. Connect only the controlled prototype enablement, preserving normal pause/modal/animation gates.
+**Scope:** Extend the shared query/picker boundary to cell targets using M5.9 validation. Support pocket throws, ordered bag-use targets, ground Use now targets, quantity badges, explicit partial Store, and bag split/merge controls without optimistic quantity mutation. Show the landing point, legal range, shared noise footprint, remaining quantity and central action/stone costs before confirmation. Distinguish existing locked intents from the lure and subsequent investigation. Replay accepted impacts/quantity changes in event order; any flight animation is cosmetic. Preserve normal pause/modal/animation ownership and normal-run supply remains disabled.
 
-**Non-goals:** A second input/resolver/AI path, fake target entities on empty cells, a physics projectile, recalculating enemy plans for preview, final VFX, a broad tutorial, production loot or backpack UI.
+**Non-goals:** A second input/resolver/AI path, fake target entities on empty cells, a physics projectile, recalculating enemy plans for preview, final VFX, a broad tutorial, production loot or rebuilding the already implemented backpack UI.
 
 **Dependencies:** `M5.9`; existing shared targeting, retained-intent and noise presentation contracts.
 
-**Allowed file area:** Existing Presentation/Interaction/Noise/Equipment components, minimal input/runtime wiring, stone-specific visual/audio content and focused PlayMode tests, enumerated in M5.8 before Ready. Any scene/prefab edit requires a named path and reference/smoke checks; none is implicitly authorized. No generator, package or settings change.
+**Allowed file area:** Closed project-relative scope: `Assets/Scripts/Presentation/Runtime/InventoryScreenPresenter.cs`, `InventoryUiModel.cs`, `InventorySessionPresenter.cs`, `QuickPocketPresenter.cs`, `GroundPickupPresenter.cs`, `PcCommandSource.cs`, `BoardRuntime.cs`, `BoardEventPresenter.cs`, `CommandPresentationPipeline.cs`, `Interaction/InteractionPresenter.cs`, `Noise/BoardNoisePresenter.cs` and new `StoneAimPresenter.cs`, all under that Runtime directory; `Assets/Tests/PlayMode/InventoryUiPresentationTests.cs`, `InventorySessionPresentationTests.cs`, `GroundPickupPresentationTests.cs`, `NoisePresentationTests.cs` and new `StoneLurePresentationTests.cs`, all under that PlayMode directory; `Docs/Testing.md` and this roadmap. New C# files permit their Unity-generated `.meta` partners. Reuse existing item art for the prototype; no scene, prefab, audio, generated bitmap, generator, package, settings or protected configuration mutation is authorized. Domain corrections stay on M5.9's already enumerated owners and require affected validation again.
 
 **Acceptance criteria:** Aiming, selection changes and cancellation spend nothing and do not advance noise/enemies. Confirmation submits at most one command; stale stock/targets are revalidated, not optimistically consumed. The preview, emitted event, displayed footprint and Listener hearing use the same model. Locked intents remain visible and unchanged until their scheduled execution. Result and stock remain correct with animation on/off and interrupted presentation; recovery never repeats the throw. Cancel, pause, terminal outcomes, board replacement and disposal release only owned input blocks. Landing/range/intent cues are readable without audio or color alone and do not obscure inspectable board cells.
 
@@ -5343,13 +5364,13 @@ The lowest-priority scent/wind idea remains isolated in M9.8. M10 remains deferr
 
 **Expected outcome:** A small controlled board with a Listener guarding a passage, finite stones and a legal lure route supports an owner Accept/Revise/Defer decision based on actual play.
 
-**Scope:** Author one reproducible test fixture and a few parameter variants, including an inaudible landing and a later footstep that replaces the lure. Demonstrate a complete intentional diversion-and-passage sequence and record exact starting state, commands, costs and retained plans. Before human sessions, agree participant count and success criteria for predicting reaction timing, choosing an audible landing, passing deliberately and explaining failure. Collect anonymized observations and separate UI misunderstandings from rule or balance issues.
+**Scope:** Author one reproducible playable test fixture and a few parameter variants, including an inaudible landing and a later footstep that replaces the lure. Start with exactly three carried stones and explicit collectible ground piles. Demonstrate a complete intentional diversion-and-passage sequence through the real controller and record exact starting state, commands, quantities, costs and retained plans. The owner accepted one personal moderated playtest as limited evidence: predict delayed reaction before reveal, choose an audible landing, pass deliberately, and explain an inaudible/overwritten lure. Record actual attempts and a dated owner Accept/Revise/Defer; do not infer a population rate or fabricate missing observations.
 
 **Non-goals:** Production generator changes, randomly mandatory stones, campaign rebalance, expansion into combat, a replacement for M4.9/M6.6/M8.8 human gates, or scent/wind implementation.
 
 **Dependencies:** `M5.8`-`M5.10` with focused mechanical validation complete. Human sessions and the owner verdict are required to close this card; automated play does not substitute for them.
 
-**Allowed file area:** Controlled fixtures and existing EditMode/PlayMode suites under `Assets/Tests/`, plus `Docs/Testing.md` and this roadmap for protocol/evidence/verdict. Enumerate exact paths before Ready. Captures stay outside the repository; no separate successful validation report or production scene is required.
+**Allowed file area:** Closed project-relative scope: `Assets/Tests/EditMode/StoneLureTests.cs`, new `Assets/Tests/EditMode/StoneLurePrototypeLauncher.cs`, `Assets/Tests/PlayMode/StoneLurePresentationTests.cs`, new `Assets/Tests/PlayMode/StoneLurePuzzleFixture.cs`, `Docs/Testing.md` and this roadmap. New C# files permit only their Unity-generated `.meta` partners. The launcher/fixture must reuse the existing isolated sandbox/real controller, not modify production scenes, saves, AI or content distribution. Captures stay outside the repository; no separate successful validation report is required. Material implementation repairs return to the owning M5.9/M5.10 scope and rerun affected checks.
 
 **Acceptance criteria:** The authored solution uses the real command/resolver path and finite stock, without hidden replanning or special fixture AI. Tests cover the full successful sequence and explicit rejected/inaudible/overwritten-lure cases. Real sessions use predeclared criteria; report actual counts, predictions, passage outcomes and explanations without converting missing data into Pass. The owner records Accept, Revise or Defer. Accept validates the prototype only and produces a separately scoped production-supply/integration proposal; it does not silently activate random drops or make stones necessary for a mandatory exit.
 
