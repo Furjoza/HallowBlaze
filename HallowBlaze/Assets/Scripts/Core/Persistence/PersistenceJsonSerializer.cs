@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using HallowBlaze.Core.Persistence.Dto;
 using HallowBlaze.Core.Persistence.Mapping;
 using HallowBlaze.Core.State;
@@ -24,46 +26,65 @@ namespace HallowBlaze.Core.Persistence
                 NullValueHandling = NullValueHandling.Include
             };
 
-        /// <summary>Serializes a profile as a complete schema v2 JSON document.</summary>
+        /// <summary>Serializes a profile and its route evidence as a complete schema v3 document.</summary>
         /// <param name="profile">The validated profile to serialize.</param>
         /// <returns>The profile JSON document.</returns>
         public static string SerializeProfile(ProfileState profile)
         {
-            return Serialize(ProfileStateMapper.ToDto(profile));
+            return Serialize(ProfileStateMapper.ToCurrentDto(profile));
         }
 
-        /// <summary>Validates and materializes a complete schema v2 profile document.</summary>
+        /// <summary>Restores v3 evidence or migrates a v2 profile without inferring any observations.</summary>
         /// <param name="json">The profile JSON document.</param>
         /// <returns>The materialized profile.</returns>
         public static ProfileState DeserializeProfile(string json)
         {
-            ProfileStateDto dto = Deserialize<ProfileStateDto>(
-                json,
-                ProfileStateDto.CurrentSchemaVersion);
-            return ProfileStateMapper.FromDto(dto);
+            JObject document = ParseDocument(json);
+            int version = ReadSchemaVersion(document);
+            if (version == ProfileStateDto.CurrentSchemaVersion)
+                return ProfileStateMapper.FromDto(Deserialize<ProfileStateDto>(json, version));
+            DtoValidation.RequireCurrentSchemaVersion(version, CurrentProfileSchemaVersion);
+            ValidateTravelTokenTypes(document, typeof(ProfileStateV3Dto), string.Empty);
+            return ProfileStateMapper.FromCurrentDto(Deserialize<ProfileStateV3Dto>(json, version));
         }
 
-        /// <summary>Writes the validated v9 quantity/inventory/resource/travel boundary; profile is unchanged.</summary>
+        internal const int CurrentProfileSchemaVersion = ProfileStateV3Dto.CurrentSchemaVersion;
+        internal const int CurrentRunSchemaVersion = RunStateV10Dto.CurrentSchemaVersion;
+
+        /// <summary>Writes the validated v10 run boundary including the route observation checkpoint.</summary>
         public static string SerializeRun(RunState run)
         {
             return SerializeTravelRun(run);
         }
 
-        /// <summary>Reads v1-v9 with empty default item content; nonempty inventory requires the trusted-content overload.</summary>
+        /// <summary>Reads v1-v10 with empty default item content; nonempty inventory requires the trusted-content overload.</summary>
         public static RunState DeserializeRun(string json)
         {
             return DeserializeTravelRun(json);
         }
 
-        /// <summary>Reads v1-v9 using trusted content; v1-v7 inventory starts empty and v8 item quantities migrate to one.</summary>
+        /// <summary>Reads v1-v10 using trusted content; older formats start with no retained route observations.</summary>
         /// <exception cref="ArgumentNullException">The trusted content is null.</exception>
         /// <exception cref="PersistenceDataException">The schema, boundary or any required inventory reference is invalid.</exception>
         public static RunState DeserializeRun(string json, InventoryContent content) => DeserializeTravelRun(json, content);
 
         /// <summary>Writes all carried ownership and one resource configuration; no mid-board snapshot or draft is implied.</summary>
-        public static string SerializeTravelRun(RunState run) => Serialize(RunStateV9Mapper.ToDto(run));
+        public static string SerializeTravelRun(RunState run)
+        {
+            var prior = RunStateV9Mapper.ToDto(run);
+            var dto = new RunStateV10Dto
+            {
+                SchemaVersion = CurrentRunSchemaVersion,
+                Inventory = prior.Inventory,
+                ActiveObservations = run.ActiveLeg?.ResourceObservations.Select(value => new SegmentResourceObservationDto
+                    { SegmentId = value.Key, Counts = ProfileStateMapper.WriteCounts(value.Value) }).ToArray() ?? Array.Empty<SegmentResourceObservationDto>(),
+                CompletedObservations = run.CompletedResourceObservations.Select(ProfileStateMapper.WriteObservation).ToArray()
+            };
+            RunStateV9Mapper.CopyBoundary(prior, dto);
+            return Serialize(dto);
+        }
 
-        /// <summary>Reads v1-v9 with empty default content, retaining historical resource and RNG migration rules.</summary>
+        /// <summary>Reads v1-v10 with empty default content, retaining historical resource and RNG migration rules.</summary>
         /// <exception cref="PersistenceDataException">Schema, JSON structure or required references are invalid.</exception>
         public static RunState DeserializeTravelRun(string json) => DeserializeTravelRun(json, InventoryContent.Empty);
 
@@ -120,9 +141,36 @@ namespace HallowBlaze.Core.Persistence
                 ValidateTravelTokenTypes(document, typeof(RunStateV8Dto), string.Empty);
                 return RunStateV8Mapper.FromDto(Deserialize<RunStateV8Dto>(json, version), content);
             }
-            DtoValidation.RequireCurrentSchemaVersion(version, RunStateV9Dto.CurrentSchemaVersion);
-            ValidateTravelTokenTypes(document, typeof(RunStateV9Dto), string.Empty);
-            return RunStateV9Mapper.FromDto(Deserialize<RunStateV9Dto>(json, version), content);
+            if (version == RunStateV9Dto.CurrentSchemaVersion)
+            {
+                ValidateTravelTokenTypes(document, typeof(RunStateV9Dto), string.Empty);
+                return RunStateV9Mapper.FromDto(Deserialize<RunStateV9Dto>(json, version), content);
+            }
+            DtoValidation.RequireCurrentSchemaVersion(version, CurrentRunSchemaVersion);
+            ValidateTravelTokenTypes(document, typeof(RunStateV10Dto), string.Empty);
+            var dto = Deserialize<RunStateV10Dto>(json, version);
+            dto.SchemaVersion = RunStateV9Dto.CurrentSchemaVersion;
+            RunState run = RunStateV9Mapper.FromDto(dto, content);
+            try
+            {
+                var observed = new Dictionary<string, IReadOnlyDictionary<string, int>>(StringComparer.Ordinal);
+                foreach (var value in dto.ActiveObservations)
+                {
+                    if (value == null || value.SegmentId == null || !observed.TryAdd(value.SegmentId, ProfileStateMapper.ReadCounts(value.Counts)))
+                        DtoValidation.ThrowInvalidValue("activeResourceObservations");
+                }
+                if (observed.Count != 0)
+                {
+                    ActiveRouteLegState leg = run.ActiveLeg;
+                    if (leg == null) DtoValidation.ThrowInvalidValue("activeResourceObservations");
+                    run.RestoreTravelState(run.CompletedDayCount, run.ReachedCheckpointNodeId, run.TraversalSequence, run.TravelHistory,
+                        new ActiveRouteLegState(leg.LegId, leg.EdgeId, leg.FromNodeId, leg.ToNodeId, leg.Segments, leg.DayNumber,
+                            leg.SegmentIndex, leg.CompletedSegmentCount, leg.IntroState, leg.BoardPlan, observed));
+                }
+                run.RestoreCompletedResourceObservations(dto.CompletedObservations.Select(ProfileStateMapper.ReadObservation));
+                return run;
+            }
+            catch (ArgumentException) { DtoValidation.ThrowInvalidValue("routeResourceObservations"); return null; }
         }
 
         private static void ValidateTravelTokenTypes(JToken token, Type expectedType, string path)
@@ -130,9 +178,10 @@ namespace HallowBlaze.Core.Persistence
             if (token == null || token.Type == JTokenType.Null)
                 return;
             expectedType = Nullable.GetUnderlyingType(expectedType) ?? expectedType;
-            if (expectedType == typeof(int) || expectedType == typeof(string))
+            if (expectedType == typeof(int) || expectedType == typeof(string) || expectedType == typeof(bool))
             {
-                JTokenType required = expectedType == typeof(int) ? JTokenType.Integer : JTokenType.String;
+                JTokenType required = expectedType == typeof(int) ? JTokenType.Integer :
+                    expectedType == typeof(bool) ? JTokenType.Boolean : JTokenType.String;
                 if (token.Type != required)
                     DtoValidation.ThrowInvalidValue(path);
                 if (expectedType == typeof(int) && !int.TryParse(token.ToString(Formatting.None),

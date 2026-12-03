@@ -445,13 +445,17 @@ namespace HallowBlaze.Tests.EditMode
             RouteTravelService travel = new RouteTravelService(session, CreateWorld(), store);
             travel.ConsumeIntro(out _);
             BoardRequest request = BoardRequest.CreateFromRun(run, CreateWorld());
+            Assert.That(run.TryObserveRouteResources(run.ActiveLeg.LegId, run.ActiveLeg.CurrentSegment.SegmentId,
+                new Dictionary<string, int> { ["food"] = 10 }), Is.True);
             Assert.That(travel.TryCompleteSegment(request, out SaveStoreResult checkpoint, out bool arrived), Is.True);
             Assert.That(checkpoint.IsSuccess && arrived, Is.True);
+            Assert.That(profile.ResourceObservations, Is.Empty);
             store.FailProfileSave = true;
 
             WorldMapCommandResult failed = service.ReconcileCompletedTravel();
 
             Assert.That(failed.Status, Is.EqualTo(WorldMapCommandStatus.PersistenceFailed));
+            Assert.That(failed.DiscoveryEvent, Is.Null);
             AssertRunUnchanged(run, EastNodeId, 1, new[] { EastNodeId });
             Assert.That(service.BeginRouteChoice().IsSuccess, Is.False);
             Assert.That(travel.TryCompleteSegment(request, out _, out _), Is.False);
@@ -460,6 +464,7 @@ namespace HallowBlaze.Tests.EditMode
             WorldMapCommandResult retry = service.ReconcileCompletedTravel();
 
             Assert.That(retry.Status, Is.EqualTo(WorldMapCommandStatus.Applied));
+            Assert.That(retry.DiscoveryEvent.ResourceObservations.Single().Counts["food"], Is.EqualTo(10));
             Assert.That(run.CurrentDay, Is.EqualTo(1));
             Assert.That(run.WorldNodeId, Is.EqualTo(EastNodeId));
             Assert.That(run.Route, Is.EqualTo(new[] { EastNodeId }));
@@ -467,6 +472,7 @@ namespace HallowBlaze.Tests.EditMode
             Assert.That(profile.GetEdgeDiscoveryState(StartEastEdgeId), Is.EqualTo(EdgeDiscoveryState.Traversed));
             Assert.That(store.SaveRunCallCount, Is.EqualTo(3));
             Assert.That(service.ReconcileCompletedTravel().Status, Is.EqualTo(WorldMapCommandStatus.NoChange));
+            Assert.That(profile.ResourceObservations.Single().Counts["food"], Is.EqualTo(10));
         }
 
         [Test]

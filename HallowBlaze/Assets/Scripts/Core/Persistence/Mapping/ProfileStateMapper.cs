@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using HallowBlaze.Core.Persistence.Dto;
 using HallowBlaze.Core.State;
 
@@ -15,7 +16,17 @@ namespace HallowBlaze.Core.Persistence.Mapping
         /// </summary>
         /// <param name="profile">The validated profile to serialize.</param>
         /// <returns>A detached persistence DTO.</returns>
-        public static ProfileStateDto ToDto(ProfileState profile)
+        public static ProfileStateDto ToDto(ProfileState profile) => CreateDto(profile, new ProfileStateDto());
+
+        internal static ProfileStateV3Dto ToCurrentDto(ProfileState profile)
+        {
+            var dto = CreateDto(profile, new ProfileStateV3Dto());
+            dto.SchemaVersion = ProfileStateV3Dto.CurrentSchemaVersion;
+            dto.Observations = profile.ResourceObservations.Select(WriteObservation).ToArray();
+            return dto;
+        }
+
+        private static T CreateDto<T>(ProfileState profile, T dto) where T : ProfileStateDto
         {
             if (profile == null)
                 throw new ArgumentNullException(nameof(profile));
@@ -57,18 +68,62 @@ namespace HallowBlaze.Core.Persistence.Mapping
                 };
             }
 
-            return new ProfileStateDto
+            dto.ProfileId = profile.ProfileId;
+            dto.WorldDefinitionId = profile.WorldDefinitionId;
+            dto.WorldDefinitionVersion = profile.WorldDefinitionVersion;
+            dto.NodeDiscoveries = nodeDtos;
+            dto.EdgeDiscoveries = edgeDtos;
+            dto.DiscoveredFactIds = Copy(profile.DiscoveredFactIds);
+            dto.PersistentNoteIds = Copy(profile.PersistentNoteIds);
+            dto.RunSummaries = summaryDtos;
+            return dto;
+        }
+
+        internal static ProfileState FromCurrentDto(ProfileStateV3Dto dto)
+        {
+            dto.SchemaVersion = ProfileStateDto.CurrentSchemaVersion;
+            ProfileState profile = FromDto(dto);
+            var identities = new HashSet<(string, string)>();
+            foreach (var value in dto.Observations)
             {
-                SchemaVersion = ProfileStateDto.CurrentSchemaVersion,
-                ProfileId = profile.ProfileId,
-                WorldDefinitionId = profile.WorldDefinitionId,
-                WorldDefinitionVersion = profile.WorldDefinitionVersion,
-                NodeDiscoveries = nodeDtos,
-                EdgeDiscoveries = edgeDtos,
-                DiscoveredFactIds = Copy(profile.DiscoveredFactIds),
-                PersistentNoteIds = Copy(profile.PersistentNoteIds),
-                RunSummaries = summaryDtos
-            };
+                RouteResourceObservation observation = ReadObservation(value);
+                if (!identities.Add((observation.RunId, observation.LegId))) DtoValidation.ThrowInvalidValue("routeResourceObservations");
+                profile.RecordResourceObservation(observation);
+            }
+            return profile;
+        }
+
+        internal static ResourceCountDto[] WriteCounts(IReadOnlyDictionary<string, int> counts) => counts
+            .OrderBy(value => value.Key, StringComparer.Ordinal)
+            .Select(value => new ResourceCountDto { FamilyId = value.Key, Count = value.Value }).ToArray();
+
+        internal static Dictionary<string, int> ReadCounts(ResourceCountDto[] counts)
+        {
+            var result = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (var count in counts)
+            {
+                if (count == null || string.IsNullOrEmpty(count.FamilyId) || count.Count < 0 || !result.TryAdd(count.FamilyId, count.Count))
+                    DtoValidation.ThrowInvalidValue("resourceObservations.counts");
+            }
+            return result;
+        }
+
+        internal static RouteResourceObservationDto WriteObservation(RouteResourceObservation observation) => new RouteResourceObservationDto
+        {
+            RunId = observation.RunId, LegId = observation.LegId, EdgeId = observation.EdgeId,
+            ObservedBoards = observation.ObservedBoards, TotalBoards = observation.TotalBoards,
+            Completed = observation.Completed, Counts = WriteCounts(observation.Counts)
+        };
+
+        internal static RouteResourceObservation ReadObservation(RouteResourceObservationDto observation)
+        {
+            if (observation == null) DtoValidation.ThrowInvalidValue("resourceObservations");
+            try
+            {
+                return new RouteResourceObservation(observation.RunId, observation.LegId, observation.EdgeId,
+                    observation.ObservedBoards, observation.TotalBoards, observation.Completed, ReadCounts(observation.Counts));
+            }
+            catch (ArgumentException) { DtoValidation.ThrowInvalidValue("resourceObservations"); return null; }
         }
 
         /// <summary>

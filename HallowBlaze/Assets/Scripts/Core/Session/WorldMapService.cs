@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Collections.ObjectModel;
 using HallowBlaze.Core.Persistence.Storage;
 using HallowBlaze.Core.State;
@@ -92,11 +93,13 @@ namespace HallowBlaze.Core.Session
         internal WorldDiscoveryEvent(
             WorldDiscoveryOperation operation,
             string operationId,
-            IReadOnlyList<WorldDiscoveryChange> changes)
+            IReadOnlyList<WorldDiscoveryChange> changes,
+            IReadOnlyList<RouteResourceObservation> resourceObservations)
         {
             Operation = operation;
             OperationId = operationId;
             Changes = changes;
+            ResourceObservations = resourceObservations;
         }
 
         /// <summary>Gets the operation that produced the changes.</summary>
@@ -107,6 +110,9 @@ namespace HallowBlaze.Core.Session
 
         /// <summary>Gets the read-only changes in deterministic order.</summary>
         public IReadOnlyList<WorldDiscoveryChange> Changes { get; }
+
+        /// <summary>Gets newly persisted complete samples, published only on successful reconciliation.</summary>
+        public IReadOnlyList<RouteResourceObservation> ResourceObservations { get; }
     }
 
     /// <summary>
@@ -232,7 +238,7 @@ namespace HallowBlaze.Core.Session
     {
         internal WorldMapEdgeView(
             WorldEdgeDefinition edge,
-            EdgeDiscoveryState discoveryState)
+            EdgeDiscoveryState discoveryState, IEnumerable<RouteResourceObservation> observations)
         {
             EdgeId = edge.EdgeId;
             FromNodeId = edge.FromNodeId;
@@ -240,6 +246,19 @@ namespace HallowBlaze.Core.Session
             WorldDirection = edge.WorldDirection;
             ClueKey = edge.ClueKey;
             DiscoveryState = discoveryState;
+            SegmentCount = edge.SegmentCount;
+            Resources = observations.SelectMany(sample => sample.Counts.Select(count => (Sample: sample, count.Key, count.Value)))
+                .Where(entry => entry.Sample.Completed || entry.Value > 0)
+                .GroupBy(entry => entry.Key, StringComparer.Ordinal).OrderBy(group => group.Key, StringComparer.Ordinal)
+                .Select(group =>
+                {
+                    int[] completed = group.Where(entry => entry.Sample.Completed).Select(entry => entry.Value).ToArray();
+                    var partial = group.Where(entry => !entry.Sample.Completed && entry.Value > 0).OrderByDescending(entry => entry.Value)
+                        .ThenByDescending(entry => entry.Sample.ObservedBoards).FirstOrDefault();
+                    return new WorldMapResourceView(group.Key, completed.Length == 0 ? (int?)null : completed.Min(),
+                        completed.Length == 0 ? (int?)null : completed.Max(), completed.Length, partial.Value,
+                        partial.Sample?.ObservedBoards ?? 0, partial.Sample?.TotalBoards ?? 0);
+                }).ToList().AsReadOnly();
         }
 
         /// <summary>Gets the stable directed edge ID.</summary>
@@ -259,6 +278,35 @@ namespace HallowBlaze.Core.Session
 
         /// <summary>Gets the durable edge knowledge state.</summary>
         public EdgeDiscoveryState DiscoveryState { get; }
+        /// <summary>Gets the published route length independently of historical supply.</summary>
+        public int SegmentCount { get; }
+        /// <summary>Gets only resource families supported by actual historical evidence.</summary>
+        public IReadOnlyList<WorldMapResourceView> Resources { get; }
+    }
+
+    /// <summary>Read-only historical range and separate lower bound for one resource family.</summary>
+    public sealed class WorldMapResourceView
+    {
+        internal WorldMapResourceView(string familyId, int? minimum, int? maximum, int visits,
+            int lowerBound, int observedBoards, int totalBoards)
+        {
+            FamilyId = familyId; Minimum = minimum; Maximum = maximum; Visits = visits;
+            LowerBound = lowerBound; ObservedBoards = observedBoards; TotalBoards = totalBoards;
+        }
+        /// <summary>Gets the stable resource identifier, including missing definitions.</summary>
+        public string FamilyId { get; }
+        /// <summary>Gets the lowest completed observation or null when none exists.</summary>
+        public int? Minimum { get; }
+        /// <summary>Gets the highest completed observation or null when none exists.</summary>
+        public int? Maximum { get; }
+        /// <summary>Gets the number of completed observations for the family, including confirmed zeros.</summary>
+        public int Visits { get; }
+        /// <summary>Gets the greatest partial count, or zero when no partial evidence exists.</summary>
+        public int LowerBound { get; }
+        /// <summary>Gets the boards observed by the chosen partial traversal.</summary>
+        public int ObservedBoards { get; }
+        /// <summary>Gets the retained length of the chosen partial traversal.</summary>
+        public int TotalBoards { get; }
     }
 
     /// <summary>
@@ -585,6 +633,7 @@ namespace HallowBlaze.Core.Session
             }
 
             List<WorldMapEdgeView> edges = new List<WorldMapEdgeView>();
+            var observationsByEdge = profile.ResourceObservations.ToLookup(sample => sample.EdgeId, StringComparer.Ordinal);
             foreach (WorldEdgeDefinition edge in world.Edges)
             {
                 EdgeDiscoveryState state = profile.GetEdgeDiscoveryState(edge.EdgeId);
@@ -595,7 +644,7 @@ namespace HallowBlaze.Core.Session
                     continue;
                 }
 
-                edges.Add(new WorldMapEdgeView(edge, state));
+                edges.Add(new WorldMapEdgeView(edge, state, observationsByEdge[edge.EdgeId]));
             }
 
             return new WorldMapSnapshot(
@@ -790,12 +839,15 @@ namespace HallowBlaze.Core.Session
                 return retry;
             if (retry != null)
                 return retry;
-            if (changes.Count == 0)
+            var observations = new List<RouteResourceObservation>();
+            foreach (RouteResourceObservation observation in run.CompletedResourceObservations)
+                if (session.Profile.RecordResourceObservation(observation)) observations.Add(observation);
+            if (changes.Count == 0 && observations.Count == 0)
                 return WorldMapCommandResult.NoChange();
             foreach (WorldDiscoveryChange change in changes)
                 Apply(change);
             return Persist(new PendingDiscovery(WorldDiscoveryOperation.TraversedEdge, operationId,
-                CreateEvent(WorldDiscoveryOperation.TraversedEdge, operationId, changes)));
+                CreateEvent(WorldDiscoveryOperation.TraversedEdge, operationId, changes, observations)));
         }
 
         /// <summary>
@@ -1074,13 +1126,15 @@ namespace HallowBlaze.Core.Session
         private static WorldDiscoveryEvent CreateEvent(
             WorldDiscoveryOperation operation,
             string operationId,
-            IEnumerable<WorldDiscoveryChange> changes)
+            IEnumerable<WorldDiscoveryChange> changes,
+            List<RouteResourceObservation> observations = null)
         {
             List<WorldDiscoveryChange> snapshot = new List<WorldDiscoveryChange>(changes);
             return new WorldDiscoveryEvent(
                 operation,
                 operationId,
-                new ReadOnlyCollection<WorldDiscoveryChange>(snapshot));
+                new ReadOnlyCollection<WorldDiscoveryChange>(snapshot),
+                observations == null ? Array.Empty<RouteResourceObservation>() : observations.AsReadOnly());
         }
 
         private sealed class PendingDiscovery

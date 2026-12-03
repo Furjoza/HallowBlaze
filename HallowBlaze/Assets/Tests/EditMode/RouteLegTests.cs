@@ -44,6 +44,58 @@ namespace HallowBlaze.Tests.EditMode
         };
 
         [Test]
+        public void FirstResourceObservationCannotBeChangedByRevisit()
+        {
+            var leg = new ActiveRouteLegState("leg.1", "edge", "a", "b", Segments(), 1,
+                introState: DayIntroState.Consumed);
+            var counts = new Dictionary<string, int> { ["food"] = 6 };
+            var observed = leg.ObserveCurrentResources(counts);
+            counts["food"] = 1;
+            Assert.That(observed.ObserveCurrentResources(counts), Is.SameAs(observed));
+            Assert.That(observed.ResourceObservations["segment.1"]["food"], Is.EqualTo(6));
+            Assert.That(leg.ResourceObservations, Is.Empty);
+        }
+
+        [Test]
+        public void ResourceObservationSurvivesCheckpointAndCannotBeDuplicated()
+        {
+            string root = Path.Combine(Path.GetTempPath(), "HB-M84-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var store = new FileSystemSaveStore(root);
+                var run = NewRun();
+                run.StartLeg("edge", "a", "b", Segments());
+                run.TryConsumeIntro("leg.1");
+                Assert.That(run.TryObserveRouteResources("leg.1", "segment.1",
+                    new Dictionary<string, int> { ["food"] = 6 }), Is.True);
+                Assert.That(store.SaveRun(run).IsSuccess, Is.True);
+                run = new FileSystemSaveStore(root).LoadRun().Data;
+                Assert.That(run.TryObserveRouteResources("leg.1", "segment.1",
+                    new Dictionary<string, int>()), Is.False);
+                Assert.That(run.TryAdvanceSegment("leg.1", "segment.1"), Is.True);
+                Assert.That(run.TryObserveRouteResources("leg.1", "segment.2",
+                    new Dictionary<string, int> { ["food"] = 4 }), Is.True);
+                string overflow = PersistenceJsonSerializer.SerializeRun(run)
+                    .Replace("\"count\": 6", "\"count\": 2147483647");
+                Assert.Throws<PersistenceDataException>(() => PersistenceJsonSerializer.DeserializeRun(overflow));
+                Assert.That(run.TryCompleteLeg("leg.1", "segment.2"), Is.True);
+                Assert.That(store.SaveRun(run).IsSuccess, Is.True);
+                var sample = new FileSystemSaveStore(root).LoadRun().Data.CompletedResourceObservations.Single();
+                Assert.That(sample.Counts["food"], Is.EqualTo(10));
+                var profile = new ProfileState("profile.test", "world.test", 1);
+                Assert.That(profile.RecordResourceObservation(sample), Is.True);
+                Assert.That(store.SaveProfile(profile).IsSuccess, Is.True);
+                profile = new FileSystemSaveStore(root).LoadProfile().Data;
+                Assert.That(profile.RecordResourceObservation(sample), Is.False);
+                Assert.That(profile.ResourceObservations.Single().Counts["food"], Is.EqualTo(10));
+            }
+            finally
+            {
+                if (Directory.Exists(root)) Directory.Delete(root, true);
+            }
+        }
+
+        [Test]
         public void BoardAddress_UsesEveryStableIdentityField()
         {
             BoardAddress address = new BoardAddress("run.test", "leg.1", "edge", "segment.1", 1, "legacy.board.v1", 1, 42);

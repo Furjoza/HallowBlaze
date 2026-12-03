@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text;
 using HallowBlaze.Core.Persistence.Storage;
 using HallowBlaze.Core.Session;
 using HallowBlaze.Core.State;
@@ -239,14 +240,11 @@ namespace HallowBlaze.Presentation.Atlas
                 inspectedNodeId = null;
                 inspectedEdgeId = edgeId;
                 inspectorTitle.text = "ROAD";
-                int segments = 0;
-                foreach (WorldEdgeDefinition definition in atlasWorld.Edges)
-                    if (definition.EdgeId == edgeId) { segments = definition.SegmentCount; break; }
                 inspectorBody.text = FormatToken(edge.WorldDirection) + "\n" + FormatToken(edge.ClueKey) +
                     "\n\nKnowledge: " + edge.DiscoveryState +
                     "\nFrom: " + KnownPlaceName(edge.FromNodeId) + "\nTo: " + KnownPlaceName(edge.ToNodeId) +
-                    "\nLength: " + segments + " boards" +
-                    "\n\nResource observations: Unrecorded\nFixed sources: Unknown" + CurrentRunContext();
+                    "\nLength: " + edge.SegmentCount + " boards" +
+                    ResourceDetails(edge.Resources) + "\nFixed sources: Unknown" + CurrentRunContext();
                 HighlightInspection(edgeButtons, edgeId);
                 if (!reading && gameManager != null && gameManager.IsRouteChoiceActive &&
                     routeButtons.Exists(button => button.IsInteractable() && routeButtonEdges[button] == edgeId))
@@ -255,6 +253,34 @@ namespace HallowBlaze.Presentation.Atlas
                 return true;
             }
             return false;
+        }
+
+        private static string ResourceDetails(IReadOnlyList<WorldMapResourceView> resources)
+        {
+            if (resources.Count == 0) return "\n\nResource observations: Unrecorded";
+            var text = new StringBuilder("\n\nHistorical resource observations");
+            foreach (WorldMapResourceView resource in resources)
+            {
+                string label = resource.FamilyId switch
+                {
+                    "food" => "Food", "medical" => "Medicine", "stones" => "Stones", "tools" => "Tools", _ => "Unknown resource"
+                };
+                text.Append('\n').Append(label).Append(" - ");
+                if (resource.Visits == 1) text.Append("Observed: ").Append(resource.Minimum);
+                else if (resource.Visits > 1)
+                {
+                    text.Append("Observed so far: ").Append(resource.Minimum);
+                    if (resource.Minimum != resource.Maximum) text.Append('\u2013').Append(resource.Maximum);
+                    text.Append(" \u00b7 ").Append(resource.Visits).Append(" visits");
+                }
+                if (resource.ObservedBoards > 0)
+                {
+                    if (resource.Visits > 0) text.Append("\n  ");
+                    text.Append("At least ").Append(resource.LowerBound).Append(" \u00b7 observed ")
+                        .Append(resource.ObservedBoards).Append('/').Append(resource.TotalBoards).Append(" boards");
+                }
+            }
+            return text.ToString();
         }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]

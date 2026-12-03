@@ -8059,7 +8059,7 @@ review passed on 2026-11-12. No runtime change or new Unity/manual test result i
 
 ## `M8.4` — Historical route-resource observations
 
-**Status:** `Planned`
+**Status:** `Done` (2026-12-03, scoped technical acceptance)
 **Priority:** P1 product pillar
 **Related contract:** sections 3.1, 6.3, 7.3–7.6, 18, 22, and 27.3.
 
@@ -8100,6 +8100,10 @@ review passed on 2026-11-12. No runtime change or new Unity/manual test result i
 **Save and compatibility impact:** New additive profile schema plus active-leg accumulator in run schema. Existing profiles migrate with empty observations. Published edge/resource IDs require alias/migration when renamed.
 
 **Required handoff:** Owner matrix, exact sample event chronology, DTO mapping, screenshot of every knowledge state, and reproducible proof that a depleted revisit cannot narrow or duplicate history.
+
+**Delivered:** The first observable board manifest is checkpointed before gameplay input. A complete sample enters the run checkpoint at final arrival, then the profile reconciliation saves it and publishes it once. Death or explicit abandonment retains partial evidence separately; returning to the menu does not end the leg. Profile v3 and Run v10 migrate older saves without observations. The atlas reports historical counts and confirmed zeros, never promised supply. M8.3 rumor authoring and M9.7 replay remain separate.
+
+**Acceptance evidence:** Independent review passed. Scoped Unity EditMode and PlayMode covered checkpoint/Continue, profile retry, partial evidence, atlas text, and stable tool identity. Seven broader PlayMode failures reproduced on the unchanged `5c9c40b` baseline. Manual atlas screenshots and player readability sign-off were not performed.
 
 ---
 

@@ -153,7 +153,7 @@ namespace HallowBlaze.Core.Persistence.Storage
             return Load(
                 ProfileFileName,
                 ProfileBackupFileName,
-                ProfileStateDto.CurrentSchemaVersion,
+                PersistenceJsonSerializer.CurrentProfileSchemaVersion,
                 PersistenceJsonSerializer.DeserializeProfile);
         }
 
@@ -174,14 +174,14 @@ namespace HallowBlaze.Core.Persistence.Storage
                 PersistenceJsonSerializer.SerializeRun(run));
         }
 
-        /// <summary>Loads v1-v9 against trusted content; missing content never substitutes an older inventory from backup.</summary>
+        /// <summary>Loads v1-v10 against trusted content; missing content never substitutes an older inventory from backup.</summary>
         /// <returns>Success, explicit backup recovery for corruption, or a typed failure without file mutation.</returns>
         public SaveStoreResult<RunState> LoadRun()
         {
             return Load(
                 RunFileName,
                 RunBackupFileName,
-                RunStateV9Dto.CurrentSchemaVersion,
+                PersistenceJsonSerializer.CurrentRunSchemaVersion,
                 json => PersistenceJsonSerializer.DeserializeRun(json, inventoryContent));
         }
 
