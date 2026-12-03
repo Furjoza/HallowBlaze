@@ -53,6 +53,34 @@ namespace HallowBlaze.Tests.PlayMode
                 Directory.Delete(persistenceRoot, true);
         }
 
+        /// <summary>Route inspection combines real current capacity/resources with known length, never invented history or future supply.</summary>
+        [UnityTest]
+        public IEnumerator RouteInspectionShowsCurrentInventoryWithoutInventingHistory()
+        {
+            GameObject prefab = Resources.Load<GameObject>("Atlas/AtlasScreen");
+            Component manager = CreateManager(GetField<TextAsset>(prefab.GetComponent(atlasControllerType), "worldDefinitionJson"));
+            GameSession session = GetProperty<GameSession>(manager, "Session");
+            RunState run = session.ActiveRun;
+            run.RestoreInventoryState(GroundPickupContent.Load(), 0, new[]
+            {
+                new InventoryPlacement(new ItemInstanceState("berry", "legacy.food"), InventoryContainer.LeftPocket),
+                new InventoryPlacement(new ItemInstanceState("medicine", "legacy.aid"), InventoryContainer.MainGrid, 1, 1)
+            });
+            run.ConsumeSatiety(run.Satiety - 1);
+            run.EquipTool(0, run.CreateToolInstance(ToolContentCatalog.Load()["shovel.basic"]));
+            Component atlas = UnityEngine.Object.Instantiate(prefab).GetComponent(atlasControllerType);
+            Assert.That((bool)Invoke(manager, "BeginRouteChoice"), Is.True);
+            yield return null;
+            string edgeId = GetProperty<System.Collections.Generic.IReadOnlyList<WorldMapExitOption>>(manager, "RouteChoices")[0].EdgeId;
+            string before = HallowBlaze.Core.Persistence.PersistenceJsonSerializer.SerializeRun(run);
+            Assert.That((bool)Invoke(atlas, "InspectEdge", edgeId), Is.True);
+            string details = GetProperty<string>(atlas, "InspectedDetails");
+            Assert.That(details, Does.Contain("Length: ").And.Contain(" boards").And.Contain("Resource observations: Unrecorded")
+                .And.Contain("Fixed sources: Unknown").And.Contain("Satiety 1/200").And.Contain("Bag: 8/9 free cells")
+                .And.Contain("Left: Raspberries").And.Contain("Tool 1: Shovel / 3 charges").And.Contain("WARNING:"));
+            Assert.That(HallowBlaze.Core.Persistence.PersistenceJsonSerializer.SerializeRun(run), Is.EqualTo(before));
+        }
+
         /// <summary>Checks atlas presentation and retained discovery using compatible pre-opening checkpoint runs.</summary>
         [UnityTest]
         public IEnumerator AtlasRendersKnownInformationAndCarriesDiscoveryIntoSecondRun()
@@ -378,7 +406,7 @@ namespace HallowBlaze.Tests.PlayMode
             canvas.planeDistance = 1f;
             try
             {
-                foreach (Vector2Int size in new[] { new Vector2Int(1280, 720), new Vector2Int(320, 480) })
+                foreach (Vector2Int size in new[] { new Vector2Int(1280, 720), new Vector2Int(640, 480), new Vector2Int(320, 480) })
                 foreach (WorldMapExitOption[] options in new[] { legal.Take(1).ToArray(), legal, extra })
                 {
                     RenderTexture target = new RenderTexture(size.x, size.y, 24);
@@ -389,8 +417,17 @@ namespace HallowBlaze.Tests.PlayMode
                     try
                     {
                         Invoke(atlas, "HandleRouteChoicesChanged", (object)options);
+                        Invoke(atlas, "InspectEdge", options[0].EdgeId);
                         yield return null;
                         Canvas.ForceUpdateCanvases();
+                        ScrollRect details = GetField<ScrollRect>(atlas, "inspectorScroll");
+                        Text detailsBody = GetField<Text>(atlas, "inspectorBody");
+                        Text context = GetField<Text>(atlas, "runContextText");
+                        Assert.That(details.viewport.rect.height, Is.GreaterThanOrEqualTo(64), "Full inspector rows at " + size);
+                        Assert.That(details.viewport.rect.height, Is.GreaterThanOrEqualTo(detailsBody.fontSize * 3 + 8));
+                        Assert.That(context.gameObject.activeSelf, Is.True);
+                        Assert.That(context.preferredHeight, Is.LessThanOrEqualTo(context.rectTransform.rect.height + 1), context.text);
+                        details.verticalNormalizedPosition = 1;
                         KeyboardMenuFocus focus = atlasObject.GetComponent<KeyboardMenuFocus>();
                         Button[] buttons = atlasObject.GetComponentsInChildren<Button>().Where(button =>
                             button.name.StartsWith("AtlasRouteButton-", StringComparison.Ordinal)).ToArray();
@@ -446,6 +483,8 @@ namespace HallowBlaze.Tests.PlayMode
                             "routeButtonEdges")[buttons[0]]);
                         Canvas.ForceUpdateCanvases();
                         camera.Render();
+                        Assert.That(detailsBody.canvasRenderer.cull, Is.False);
+                        Assert.That(detailsBody.cachedTextGenerator.characterCountVisible, Is.GreaterThan(20));
                         RenderTexture.active = target;
                         capture.ReadPixels(new Rect(0, 0, size.x, size.y), 0, 0);
                         capture.Apply();

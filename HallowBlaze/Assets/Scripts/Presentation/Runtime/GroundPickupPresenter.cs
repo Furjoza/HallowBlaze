@@ -20,7 +20,6 @@ namespace HallowBlaze.Presentation.Runtime
         private InventoryState availableInventory;
         private bool disposed, submitting, releasePending;
         private InventoryLayoutEntry placement;
-        private Vector2 scroll;
 
         /// <summary>Gets whether an uncommitted pickup intent owns input.</summary>
         public bool IsOpen => Option != null;
@@ -28,6 +27,12 @@ namespace HallowBlaze.Presentation.Runtime
         public GroundPickupOption Option { get; private set; }
         /// <summary>Gets the explicitly selected valid Store anchor, or null before selection.</summary>
         public InventoryLayoutEntry Placement => placement;
+        /// <summary>Gets the detached post-quick-use layout used for legal placement preview, or current authoritative inventory.</summary>
+        public InventoryState AvailableInventory => availableInventory ?? runtime.RunState.Inventory;
+        /// <summary>Gets resources after the frozen quick effect and before the incoming item; cost remains selected before all effects.</summary>
+        public InventoryResourcePreview ResourcesBeforeChoice => new InventoryUiModel(runtime.RunState, runtime.Tools.ActionCosts).PreviewQuick(quick);
+        /// <summary>Gets whether this modal exclusively owns input and may submit a conscious choice.</summary>
+        public bool CanConfirm => CanChoose();
 
         /// <summary>Borrows one runtime and its sole coordinator; the optional callback forgets a quick snapshot only after a domain result.</summary>
         public void Bind(BoardRuntime runtime, CommandPresentationCoordinator coordinator, Func<bool> inputAllowed = null,
@@ -50,7 +55,6 @@ namespace HallowBlaze.Presentation.Runtime
             if (Option == null) return false;
             this.quick = quick;
             placement = null;
-            scroll = Vector2.zero;
             coordinator.Gate.SetBlocked(PresentationInputBlock.Pickup, true);
             return true;
         }
@@ -128,67 +132,6 @@ namespace HallowBlaze.Presentation.Runtime
             if (!releasePending) return;
             releasePending = false;
             coordinator.Gate.SetBlocked(PresentationInputBlock.Pickup, false);
-        }
-        private void OnGUI()
-        {
-            if (!IsOpen || !CanUse()) return;
-            float width = Mathf.Min(340f, Screen.width - 16f);
-            float height = Mathf.Min(520f, Screen.height - 32f);
-            GUILayout.BeginArea(new Rect((Screen.width - width) / 2f, (Screen.height - height) / 2f, width, height), GUI.skin.box);
-            scroll = GUILayout.BeginScrollView(scroll);
-            var wrap = new GUIStyle(GUI.skin.label) { wordWrap = true };
-            GUILayout.Label(Option.Item.DefinitionId, wrap);
-            if (runtime.RunState.InventoryContent.Items.TryGetDefinition(Option.Item.DefinitionId, out ItemDefinition definition) &&
-                runtime.RunState.InventoryContent.Effects.TryGetDefinition(definition.EffectId, out ConsumableEffectDefinition effect))
-                GUILayout.Label(definition.Width + " x " + definition.Height + "; " + effect.Resource + " +" + effect.Amount, wrap);
-            GUI.enabled = CanChoose() && Option.UseAvailable;
-            if (GUILayout.Button("Use now", GUILayout.Height(36f))) { ConfirmFromGui(GroundPickupChoice.UseNow); GUIUtility.ExitGUI(); }
-            GUI.enabled = true;
-            if (!Option.UseAvailable) GUILayout.Label(Option.UseUnavailableReason, wrap);
-            GUILayout.Space(8f);
-            GUILayout.Label("Backpack");
-            for (int row = 0; row < InventoryState.MainGridHeight; row++)
-            {
-                GUILayout.BeginHorizontal();
-                for (int column = 0; column < InventoryState.MainGridWidth; column++)
-                    DrawAnchor(InventoryLayoutEntry.MainGrid, column, row, column + "." + row);
-                GUILayout.EndHorizontal();
-            }
-            GUILayout.BeginHorizontal();
-            DrawAnchor(InventoryLayoutEntry.LeftPocket, 0, 0, "Left pocket");
-            DrawAnchor(InventoryLayoutEntry.RightPocket, 0, 0, "Right pocket");
-            GUILayout.EndHorizontal();
-            GUI.enabled = CanChoose() && Option.CanStore && placement != null;
-            if (GUILayout.Button("Store", GUILayout.Height(36f))) { ConfirmFromGui(GroundPickupChoice.Store); GUIUtility.ExitGUI(); }
-            GUI.enabled = true;
-            if (!Option.CanStore) GUILayout.Label(Option.StoreUnavailableReason, wrap);
-            GUILayout.Space(8f);
-            GUI.enabled = CanChoose();
-            if (GUILayout.Button("Leave", GUILayout.Height(36f))) { ConfirmFromGui(GroundPickupChoice.Leave); GUIUtility.ExitGUI(); }
-            if (GUILayout.Button("Cancel", GUILayout.Height(32f))) Cancel();
-            GUI.enabled = true;
-            GUILayout.EndScrollView();
-            GUILayout.EndArea();
-        }
-        private void DrawAnchor(string containerId, int column, int row, string label)
-        {
-            var entry = new InventoryLayoutEntry(Option.Item.InstanceId, containerId, column, row);
-            GUI.enabled = CanChoose() && Option.CanStore && Fits(entry);
-            Color previous = GUI.backgroundColor;
-            bool selected = placement != null && placement.ContainerId == containerId && placement.Column == column && placement.Row == row;
-            if (selected) GUI.backgroundColor = Interaction.InteractionPresenter.SelectionColor;
-            InventoryState inventory = availableInventory ?? runtime.RunState.Inventory;
-            ItemInstanceState occupied = containerId == InventoryLayoutEntry.MainGrid ? inventory.GetMainGridItem(column, row) :
-                inventory.GetPocketItem(containerId == InventoryLayoutEntry.LeftPocket ? InventoryContainer.LeftPocket : InventoryContainer.RightPocket);
-            if (GUILayout.Button(new GUIContent(occupied == null ? label : "Occupied", occupied?.DefinitionId ?? label), GUILayout.Height(40f)))
-                SelectPlacement(containerId, column, row);
-            GUI.backgroundColor = previous;
-            GUI.enabled = true;
-        }
-        private async void ConfirmFromGui(GroundPickupChoice choice)
-        {
-            try { await ConfirmAsync(choice); }
-            catch (Exception error) { Debug.LogException(error, this); }
         }
         private void Close(bool holdFrame)
         {

@@ -8748,13 +8748,13 @@ and metadata hashes remained unchanged; only acceptance records were updated aft
 
 ## `M10.7` — Backpack, hotbar, and route-context UI
 
-**Status:** `Deferred`
+**Status:** `Planned`; owner-approved child `M10.7a` has a technically validated candidate. Full route-knowledge integration and the parent acceptance remain blocked on `M8.4`/`M8.5` and human validation.
 **Priority:** P1
 **Related contract:** sections 7.5, 18, 22, and 27.7–27.9.
 
 **Rationale:** Spatial rules only create useful decisions when capacity, action budget, quick access, and route knowledge are legible before commitment. UI must expose the domain contract without becoming another owner of item state.
 
-**Current behavior:** The HUD shows health/food and planned tool slots. There is no `B` flow, grid, pocket selection, action counter, pickup placement preview, or route context for capacity/satiety.
+**Current behavior:** The M10.7a candidate provides the PC bag, bottom hotbar, shared pickup placement and available current-run/route context. Historical observations, fixed-source knowledge and final human acceptance remain missing; the full parent is not accepted.
 
 **Expected outcome:** `B` opens a modal draft for the `3×3` bag and two pockets; `Finish` clearly communicates its one-turn cost and `0/2..2/2` action budget. The bottom HUD order is `Left pocket | Tool slot 1 | Tool slot 2 | Right pocket`. Pickup, quick use, discard confirmation, invalid placement, caps/waste, and route context are readable without relying on color alone.
 
@@ -8782,6 +8782,65 @@ and metadata hashes remained unchanged; only acceptance records were updated aft
 **Save and compatibility impact:** UI stores no gameplay state. Settings may persist accessibility preferences only; bag drafts and selection/focus never enter run/profile saves.
 
 **Required handoff:** Screenshots/video of empty/full/invalid/two-action/pickup/quick/route states, input map, accessibility checklist, and mapping of every displayed value to its domain query/event.
+
+### `M10.7a` - Usable Inventory UI And Available Route Context
+
+**Status:** `Active` - technical candidate validated and independently reviewed; owner UI/comprehension acceptance pending (2026-11-29).
+
+**Owner decision (2026-11-29):** Deliver the bag, bottom hotbar and pickup UI now, together
+with available current-run/route context. Do not advance or implement M8.4/M8.5, fabricate
+resource observations/source knowledge, or declare the full M10.7 accepted. Their dependencies
+and the prior M8.5 ordering decision remain unchanged.
+
+**Baseline:** Git root `D:/Repos/HallowBlaze`, branch `M10/7/BackpackHotbarAndRouteUI`,
+clean `HEAD 50bb7d739c2eebff91395f8d0d929621adfc981d`.
+
+**Closed write scope:** New presentation `InventoryUiModel`, `InventoryScreenPresenter`,
+`InventoryUiPresentationTests` and their Unity-generated metadata. Existing bag/quick/pickup
+presenters, `BoardEventPresenter`, `ToolHudPresenter`, `PcInputBindings`, `GameManager`,
+`AtlasScreenController`, owning inventory/atlas/HUD/lifecycle PlayMode tests and these two
+owning docs. No Core/domain, persistence, scenes/prefabs, content, packages/settings or
+protected agent configuration changes. Existing assets supply sprites through a read-only adapter.
+
+**Delivery:** B opens a one-turn 3x3 draft with two pockets, exclusive focus, projected
+resources/cap waste, visible 0/2..2/2 budget, Use, confirmed permanent Discard, placement
+preview and Finish. Escape never grants a free bag close. The bottom hotbar orders Left,
+Tool 1, Tool 2, Right, with one quick selection and separate B. The same grid presents
+conscious Use/Store/Leave/Cancel pickup. Atlas shows known route length/clue, current
+resources/cost, free bag cells, pockets and generic tool charges; historical observations
+remain Unrecorded and fixed sources Unknown. No route recommendation or future-loot promise.
+
+**Acceptance:** Scoped runtime and lifecycle tests, native keyboard/mouse focus, responsive
+geometry and graphics evidence, independent review, then explicit owner UI/comprehension
+feedback. Human results and complete route-history/source states must not be inferred from
+automated technical checks.
+
+**Technical evidence (2026-11-29):** Unity 6000.3.21f1 noninteractive D3D11 PlayMode
+`ui-play-final-r4.xml`: 87/87 passed, zero failed/skipped/inconclusive. Includes the
+27 new inventory UI tests, full owning atlas/HUD suites, existing quick/bag/pickup and
+ordered presentation regressions, actual production Day/Escape/layout/Continue/menu/pause,
+and the contextual key-hint contract. Real raster evidence covers empty/full/invalid/
+two-action/pickup/quick/route states and desktop/short/portrait geometry. No authoring-window
+tests ran. [Testing](Testing.md#m107a-pc-inventory-ui-and-available-route-context) contains
+the input/value ownership map, screenshot paths, earlier failed probes and the separate
+93/97 broader legacy-fixture result; the latter is not claimed PASS. Run/profile schemas
+remain 8/2. Human comprehension feedback and all parent dependency gates remain pending.
+
+**Review corrections:** The first independent review required four fixes: preventing
+Space-confirm from becoming a second Wait, including frozen quick restoration in pickup
+cap/waste preview, reserving full short-window atlas detail rows, and allowing overlapping
+1x2 anchor movement. Re-review closed these four and required independent starvation
+feedback, an explicit persistent Store target independent from hover, and a quick-aware
+hotbar warning. All seven corrections have focused regressions and are covered by the
+final 87-case gate, including narrow feedback rasters. A third review closed those seven
+and required separating hotbar native Submit from walking Space. Pointer-only hotbar
+buttons preserve mouse and B/1/2 while ignoring menu Submit; both event orders and the
+post-Finish frame have focused regression coverage. Frame retention belongs to the GUI
+boundary, preserving programmatic pickup callers. Final independent read-only review
+returned PASS on 2026-11-29 and explicitly closed all eight material findings. All 19
+candidate hashes remained unchanged during review; only acceptance metadata changed
+afterward. The technical candidate may be published with human acceptance PENDING;
+neither this child nor the full M10.7 is declared Done.
 
 ---
 

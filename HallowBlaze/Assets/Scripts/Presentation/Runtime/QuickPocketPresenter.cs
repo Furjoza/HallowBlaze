@@ -45,6 +45,9 @@ namespace HallowBlaze.Presentation.Runtime
             return true;
         }
 
+        /// <summary>Forgets a modifier on entering the mutually exclusive bag session or lifecycle cleanup, without consuming an item.</summary>
+        public void ForgetSelection() => Selection = null;
+
         /// <summary>Submits the chosen snapshot with one primary through the sole coordinator; blocked/canceled attempts preserve it.</summary>
         public async Task<CommandSubmission> SubmitAsync(PlayerCommand primary, CancellationToken token = default)
         {
@@ -63,33 +66,6 @@ namespace HallowBlaze.Presentation.Runtime
 
         private bool CanSelect() => !disposed && runtime != null && !runtime.IsDisposed && !runtime.Controller.IsTerminal &&
             runtime.RunState.Status == Core.State.RunStatus.Active && coordinator.CanSubmit && (inputAllowed?.Invoke() ?? true);
-
-        private void OnGUI()
-        {
-            if (!CanSelect()) return;
-            float width = Mathf.Min(220f, Screen.width - 16f);
-            float height = 112f;
-            GUILayout.BeginArea(new Rect(Mathf.Max(8f, Screen.width - width - 8f), Mathf.Max(8f, Screen.height - height - 96f), width, height), GUI.skin.box);
-            DrawPocket(InventoryLayoutEntry.LeftPocket, "Left pocket");
-            DrawPocket(InventoryLayoutEntry.RightPocket, "Right pocket");
-            GUILayout.EndArea();
-        }
-
-        private void DrawPocket(string pocketId, string label)
-        {
-            QuickPocketOption option = runtime.QuickPockets.GetOption(runtime.BoardState, runtime.RunState, runtime.PlayerId, pocketId);
-            GUI.enabled = option != null;
-            bool selected = Selection?.Item.PocketId == pocketId;
-            string text = label + ": " + (option?.Item.DefinitionId ?? "Empty");
-            string hint = option == null ? "Unavailable" : option.Effect.Resource + " +" + option.Applied + "; wasted " + option.Wasted;
-            bool next = GUILayout.Toggle(selected, new GUIContent(text, hint), new GUIStyle(GUI.skin.button) { wordWrap = true }, GUILayout.Height(46f));
-            if (next != selected)
-            {
-                if (next) TrySelect(pocketId);
-                else ClearSelection();
-            }
-            GUI.enabled = true;
-        }
 
         private void OnDisable() => Selection = null;
         private void OnDestroy() => Dispose();

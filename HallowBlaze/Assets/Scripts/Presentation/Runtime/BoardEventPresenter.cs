@@ -97,10 +97,11 @@ namespace HallowBlaze.Presentation.Runtime
         /// <param name="interactionInputAllowed">Optional production lifecycle permission for free target selection.</param>
         /// <param name="observeFact">Optional durable knowledge sink invoked only after presenting the corresponding actual noise or Shambler trap.</param>
         /// <param name="observeObservation">Optional typed mechanical observation sink for idempotent Field Notes discovery after actual replay.</param>
+        /// <param name="itemSprite">Optional read-only lookup of existing item sprites; no new asset or definition is created.</param>
         public BoardEventPresenter(BoardRuntime runtime, IRunHud hud, ITurnFeedback feedback,
             IBoardOutcomeSink outcomes, Action<PresentationDiagnostic> diagnostic, float moveDuration = 0.1f,
             EnemyIntentPresenter intents = null, Func<bool> interactionInputAllowed = null, Action<string> observeFact = null,
-            Action<FactObservation> observeObservation = null)
+            Action<FactObservation> observeObservation = null, Func<string, Sprite> itemSprite = null)
         {
             this.runtime = runtime ?? throw new ArgumentNullException(nameof(runtime));
             this.hud = hud ?? throw new ArgumentNullException(nameof(hud));
@@ -138,6 +139,9 @@ namespace HallowBlaze.Presentation.Runtime
             var pickupOwner = new GameObject("Ground pickup") { hideFlags = HideFlags.DontSave };
             PickupDisplay = pickupOwner.AddComponent<GroundPickupPresenter>();
             PickupDisplay.Bind(runtime, Coordinator, interactionInputAllowed, QuickDisplay.Complete);
+            var inventoryOwner = new GameObject("Inventory screen") { hideFlags = HideFlags.DontSave };
+            InventoryScreen = inventoryOwner.AddComponent<InventoryScreenPresenter>();
+            InventoryScreen.Bind(runtime, this, interactionInputAllowed, itemSprite);
             var interactionOwner = new GameObject("Board interaction") { hideFlags = HideFlags.DontSave };
             InteractionDisplay = interactionOwner.AddComponent<InteractionPresenter>();
             InteractionDisplay.Bind(runtime, Coordinator, interactionInputAllowed, command => SubmitAsync(command));
@@ -252,6 +256,8 @@ namespace HallowBlaze.Presentation.Runtime
         public CommandPresentationCoordinator Coordinator { get; }
         /// <summary>Gets the minimal modal bag draft adapter; final B/grid/hotbar presentation belongs to M10.7.</summary>
         public InventorySessionPresenter InventoryDisplay { get; }
+        /// <summary>Gets the board-owned PC bag/pickup UI; it edits only the existing draft and command proposal owners.</summary>
+        public InventoryScreenPresenter InventoryScreen { get; }
         /// <summary>Gets the extensible registry; future concrete events can register handlers before replay.</summary>
         public OrderedEventDispatcher Dispatcher { get; }
         /// <summary>Gets this presenter's owned debug hearing display; snapshots are never recomputed by presentation.</summary>
@@ -513,6 +519,7 @@ namespace HallowBlaze.Presentation.Runtime
 
         private Task NotifyOutcome(GameEvent gameEvent)
         {
+            InventoryScreen.Dispose();
             InventoryDisplay.Dispose();
             QuickDisplay.Dispose();
             PickupDisplay.Dispose();
@@ -550,6 +557,12 @@ namespace HallowBlaze.Presentation.Runtime
             if (disposed)
                 return;
             disposed = true;
+            if (InventoryScreen != null)
+            {
+                InventoryScreen.Dispose();
+                if (Application.isPlaying) UnityEngine.Object.Destroy(InventoryScreen.gameObject);
+                else UnityEngine.Object.DestroyImmediate(InventoryScreen.gameObject);
+            }
             InventoryDisplay.Dispose();
             if (QuickDisplay != null)
             {

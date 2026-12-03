@@ -211,7 +211,7 @@ public class GameManager : MonoBehaviour, IBoardOutcomeSink
                 && !activeBoardRuntime.IsDisposed
                 && activeBoardPresenter != null
                 && (activeBoardPresenter.Coordinator.Gate.Blocks & (PresentationInputBlock.Interaction | PresentationInputBlock.FieldNotes |
-                    PresentationInputBlock.Pickup)) == PresentationInputBlock.None
+                    PresentationInputBlock.Pickup | PresentationInputBlock.Inventory)) == PresentationInputBlock.None
                 && !activeBoardRuntime.Controller.IsTerminal;
         }
     }
@@ -718,11 +718,13 @@ public class GameManager : MonoBehaviour, IBoardOutcomeSink
             this, ReportPresentationDiagnostic, activePlayerView.moveTime, activeIntents,
             () => !IsGameplayInputBlocked && Time.frameCount > gameplayInputResumeFrame &&
                 activePlayerView != null && activePlayerView.isActiveAndEnabled,
-            observeObservation: ObservePresentedObservation);
+            observeObservation: ObservePresentedObservation, itemSprite: InventorySprite);
         activeBoardPresenter.AnimationsEnabled = activePlayerView.animationsEnabled;
         activeBoardPresenter.SynchronizeFromState();
         intentViewport = new Vector2(Screen.width, Screen.height);
         activeToolHud = new ToolHudPresenter(runtime.RunState, activeIntentOwner.transform, intentViewport);
+        activeToolHud.BindInventory(activeBoardPresenter.QuickDisplay, () => activeBoardPresenter.InventoryScreen.TryOpen(),
+            () => IsGameplayInputEnabled && activeBoardPresenter.Coordinator.CanSubmit);
         if (Camera.main != null && Camera.main.orthographic)
         {
             BorrowIntentLayoutCamera();
@@ -761,7 +763,7 @@ public class GameManager : MonoBehaviour, IBoardOutcomeSink
             return;
         float side = size.x >= 800 ? 224 : 56;
         float legendHeight = size.x >= 800 ? 0 : 160;
-        float bottom = legendHeight + 80;
+        float bottom = legendHeight + 80 + ToolHudPresenter.HotbarHeight;
         float top = ToolHudPresenter.ReservedHeight;
         intentLayoutCamera.rect = new Rect(side / size.x, bottom / size.y,
             (size.x - 2 * side) / size.x, (size.y - bottom - top) / size.y);
@@ -771,7 +773,7 @@ public class GameManager : MonoBehaviour, IBoardOutcomeSink
         float aspect = (size.x - 2 * side) / (size.y - bottom - top);
         intentLayoutCamera.orthographicSize = Mathf.Max(height / 2, width / (2 * aspect));
         float resourceWidth = Mathf.Min(720, size.x - (size.x >= 800 ? 2 * side : 0) - 16);
-        resourceHudBounds = new Rect((size.x - resourceWidth) / 2, legendHeight + 8, resourceWidth, 64);
+        resourceHudBounds = new Rect((size.x - resourceWidth) / 2, legendHeight + ToolHudPresenter.HotbarHeight + 8, resourceWidth, 64);
         activePlayerView?.ResizeHud(size, resourceHudBounds);
     }
 
@@ -807,6 +809,18 @@ public class GameManager : MonoBehaviour, IBoardOutcomeSink
     private void Update()
     {
         activeIntentLegend?.SampleInput(Input.GetKeyDown, Time.frameCount, IsGameplayInputEnabled);
+        if (activeToolHud != null) activeToolHud.Root.SetActive(!fieldNotesInputBlocked && activeIntentLegend?.IsVisible != true);
+    }
+
+    private Sprite InventorySprite(string definitionId)
+    {
+        if (boardScript == null) return null;
+        string name = InventoryScreenPresenter.ItemName(definitionId).ToLowerInvariant();
+        if (name == "medicine") return boardScript.aidTiles != null && boardScript.aidTiles.Length > 0
+            ? boardScript.aidTiles[0]?.GetComponentInChildren<SpriteRenderer>()?.sprite : null;
+        foreach (GameObject prefab in boardScript.groundFoodTiles ?? Array.Empty<GameObject>())
+            if (prefab != null && prefab.name.ToLowerInvariant().Contains(name)) return prefab.GetComponentInChildren<SpriteRenderer>()?.sprite;
+        return null;
     }
 
     private void LateUpdate()
@@ -986,7 +1000,7 @@ public class GameManager : MonoBehaviour, IBoardOutcomeSink
         if (activeIntentLegend != null)
             activeIntentLegend.Root.SetActive(!fieldNotesInputBlocked);
         if (activeToolHud != null)
-            activeToolHud.Root.SetActive(!fieldNotesInputBlocked);
+            activeToolHud.Root.SetActive(!fieldNotesInputBlocked && activeIntentLegend?.IsVisible != true);
         if (IsRouteChoiceActive || boardOutcomeHandled)
             activePlayerView?.SetHudVisible(false);
         if (activeBoardPresenter == null)

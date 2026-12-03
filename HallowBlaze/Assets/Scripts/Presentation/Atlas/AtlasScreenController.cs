@@ -73,12 +73,14 @@ namespace HallowBlaze.Presentation.Atlas
         private RectTransform routeButtonArea;
         private ScrollRect routeScroll;
         private Text currentNodeText;
+        private Text runContextText;
         private Text discoveryText;
         private GameObject revealedRoute;
         private Vector2 revealedViewportSize;
         private GameManager gameManager;
         private GameSession boundSession;
         private WorldMapService worldMapService;
+        private WorldDefinition atlasWorld;
         private string selectedRouteEdgeId;
         private string lastDiscoveryMessage = string.Empty;
         private KeyboardMenuFocus keyboardFocus;
@@ -216,7 +218,7 @@ namespace HallowBlaze.Presentation.Atlas
                 inspectorBody.text = (node.PlaceKind == null ? FormatToken(node.DiscoveryState.ToString()) + " PLACE" : FormatToken(node.PlaceKind)) +
                     "\n\nKnowledge: " + node.DiscoveryState +
                     (node.AtlasX.HasValue ? "\nPosition: " + node.AtlasX.Value + "." + node.AtlasY.Value : string.Empty) +
-                    (node.BiomeFamily == null ? string.Empty : "\nBiome: " + FormatToken(node.BiomeFamily));
+                    (node.BiomeFamily == null ? string.Empty : "\nBiome: " + FormatToken(node.BiomeFamily)) + CurrentRunContext();
                 HighlightInspection(nodeButtons, nodeId);
                 LayoutInspector();
                 return true;
@@ -237,10 +239,14 @@ namespace HallowBlaze.Presentation.Atlas
                 inspectedNodeId = null;
                 inspectedEdgeId = edgeId;
                 inspectorTitle.text = "ROAD";
+                int segments = 0;
+                foreach (WorldEdgeDefinition definition in atlasWorld.Edges)
+                    if (definition.EdgeId == edgeId) { segments = definition.SegmentCount; break; }
                 inspectorBody.text = FormatToken(edge.WorldDirection) + "\n" + FormatToken(edge.ClueKey) +
                     "\n\nKnowledge: " + edge.DiscoveryState +
                     "\nFrom: " + KnownPlaceName(edge.FromNodeId) + "\nTo: " + KnownPlaceName(edge.ToNodeId) +
-                    "\n\nResource observations: Unrecorded";
+                    "\nLength: " + segments + " boards" +
+                    "\n\nResource observations: Unrecorded\nFixed sources: Unknown" + CurrentRunContext();
                 HighlightInspection(edgeButtons, edgeId);
                 if (!reading && gameManager != null && gameManager.IsRouteChoiceActive &&
                     routeButtons.Exists(button => button.IsInteractable() && routeButtonEdges[button] == edgeId))
@@ -337,6 +343,7 @@ namespace HallowBlaze.Presentation.Atlas
             positionedNodes.Clear();
 
             ApplyLayout(size);
+            runContextText.text = CurrentRunSummary();
             Canvas.ForceUpdateCanvases();
             BuildPositionLookup(snapshot.Nodes);
             RenderEdges(snapshot.Edges);
@@ -385,11 +392,12 @@ namespace HallowBlaze.Presentation.Atlas
             try
             {
                 boundSession = gameManager.Session;
-                worldMapService = new WorldMapService(
+                atlasWorld =
 #if UNITY_EDITOR
                     gameManager.IsAuthoringSession ? gameManager.AuthoringWorld :
 #endif
-                    WorldDefinitionJson.Deserialize(worldDefinitionJson.text),
+                    WorldDefinitionJson.Deserialize(worldDefinitionJson.text);
+                worldMapService = new WorldMapService(atlasWorld,
                     boundSession,
                     new FileSystemSaveStore(GameManager.GetPersistenceRoot()));
                 return true;
@@ -1066,19 +1074,26 @@ namespace HallowBlaze.Presentation.Atlas
             float width = viewportSize.x;
             float height = viewportSize.y;
             bool narrow = width < 720;
-            float headerHeight = narrow ? 96 : 64;
+            bool compact = narrow && height < 600;
+            if (runContextText == null) runContextText = CreateText("Current run context", header, Vector2.zero, Vector2.one,
+                string.Empty, 12, TextAnchor.MiddleLeft, PaperColor);
+            bool currentRun = boundSession?.ActiveRun?.Status == RunStatus.Active;
+            float headerHeight = (narrow ? compact ? 56 : 96 : 64) + (currentRun ? 76 : 0);
             Place(header, 0, 0, width, headerHeight);
-            Place((RectTransform)header.Find("AtlasTitle"), 12, 8, narrow ? width - 76 : 210, narrow ? 40 : 48);
-            header.Find("AtlasTitle").GetComponent<Text>().fontSize = 22;
-            Place(currentNodeText.rectTransform, narrow ? 12 : 236, narrow ? 50 : 8, narrow ? width - 24 : 280, 40);
+            Place((RectTransform)header.Find("AtlasTitle"), 12, 8, compact ? 136 : narrow ? width - 76 : 210, narrow ? 40 : 48);
+            header.Find("AtlasTitle").GetComponent<Text>().fontSize = compact ? 18 : 22;
+            Place(currentNodeText.rectTransform, compact ? 160 : narrow ? 12 : 236, narrow && !compact ? 50 : 8,
+                compact ? width - 216 : narrow ? width - 24 : 280, 40);
             Place((RectTransform)closeReader.transform, width - 52, 12, 40, 40);
-            currentNodeText.fontSize = 14;
+            currentNodeText.fontSize = compact ? 12 : 14;
+            runContextText.gameObject.SetActive(currentRun);
+            Place(runContextText.rectTransform, 12, narrow ? compact ? 54 : 94 : 62, width - 24, 74);
             discoveryText.gameObject.SetActive(!narrow);
             Place(discoveryText.rectTransform, Mathf.Max(540, width - 330), 8, 316, 48);
             float available = height - headerHeight - (reading ? 28 : 124);
-            float mapHeight = narrow ? available * 0.45f : available;
+            float mapHeight = narrow ? Mathf.Min(available * 0.45f, Mathf.Max(48, available - 160)) : available;
             Place(mapArea, 12, headerHeight + 8, narrow ? width - 24 : width - 344, mapHeight);
-            Place(inspector, narrow ? 12 : width - 320, narrow ? headerHeight + 16 + mapHeight : 72,
+            Place(inspector, narrow ? 12 : width - 320, narrow ? headerHeight + 16 + mapHeight : headerHeight + 8,
                 narrow ? width - 24 : 308, narrow ? available - mapHeight - 8 : available);
             mapContent.sizeDelta = new Vector2(Mathf.Max(720, mapArea.rect.width), Mathf.Max(480, mapArea.rect.height));
             Place(inspectorTitle.rectTransform, 12, 8, inspector.rect.width - 24, 30);
@@ -1098,6 +1113,57 @@ namespace HallowBlaze.Presentation.Atlas
         {
             if (inspectorBody == null) return;
             inspectorScroll.content.sizeDelta = new Vector2(0, Mathf.Max(factsHeight, inspectorBody.preferredHeight + 8));
+        }
+
+        private string CurrentRunContext()
+        {
+            RunState run = boundSession?.ActiveRun;
+            if (run == null || run.Status != RunStatus.Active) return string.Empty;
+            int used = 0;
+            foreach (InventoryPlacement placement in run.Inventory.Placements)
+                if (placement.Container == InventoryContainer.MainGrid &&
+                    run.InventoryContent.Items.TryGetDefinition(placement.Item.DefinitionId, out ItemDefinition item)) used += item.Width * item.Height;
+            int cost = new HallowBlaze.Core.Turns.Resolution.ActionCostPolicy().GetCost(run);
+            string text = "\n\nCURRENT RUN\nHealth " + run.Health + "/" + run.ResourceRules.MaximumHealth +
+                "\nSatiety " + run.Satiety + "/" + run.ResourceRules.MaximumSatiety + " / action cost " + cost +
+                "\nBag: " + (9 - used) + "/9 free cells" +
+                "\nLeft: " + InventoryScreenPresenter.ItemName(run.Inventory.GetPocketItem(InventoryContainer.LeftPocket)?.DefinitionId) +
+                "\nRight: " + InventoryScreenPresenter.ItemName(run.Inventory.GetPocketItem(InventoryContainer.RightPocket)?.DefinitionId);
+            var tools = ToolContentCatalog.Load();
+            for (int index = 0; index < RunState.ToolSlotCount; index++)
+            {
+                ToolSlotState slot = run.ToolSlots[index];
+                ToolDefinition definition = null;
+                if (!slot.IsEmpty) tools.TryGetValue(slot.ToolId, out definition);
+                text += "\nTool " + (index + 1) + ": " + (slot.IsEmpty ? "Empty" : (definition?.DisplayName ?? "Unknown tool") +
+                    (definition?.IsReusable == true ? "" : " / " + slot.RemainingUses + " charges"));
+            }
+            if (run.Satiety <= cost) text += "\nWARNING: next action without food reaches 0 satiety";
+            return text;
+        }
+
+        private string CurrentRunSummary()
+        {
+            RunState run = boundSession?.ActiveRun;
+            if (run == null || run.Status != RunStatus.Active) return string.Empty;
+            int used = 0;
+            foreach (InventoryPlacement placement in run.Inventory.Placements)
+                if (placement.Container == InventoryContainer.MainGrid && run.InventoryContent.Items.TryGetDefinition(placement.Item.DefinitionId, out ItemDefinition item))
+                    used += item.Width * item.Height;
+            int cost = new HallowBlaze.Core.Turns.Resolution.ActionCostPolicy().GetCost(run);
+            string text = "Health " + run.Health + "/" + run.ResourceRules.MaximumHealth + "   Satiety " + run.Satiety + "/" + run.ResourceRules.MaximumSatiety +
+                "   Cost " + cost + "\nBag " + (9 - used) + "/9 free   L: " + InventoryScreenPresenter.ItemName(run.Inventory.GetPocketItem(InventoryContainer.LeftPocket)?.DefinitionId) +
+                "   R: " + InventoryScreenPresenter.ItemName(run.Inventory.GetPocketItem(InventoryContainer.RightPocket)?.DefinitionId);
+            var catalog = ToolContentCatalog.Load();
+            text += "\n";
+            for (int index = 0; index < RunState.ToolSlotCount; index++)
+            {
+                ToolSlotState slot = run.ToolSlots[index]; ToolDefinition definition = null;
+                if (!slot.IsEmpty) catalog.TryGetValue(slot.ToolId, out definition);
+                text += (index == 0 ? "" : "   ") + "Tool " + (index + 1) + ": " + (slot.IsEmpty ? "Empty" :
+                    (definition?.DisplayName ?? "Unknown") + (definition?.IsReusable == true ? "" : " " + slot.RemainingUses));
+            }
+            return text + (run.Satiety <= cost ? "\nWARNING: next action without food reaches 0 satiety" : "");
         }
 
         private void ClearFactRows()
