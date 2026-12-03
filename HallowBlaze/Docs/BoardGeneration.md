@@ -35,13 +35,37 @@ the new family is not a mandatory route resource or an inventory unlock.
 
 ## M7.22 Guarded Berries
 
-Fresh ordinary segments publish `ordinary.board.v1/6`. Each `ordinary.berries` item is placed
+M7.22 published `ordinary.board.v1/6`. Each `ordinary.berries` item is placed
 on a distinct existing blocking `legacy.wall` bush with an approach from reachable ground.
 The obstacle count, reserved path and Food count/reward bands are unchanged. The current
 manual/axe clearing rules remove the bush; only subsequent entry collects the fixed +5 Food.
 The independent validator rejects unguarded or inaccessible berries in candidates and fallbacks.
 Saved versions 1-5 retain their exact layout algorithms, addresses and seeds; version 6 uses
 its own addressed stream. The graph, landmark version and save schema are unchanged.
+
+## M5.12 Ordinary Ground Stones
+
+New ordinary segments publish `ordinary.board.v1/7`. The existing catalog registers
+`consumable.stone` on the Item layer with resource family `stones`, no Food reward and a
+separate inclusive count band of `0..2`. Each spawn is one stone; carried piles still hold
+`1..5`. The generic resource loop chooses reachable, walkable, unoccupied cells and supplies
+the existing stable entity/item IDs and initial manifest. There is no second loot generator.
+Zero-count families remain absent from the sparse initial manifest. Both authored fallback
+topologies honor positive requested stone minima without replacing food or medicine.
+
+Food bands remain normal `2..5` and Day-1 opening `3..4` / `2..3` / `1..2`; medical supply
+remains `0..1`. Existing fixed rewards, guarded berries, enemy rules, entry-safety validation
+and mandatory tool-free routes are unchanged. Stone supply is optional, not exit admission.
+
+`BoardManager` creates a sprite-only pebble sized to `0.3` world units from the existing
+build-included boulder artwork, without instantiating the boulder or its colliders/scripts.
+The normal ground binding assigns quantity one and the existing run/board-local identity.
+Collection uses the sole conscious pickup/coordinator flow, not automatic rewards or grants.
+
+The world publishes version 7 only for new ordinary legs. Address compatibility retains saved
+ordinary versions `1..6` and the former single-board opening, while imported legacy RNG keeps
+`legacy.board.v1/1`. Continue and new-board materialization do not refill carried stacks.
+No world topology, landmark version, save schema, checkpoint or player-profile reset changes.
 
 ## M7.6 Bounded Entry Safety
 

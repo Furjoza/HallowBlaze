@@ -17,6 +17,91 @@ namespace HallowBlaze.Tests.EditMode
     /// <summary>Verifies single-candidate generation independently of Unity and presentation.</summary>
     public class OrdinaryBoardGeneratorTests
     {
+        /// <summary>Version 7 adds deterministic reachable stone pickups in a separate band; older versions and food/medical bands stay unchanged.</summary>
+        [TestCase(1)]
+        [TestCase(2)]
+        [TestCase(3)]
+        [TestCase(4)]
+        [TestCase(5)]
+        [TestCase(6)]
+        [TestCase(7)]
+        public void GroundStoneSupplyIsVersionedDeterministicAndSeparateFromFood(int version)
+        {
+            var observedCounts = new HashSet<int>();
+            for (int seed = 0; seed < 24; seed++)
+            {
+                var address = new BoardAddress("ground-stones", "leg", "road", "segment", 4,
+                    OrdinaryBoardGenerator.ConfigurationId, version, seed);
+                BoardGenerationConfig config = OrdinaryBoardContent.CreateConfiguration(address);
+                BoardValidationCatalog catalog = OrdinaryBoardContent.CreateCatalog();
+                var request = new BoardGenerationRequest(address, config, catalog, seed);
+                BoardGenerationResult generated = version == 1 ? null : BoardGenerationPipeline.GenerateOrdinary(request);
+                if (generated != null)
+                    Assert.That(generated.IsSuccess, Is.True, "version=" + version + ", seed=" + seed + "; " + generated);
+                BoardBlueprint board = generated?.Blueprint ?? OrdinaryBoardGenerator.Generate(address, config, catalog, seed);
+                BoardBlueprint repeated = version == 1 ? OrdinaryBoardGenerator.Generate(address, config, catalog, seed) :
+                    BoardGenerationPipeline.GenerateOrdinary(request).Blueprint;
+                Assert.That(repeated, Is.EqualTo(board));
+                Assert.That(BoardValidator.Validate(board, catalog).IsValid, Is.True);
+                BoardItemSpawn[] stones = board.Items.Where(item => item.ItemDefinitionId == StoneItemContent.DefinitionId).ToArray();
+                Assert.That(stones.Length, Is.InRange(0, version >= 7 ? 2 : 0));
+                Assert.That(config.ResourceBudgets.Single(budget => budget.ResourceFamilyId == "food").ItemCount.Minimum, Is.EqualTo(2));
+                Assert.That(config.ResourceBudgets.Single(budget => budget.ResourceFamilyId == "food").ItemCount.Maximum, Is.EqualTo(5));
+                Assert.That(board.Items.Count(item => item.ResourceFamilyId == "food"), Is.InRange(2, 5));
+                Assert.That(board.Items.Count(item => item.ResourceFamilyId == "medical"), Is.InRange(0, version >= 5 ? 1 : 0));
+                if (version < 7)
+                {
+                    Assert.That(config.AllowedContentIds, Does.Not.Contain(StoneItemContent.DefinitionId));
+                    Assert.That(config.ResourceBudgets.Any(budget => budget.ResourceFamilyId == "stones"), Is.False);
+                    var retained = new List<BoardEntityDefinition>();
+                    foreach (LegacyBoardContentKind kind in new[] { LegacyBoardContentKind.Player, LegacyBoardContentKind.Floor,
+                        LegacyBoardContentKind.Wall, LegacyBoardContentKind.Food, LegacyBoardContentKind.Soda,
+                        LegacyBoardContentKind.BushFood, LegacyBoardContentKind.Aid })
+                    {
+                        Assert.That(LegacyBoardContentCatalog.TryGetDefinition(kind, out LegacyBoardContentDefinition definition), Is.True);
+                        retained.Add(new BoardEntityDefinition(definition.Layer.Value, definition.EntityKind, definition.ContentId,
+                            definition.Traits, definition.AutomaticFoodReward));
+                    }
+                    retained.Add(new BoardEntityDefinition(BoardLayer.Terrain, new EntityKind("terrain"), OrdinaryBoardContent.ExitTerrainId,
+                        new BoardEntityTraits(true, true, false)));
+                    retained.Add(new BoardEntityDefinition(BoardLayer.Actor, EntityKind.Enemy, OrdinaryBoardContent.Enemy10Id));
+                    retained.Add(new BoardEntityDefinition(BoardLayer.Actor, EntityKind.Enemy, OrdinaryBoardContent.Enemy20Id));
+                    retained.Add(new BoardEntityDefinition(BoardLayer.Item, EntityKind.Item, OrdinaryBoardContent.BerryFoodId,
+                        BoardEntityTraits.Default, OrdinaryBoardContent.BlueberryFoodReward));
+                    retained.Add(new BoardEntityDefinition(BoardLayer.Item, EntityKind.Item, OrdinaryBoardContent.CarrotFoodId,
+                        BoardEntityTraits.Default, 15));
+                    var families = new Dictionary<string, string>
+                    {
+                        { "legacy.food", "food" }, { "legacy.soda", "food" }, { "legacy.bush-food", "food" },
+                        { OrdinaryBoardContent.BerryFoodId, "food" }, { OrdinaryBoardContent.CarrotFoodId, "food" },
+                        { FirstAidInteractionAction.ContentId, "medical" }
+                    };
+                    var beforeStones = new BoardValidationCatalog(retained, families, new Dictionary<string, string>(),
+                        new Dictionary<string, ShamblerDefinition>
+                        {
+                            { OrdinaryBoardContent.Enemy10Id, new ShamblerDefinition(10) },
+                            { OrdinaryBoardContent.Enemy20Id, new ShamblerDefinition(20) }
+                        });
+                    BoardBlueprint baseline = version == 1 ? OrdinaryBoardGenerator.Generate(address, config, beforeStones, seed) :
+                        BoardGenerationPipeline.GenerateOrdinary(new BoardGenerationRequest(address, config, beforeStones, seed)).Blueprint;
+                    Assert.That(board, Is.EqualTo(baseline), "Retained version=" + version + ", seed=" + seed);
+                    continue;
+                }
+                observedCounts.Add(stones.Length);
+                Assert.That(board.InitialResources.Where(entry => entry.ResourceFamilyId == "stones").Sum(entry => entry.ItemCount), Is.EqualTo(stones.Length));
+                foreach (BoardItemSpawn stone in stones)
+                {
+                    BoardEntityState entity = board.Entities.Single(candidate => candidate.Id.Equals(stone.EntityId));
+                    Assert.That(stone.ResourceFamilyId, Is.EqualTo("stones"));
+                    Assert.That(entity.Definition.AutomaticFoodReward, Is.Zero);
+                    Assert.That(board.Entities.Any(candidate => candidate.Position.Equals(entity.Position) &&
+                        (candidate.Definition.Layer == BoardLayer.Actor || candidate.Definition.Layer == BoardLayer.Obstacle)), Is.False);
+                    Assert.That(board.Entities.Count(candidate => candidate.Position.Equals(entity.Position) && candidate.Definition.Layer == BoardLayer.Item), Is.EqualTo(1));
+                }
+            }
+            if (version >= 7) CollectionAssert.AreEquivalent(new[] { 0, 1, 2 }, observedCounts);
+        }
+
         /// <summary>Food types have authored fixed rewards; old bush identities retain their original effect.</summary>
         [TestCase("legacy.food", 10)]
         [TestCase("legacy.soda", 20)]

@@ -411,6 +411,8 @@ public class BoardManager : MonoBehaviour
                     SetPlayerPosition(playerView, position);
                     view = playerView;
                 }
+                else if (entity.Definition.ContentId == StoneItemContent.DefinitionId)
+                    view = CreateGroundStoneView(position, stagingHolder);
                 else
                 {
                     GameObject prefab = landmarkContent?.FindPrefab(entity.Definition.ContentId) ?? ResolveOrdinaryPrefab(entity.Definition);
@@ -465,6 +467,25 @@ public class BoardManager : MonoBehaviour
             DestroyBoardHolder(stagingHolder);
             throw;
         }
+    }
+
+    private static GameObject CreateGroundStoneView(Vector3 position, Transform parent)
+    {
+        SpriteRenderer source = RadioTowerLandmark.Load().FindPrefab(BoulderPushAction.ContentId).GetComponentInChildren<SpriteRenderer>(true);
+        if (source == null || source.sprite == null || source.sprite.bounds.size.sqrMagnitude == 0)
+            throw new BoardRuntimeCompositionException(BoardRuntimeDiagnosticCode.InvalidInput, "prefab:stone:sprite");
+        var view = new GameObject("Ground stone", typeof(SpriteRenderer));
+        view.transform.SetParent(parent, false);
+        view.transform.position = position;
+        Vector3 size = source.sprite.bounds.size;
+        view.transform.localScale = Vector3.one * (0.3f / Mathf.Max(size.x, size.y));
+        SpriteRenderer renderer = view.GetComponent<SpriteRenderer>();
+        renderer.sprite = source.sprite;
+        renderer.sharedMaterial = source.sharedMaterial;
+        renderer.color = source.color;
+        renderer.sortingLayerID = source.sortingLayerID;
+        renderer.sortingOrder = source.sortingOrder;
+        return view;
     }
 
     private static void CreateLandmarkLabel(string text, Vector3 position, Transform parent)

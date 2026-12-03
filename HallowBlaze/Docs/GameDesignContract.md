@@ -856,7 +856,13 @@ Carried quantities still survive ordinary transitions and Continue without refil
 uses a new generation version; saved older board identities retain their published placement.
 The following prototype-only distribution restriction records the M5.8-M5.11 boundary;
 this explicit M5.12 decision now authorizes ordinary ground supply, not a new loot subsystem.
-Implementation and its focused validation remain M5.12, not an already completed rollout.
+M5.12 implementation (2026-12-03) publishes `ordinary.board.v1/7` for new ordinary route
+segments. Its separate `stones` budget is `0..2` initially observable single-stone pickups per
+board, including the opening; food and medical bands/rewards are not reduced. Retry/fallback
+outputs obey the same requested bands. The ground view is a small nonblocking pebble, not a
+pushable boulder. Saved ordinary versions `1..6`, the historical single-board opening and
+imported legacy RNG retain their address, seed and placement algorithm. Committed carried
+stock is restored as saved, never topped up. Run schema `9` and profile schema `2` are unchanged.
 
 - A stone lands on an empty walkable cell other than the player's cell, at Manhattan distance
 	at most `3`. Intermediate obstacles do not block the throw. Occupied, obstructed, missing,

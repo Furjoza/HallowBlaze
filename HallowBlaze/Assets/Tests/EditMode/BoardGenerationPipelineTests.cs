@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using HallowBlaze.Core.Board.Primitives;
 using HallowBlaze.Core.Board.State;
 using HallowBlaze.Core.Generation;
@@ -16,6 +17,48 @@ namespace HallowBlaze.Tests.EditMode
     /// <summary>Verifies bounded orchestration using explicit candidate/fallback outcomes rather than chance.</summary>
     public sealed class BoardGenerationPipelineTests
     {
+        /// <summary>Both retained fallback topologies honor exact positive stone budgets without replacing food or medicine.</summary>
+        [TestCase(1)]
+        [TestCase(4)]
+        [TestCase(10)]
+        public void GroundStoneFallbacksPreserveEveryResourceBand(int day)
+        {
+            var address = new BoardAddress("ground-stones", "leg", "road", "segment", day,
+                OrdinaryBoardGenerator.ConfigurationId, 7, 42);
+            BoardGenerationConfig original = OrdinaryBoardContent.CreateConfiguration(address);
+            var config = new BoardGenerationConfig(original.Id, original.Version, original.PathLength, original.BranchPoints,
+                original.ObstacleCount, original.EnemyCount, original.MaximumConcurrentThreats, original.MinimumSafeStartMoves,
+                original.AllowedContentIds, original.ResourceBudgets.Select(budget => budget.ResourceFamilyId == "stones" ?
+                    new ResourceGenerationBudget("stones", new GenerationRange(2, 2)) : budget));
+            var request = new BoardGenerationRequest(address, config, OrdinaryBoardContent.CreateCatalog(), 77);
+            foreach (BoardGenerationFallback fallback in OrdinaryBoardFallbacks.CreateLibrary())
+            {
+                BoardGenerationResult result = BoardGenerationPipeline.Generate(request, (_, __) => null, new[] { fallback }, 2);
+                Assert.That(result.IsSuccess, Is.True, "day=" + day + "; " + result);
+                Assert.That(result.UsedFallback, Is.True);
+                Assert.That(result.Attempts.Count, Is.EqualTo(3));
+                Assert.That(result.Blueprint.Address, Is.SameAs(address));
+                BoardBlueprint board = result.Blueprint;
+                Assert.That(BoardValidator.Validate(board, request.Catalog).IsValid, Is.True);
+                Assert.That(BoardGenerationPipeline.Generate(request, (_, __) => null, new[] { fallback }, 2).Blueprint, Is.EqualTo(board));
+                Assert.That(board.Items.Count(item => item.ResourceFamilyId == "stones"), Is.EqualTo(2));
+                foreach (ResourceGenerationBudget budget in config.ResourceBudgets)
+                {
+                    int count = board.Items.Count(item => item.ResourceFamilyId == budget.ResourceFamilyId);
+                    Assert.That(count, Is.EqualTo(budget.ItemCount.Minimum));
+                    Assert.That(board.InitialResources.Where(entry => entry.ResourceFamilyId == budget.ResourceFamilyId).Sum(entry => entry.ItemCount), Is.EqualTo(count));
+                }
+                Assert.That(board.Items.Select(item => item.InstanceId).Distinct().Count(), Is.EqualTo(board.Items.Count));
+                foreach (BoardItemSpawn stone in board.Items.Where(item => item.ResourceFamilyId == "stones"))
+                {
+                    Assert.That(stone.ItemDefinitionId, Is.EqualTo(StoneItemContent.DefinitionId));
+                    BoardEntityState entity = board.Entities.Single(candidate => candidate.Id.Equals(stone.EntityId));
+                    Assert.That(board.Entities.Any(candidate => candidate.Position.Equals(entity.Position) &&
+                        (candidate.Definition.Layer == BoardLayer.Actor || candidate.Definition.Layer == BoardLayer.Obstacle)), Is.False);
+                }
+            }
+        }
+
         /// <summary>Always-failing candidates stop at the configured bound and select the same authored result on repeat.</summary>
         [TestCase(1)]
         [TestCase(3)]

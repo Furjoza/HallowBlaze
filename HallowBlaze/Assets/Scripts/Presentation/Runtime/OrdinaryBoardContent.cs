@@ -53,6 +53,7 @@ namespace HallowBlaze.Presentation.Runtime
                 BoardEntityTraits.Default, automaticFoodReward: BlueberryFoodReward));
             definitions.Add(new BoardEntityDefinition(BoardLayer.Item, EntityKind.Item, CarrotFoodId,
                 BoardEntityTraits.Default, automaticFoodReward: 15));
+            definitions.Add(new BoardEntityDefinition(BoardLayer.Item, EntityKind.Item, StoneItemContent.DefinitionId));
             if (authoring)
             {
                 definitions.Add(BoulderPushAction.Definition);
@@ -64,7 +65,7 @@ namespace HallowBlaze.Presentation.Runtime
             }
             var families = new Dictionary<string, string> { { "legacy.food", "food" }, { "legacy.soda", "food" },
                 { "legacy.bush-food", "food" }, { BerryFoodId, "food" }, { CarrotFoodId, "food" },
-                { FirstAidInteractionAction.ContentId, "medical" } };
+                { FirstAidInteractionAction.ContentId, "medical" }, { StoneItemContent.DefinitionId, "stones" } };
             var sources = new Dictionary<string, string>();
             if (authoring)
             {
@@ -80,7 +81,7 @@ namespace HallowBlaze.Presentation.Runtime
                 });
         }
 
-        /// <summary>Resolves versions 1-6 with retained budgets; version 5 adds medicine and version 6 guards berries with bushes.</summary>
+        /// <summary>Preserves versions 1-6; version 7 adds zero to two single-stone pickups without reducing food or medicine.</summary>
         /// <param name="address">The actual segment identity; day affects pressure, with pinned v2 opening stages on Day 1.</param>
         /// <returns>A detached inclusive budget; this is a first-family preset, not final balance.</returns>
         /// <exception cref="ArgumentException">The generation family or version is unsupported.</exception>
@@ -126,6 +127,11 @@ namespace HallowBlaze.Presentation.Runtime
             {
                 allowed.Add(FirstAidInteractionAction.ContentId);
                 resources.Add(new ResourceGenerationBudget("medical", new GenerationRange(0, 1)));
+            }
+            if (address.GenerationVersion >= 7)
+            {
+                allowed.Add(StoneItemContent.DefinitionId);
+                resources.Add(new ResourceGenerationBudget("stones", new GenerationRange(0, 2)));
             }
             return new BoardGenerationConfig(address.GenerationConfigurationId, address.GenerationVersion,
                 new GenerationRange(8, 14), new GenerationRange(20, 58),

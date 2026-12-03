@@ -1,5 +1,39 @@
 # HallowBlaze Testing
 
+## M5.12 Ordinary Ground Stones
+
+New normal-game segments use `ordinary.board.v1/7`: `0..2` separate single-stone pickups,
+unchanged food/medical bands and no starting/entry/Continue grants. Use the normal gameplay
+entry point, not the isolated Stone Prototype launcher. Saved older segments stay pinned.
+
+Focused Unity filters (write XML/logs outside the project):
+
+- `OrdinaryBoardGeneratorTests.GroundStoneSupplyIsVersionedDeterministicAndSeparateFromFood`:
+    versions 1..7, seeds 0..23, repeated output, separate manifest/counts, unoccupied placement,
+    all three stone counts, and old-version equality against the pre-stone catalog.
+- `BoardGenerationPipelineTests.GroundStoneFallbacksPreserveEveryResourceBand`: days 1/4/10,
+    forced failed candidates and both authored fallbacks with exactly two stones.
+- `PersistenceDtoTests.GroundStone`: actual new/legacy route checkpoints, generated publication,
+    retained versions 1..7 and the old one-board opening, exact carried IDs/quantities/allocation.
+- `WorldDefinitionTests`: frozen topology, segment registry and unchanged landmark.
+- `StoneLurePresentationTests`: real production BoardManager, small nonblocking art, one-unit
+    bindings, actual movement, cancel/Leave/Store/new and named piles, stale decisions, ground
+    Use now, finite pocket throw, optional tool-free exit, isolated on-disk boundary Continue,
+    and desktop/portrait raster. The partial-transfer case deliberately replaces a generated
+    one-unit binding with a valid larger test pile; production initial pickups remain one unit.
+
+On 2026-12-03 the current focused gates passed: generation/fallback 10/10, publication/save
+compatibility 12/12, world 26/26, and the full stone PlayMode fixture 32/32 with graphics.
+Real-board pixel-difference checks and bounds use 1280x720 and 360x640. PNGs are external
+temporary artifacts named `HB-M512-ordinary-<width>x<height>.png`, not project assets.
+
+Do not describe the broader baseline as fully green: the runtime regression batch was 301/310
+(persistence 167/167, travel 55/55, stone domain 44/44, ordinary generator 35/44). Its nine
+old food/pinned-version failures reproduced without stone registration. The pipeline fixture
+was 29/30; `FallbackPreservesResourceBandAndAuthoredSource` likewise reproduced its existing
+`ContentDefinitionMismatch` without stones. These unrelated expectations/rules were not changed
+to make M5.12 green. No full authoring-window suite or new benchmark is required for this task.
+
 ## M5.11 Playable Stone Passage And Owner Protocol
 
 **Status: Done, 2026-12-02. Owner verdict: Accept for the controlled prototype.** The owner

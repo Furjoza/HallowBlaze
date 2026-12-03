@@ -33,7 +33,7 @@ namespace HallowBlaze.Core.Session
         /// <summary>
         /// Starts and checkpoints a Pending leg without changing discovery, history, or the reached node.
         /// A failed save restores the previous boundary so a retry cannot allocate another traversal.
-        /// Imported legacy-RNG runs retain legacy v1 generation on roads upgraded to ordinary versions 1-6.
+        /// Imported legacy-RNG runs retain legacy v1 generation on roads upgraded to ordinary versions 1-7.
         /// An explicit selector pins every authored choice in the same checkpoint before any board is composed;
         /// selection/validation exceptions also roll the new leg back, without enabling pools for default callers.
         /// </summary>
@@ -56,7 +56,7 @@ namespace HallowBlaze.Core.Session
                 {
                     bool preserveLegacy = run.RandomAlgorithmId == RunState.LegacyRandomAlgorithmId &&
                         segment.GenerationConfigurationId == "ordinary.board.v1" &&
-                        segment.GenerationVersion >= 1 && segment.GenerationVersion <= 6;
+                        segment.GenerationVersion >= 1 && segment.GenerationVersion <= 7;
                     return new RouteSegmentState(segment.SegmentId,
                         preserveLegacy ? "legacy.board.v1" : segment.GenerationConfigurationId,
                         preserveLegacy ? 1 : segment.GenerationVersion);
