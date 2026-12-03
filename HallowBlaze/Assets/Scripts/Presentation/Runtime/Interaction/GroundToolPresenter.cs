@@ -11,14 +11,16 @@ namespace HallowBlaze.Presentation.Runtime.Interaction
     {
         private readonly BoardRuntime runtime;
         private readonly IReadOnlyDictionary<string, ToolDefinition> catalog;
+        private readonly Action<GameObject, GroundToolState> refreshToolArt;
         private readonly List<GameObject> labels = new List<GameObject>();
         private bool disposed;
 
         /// <summary>Creates a transient board-owned display; item views and authoritative ownership are borrowed.</summary>
-        public GroundToolPresenter(BoardRuntime runtime)
+        public GroundToolPresenter(BoardRuntime runtime, Action<GameObject, GroundToolState> refreshToolArt = null)
         {
             this.runtime = runtime ?? throw new ArgumentNullException(nameof(runtime));
             catalog = ToolContentCatalog.Load();
+            this.refreshToolArt = refreshToolArt;
             Root = new GameObject("Ground tool identities") { hideFlags = HideFlags.DontSave };
         }
         /// <summary>Gets the owned labels; source IDs are intentionally not presented as mechanical knowledge.</summary>
@@ -39,6 +41,7 @@ namespace HallowBlaze.Presentation.Runtime.Interaction
                 if (!runtime.Views.TryGetValue(entity.Id, out GameObject view) || view == null)
                     throw new InvalidOperationException("Ground tool has no registered view: " + entity.Id);
                 view.SetActive(true);
+                refreshToolArt?.Invoke(view, tool);
                 var owner = new GameObject("Ground tool " + tool.InstanceId) { hideFlags = HideFlags.DontSave };
                 owner.transform.SetParent(Root.transform, false);
                 owner.transform.position = new Vector3(entity.Position.X, entity.Position.Y + 0.3f, -0.2f);

@@ -89,6 +89,51 @@ namespace HallowBlaze.Core.State
         /// <summary>Gets a detached node-only compatibility projection of structured history.</summary>
         public IReadOnlyList<string> Route => travelHistory.ConvertAll(entry => entry.ToNodeId).AsReadOnly();
 
+        private readonly SortedSet<string> takenToolSources = new SortedSet<string>(StringComparer.Ordinal);
+        private readonly SortedDictionary<string, ToolSourceExchange> toolSourceExchanges =
+            new SortedDictionary<string, ToolSourceExchange>(StringComparer.Ordinal);
+        private string pendingToolSourceId;
+
+        /// <summary>Gets detached, ordinally ordered fixed sources already taken in this run.</summary>
+        public IReadOnlyList<string> TakenToolSourceIds => new List<string>(takenToolSources).AsReadOnly();
+
+        /// <summary>Checks run-local source depletion independently of current equipment.</summary>
+        public bool IsToolSourceTaken(string sourceId) => sourceId != null && takenToolSources.Contains(sourceId);
+
+        /// <summary>Reports a taken source for atlas display only when it is not awaiting a checkpoint.</summary>
+        public bool IsToolSourceTakenInCheckpoint(string sourceId) => IsToolSourceTaken(sourceId) && pendingToolSourceId != sourceId;
+
+        /// <summary>Defers atlas confirmation while the live transfer is waiting for its durable checkpoint.</summary>
+        public void SetPendingToolSource(string sourceId)
+        {
+            if (sourceId != null && !IsToolSourceTaken(sourceId))
+                throw new ArgumentException("Only a transferred source can await its checkpoint.", nameof(sourceId));
+            pendingToolSourceId = sourceId;
+        }
+
+        /// <summary>Records a successfully acquired fixed source once, without changing its tool identity.</summary>
+        public bool MarkToolSourceTaken(string sourceId)
+        {
+            ValidateStableId(sourceId, nameof(sourceId));
+            return takenToolSources.Add(sourceId);
+        }
+
+        /// <summary>Gets detached replacement records for a displaced tool at an already taken source.</summary>
+        public IReadOnlyList<ToolSourceExchange> ToolSourceExchanges => new List<ToolSourceExchange>(toolSourceExchanges.Values).AsReadOnly();
+
+        /// <summary>Records the exact displaced tool from a committed source transfer.</summary>
+        public bool RecordToolSourceExchange(ToolSourceExchange exchange)
+        {
+            if (exchange == null || !IsToolSourceTaken(exchange.SourceId) || !IsAllocatedToolId(exchange.Tool.InstanceId, ToolInstanceSequence) ||
+                (ActiveLeg?.LegId != exchange.LegId && !travelHistory.Exists(entry => entry.LegId == exchange.LegId))) return false;
+            return toolSourceExchanges.TryAdd(exchange.SourceId, exchange);
+        }
+
+        /// <summary>Returns a copy of the replacement only when revisiting its physical board in the same traversal.</summary>
+        public ToolInstanceState GetToolSourceReplacement(string sourceId, string legId) =>
+            sourceId != null && toolSourceExchanges.TryGetValue(sourceId, out ToolSourceExchange exchange) && exchange.LegId == legId &&
+            !Array.Exists(toolSlots, slot => slot.Instance?.InstanceId == exchange.Tool.InstanceId) ? exchange.Tool : null;
+
         /// <summary>Starts a fresh run with current RNG, resources, tools and travel without touching profile knowledge.</summary>
         public void Reset(string runId, int runSeed, RunStateConfiguration configuration)
         {
@@ -115,6 +160,9 @@ namespace HallowBlaze.Core.State
             Status = RunStatus.Active;
             travelHistory.Clear();
             completedResourceObservations.Clear();
+            takenToolSources.Clear();
+            toolSourceExchanges.Clear();
+            pendingToolSourceId = null;
             ActiveLandmark = null;
             completedLandmarks.Clear();
             Array.Clear(toolSlots, 0, toolSlots.Length);

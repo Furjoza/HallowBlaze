@@ -369,6 +369,19 @@ public class BoardManager : MonoBehaviour
         ReleaseCurrentBoard();
     }
 
+    internal void RefreshSourceToolArt(GameObject view, GroundToolState tool)
+    {
+        if (activeBlueprint == null) return;
+        foreach (BoardItemSpawn spawn in activeBlueprint.Items)
+        {
+            if (!spawn.EntityId.Equals(tool.EntityId) ||
+                !RadioTowerLandmark.MatchesAxeSource(activeRequest?.Address, spawn.SourceId, spawn.ItemDefinitionId)) continue;
+            foreach (SpriteRenderer sprite in view.GetComponentsInChildren<SpriteRenderer>(true))
+                sprite.enabled = tool.DefinitionId == spawn.ItemDefinitionId;
+            return;
+        }
+    }
+
     private BoardRuntime SetupOrdinaryScene(BoardRequest request, RunState runState, GameObject playerView,
         LandmarkBoard landmark = null, RadioTowerLandmark landmarkContent = null)
     {
@@ -448,13 +461,25 @@ public class BoardManager : MonoBehaviour
                     Instantiate(exit, position, Quaternion.identity, stagingHolder);
             }
             var groundTools = new List<GroundToolState>();
+            var depletedTools = new List<EntityId>();
+            var replacements = new Dictionary<EntityId, ToolInstanceState>();
             if (landmark != null)
             {
                 foreach (BoardItemSpawn spawn in blueprint.Items)
                     if (spawn.ResourceFamilyId == "tools")
                     {
+                        string sourceId = RadioTowerLandmark.MatchesAxeSource(request.Address, spawn.SourceId, spawn.ItemDefinitionId)
+                            ? spawn.SourceId : null;
+                        if (runState.IsToolSourceTaken(sourceId))
+                        {
+                            depletedTools.Add(spawn.EntityId);
+                            ToolInstanceState replacement = runState.GetToolSourceReplacement(sourceId, request.Address.LegId);
+                            if (replacement == null) views[spawn.EntityId].SetActive(false);
+                            else replacements.Add(spawn.EntityId, replacement);
+                            continue;
+                        }
                         ToolInstanceState instance = runState.CreateToolInstance(ToolContentCatalog.Load()[spawn.ItemDefinitionId]);
-                        groundTools.Add(new GroundToolState(spawn.EntityId, instance.InstanceId, instance.DefinitionId, instance.Charges, spawn.SourceId));
+                        groundTools.Add(new GroundToolState(spawn.EntityId, instance.InstanceId, instance.DefinitionId, instance.Charges, sourceId));
                     }
                 foreach (LandmarkOutcomeDefinition outcome in landmark.Outcomes)
                     foreach (BoardEntityState entity in blueprint.Entities)
@@ -463,6 +488,16 @@ public class BoardManager : MonoBehaviour
             }
             BoardRuntime runtime = BlueprintBoardRuntimeComposer.Compose(request, runState, blueprint, catalog, views,
                 groundTools: groundTools, landmark: landmark);
+            foreach (EntityId depletedTool in depletedTools)
+            {
+                if (!runtime.BoardState.TryGetEntity(depletedTool, out BoardEntityState authored) || !runtime.BoardState.TryRemove(depletedTool))
+                    throw new InvalidOperationException("A depleted tool source must have a removable item entity.");
+                if (replacements.TryGetValue(depletedTool, out ToolInstanceState replacement) &&
+                    !runtime.BoardState.TryAddGroundTool(new BoardEntityState(depletedTool,
+                        new BoardEntityDefinition(BoardLayer.Item, EntityKind.Item, replacement.DefinitionId), authored.Position),
+                        new GroundToolState(depletedTool, replacement.InstanceId, replacement.DefinitionId, replacement.Charges)))
+                    throw new InvalidOperationException("A fixed source replacement must be restored at its original cell.");
+            }
             boardHolder = stagingHolder;
             activeRequest = request;
             activeBlueprint = blueprint;

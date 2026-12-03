@@ -26,7 +26,7 @@ namespace HallowBlaze.Core.Persistence
                 NullValueHandling = NullValueHandling.Include
             };
 
-        /// <summary>Serializes a profile and its route evidence as a complete schema v3 document.</summary>
+        /// <summary>Serializes all durable knowledge, including recognized fixed sources, as a schema v4 document.</summary>
         /// <param name="profile">The validated profile to serialize.</param>
         /// <returns>The profile JSON document.</returns>
         public static string SerializeProfile(ProfileState profile)
@@ -34,7 +34,7 @@ namespace HallowBlaze.Core.Persistence
             return Serialize(ProfileStateMapper.ToCurrentDto(profile));
         }
 
-        /// <summary>Restores v3 evidence or migrates a v2 profile without inferring any observations.</summary>
+        /// <summary>Restores durable knowledge or migrates older profiles without inferring new observations or sources.</summary>
         /// <param name="json">The profile JSON document.</param>
         /// <returns>The materialized profile.</returns>
         public static ProfileState DeserializeProfile(string json)
@@ -43,13 +43,18 @@ namespace HallowBlaze.Core.Persistence
             int version = ReadSchemaVersion(document);
             if (version == ProfileStateDto.CurrentSchemaVersion)
                 return ProfileStateMapper.FromDto(Deserialize<ProfileStateDto>(json, version));
+            if (version == ProfileStateV3Dto.CurrentSchemaVersion)
+            {
+                ValidateTravelTokenTypes(document, typeof(ProfileStateV3Dto), string.Empty);
+                return ProfileStateMapper.FromCurrentDto(Deserialize<ProfileStateV3Dto>(json, version));
+            }
             DtoValidation.RequireCurrentSchemaVersion(version, CurrentProfileSchemaVersion);
-            ValidateTravelTokenTypes(document, typeof(ProfileStateV3Dto), string.Empty);
-            return ProfileStateMapper.FromCurrentDto(Deserialize<ProfileStateV3Dto>(json, version));
+            ValidateTravelTokenTypes(document, typeof(ProfileStateV4Dto), string.Empty);
+            return ProfileStateMapper.FromCurrentDto(Deserialize<ProfileStateV4Dto>(json, version));
         }
 
-        internal const int CurrentProfileSchemaVersion = ProfileStateV3Dto.CurrentSchemaVersion;
-        internal const int CurrentRunSchemaVersion = RunStateV10Dto.CurrentSchemaVersion;
+        internal const int CurrentProfileSchemaVersion = ProfileStateV4Dto.CurrentSchemaVersion;
+        internal const int CurrentRunSchemaVersion = RunStateV11Dto.CurrentSchemaVersion;
 
         /// <summary>Writes the validated v10 run boundary including the route observation checkpoint.</summary>
         public static string SerializeRun(RunState run)
@@ -72,10 +77,16 @@ namespace HallowBlaze.Core.Persistence
         public static string SerializeTravelRun(RunState run)
         {
             var prior = RunStateV9Mapper.ToDto(run);
-            var dto = new RunStateV10Dto
+            var dto = new RunStateV11Dto
             {
                 SchemaVersion = CurrentRunSchemaVersion,
                 Inventory = prior.Inventory,
+                TakenToolSourceIds = run.TakenToolSourceIds.ToArray(),
+                ToolSourceExchanges = run.ToolSourceExchanges.Select(exchange => new ToolSourceExchangeDto
+                {
+                    SourceId = exchange.SourceId, LegId = exchange.LegId, InstanceId = exchange.Tool.InstanceId,
+                    DefinitionId = exchange.Tool.DefinitionId, Charges = exchange.Tool.Charges
+                }).ToArray(),
                 ActiveObservations = run.ActiveLeg?.ResourceObservations.Select(value => new SegmentResourceObservationDto
                     { SegmentId = value.Key, Counts = ProfileStateMapper.WriteCounts(value.Value) }).ToArray() ?? Array.Empty<SegmentResourceObservationDto>(),
                 CompletedObservations = run.CompletedResourceObservations.Select(ProfileStateMapper.WriteObservation).ToArray()
@@ -146,9 +157,18 @@ namespace HallowBlaze.Core.Persistence
                 ValidateTravelTokenTypes(document, typeof(RunStateV9Dto), string.Empty);
                 return RunStateV9Mapper.FromDto(Deserialize<RunStateV9Dto>(json, version), content);
             }
-            DtoValidation.RequireCurrentSchemaVersion(version, CurrentRunSchemaVersion);
-            ValidateTravelTokenTypes(document, typeof(RunStateV10Dto), string.Empty);
-            var dto = Deserialize<RunStateV10Dto>(json, version);
+            RunStateV10Dto dto;
+            if (version == RunStateV10Dto.CurrentSchemaVersion)
+            {
+                ValidateTravelTokenTypes(document, typeof(RunStateV10Dto), string.Empty);
+                dto = Deserialize<RunStateV10Dto>(json, version);
+            }
+            else
+            {
+                DtoValidation.RequireCurrentSchemaVersion(version, CurrentRunSchemaVersion);
+                ValidateTravelTokenTypes(document, typeof(RunStateV11Dto), string.Empty);
+                dto = Deserialize<RunStateV11Dto>(json, version);
+            }
             dto.SchemaVersion = RunStateV9Dto.CurrentSchemaVersion;
             RunState run = RunStateV9Mapper.FromDto(dto, content);
             try
@@ -168,6 +188,16 @@ namespace HallowBlaze.Core.Persistence
                             leg.SegmentIndex, leg.CompletedSegmentCount, leg.IntroState, leg.BoardPlan, observed));
                 }
                 run.RestoreCompletedResourceObservations(dto.CompletedObservations.Select(ProfileStateMapper.ReadObservation));
+                if (dto is RunStateV11Dto current)
+                {
+                    ProfileStateMapper.RestoreSourceIds(current.TakenToolSourceIds, run.MarkToolSourceTaken, "takenToolSourceIds");
+                    foreach (ToolSourceExchangeDto exchange in current.ToolSourceExchanges)
+                    {
+                        if (exchange == null || !run.RecordToolSourceExchange(new ToolSourceExchange(exchange.SourceId, exchange.LegId,
+                            new ToolInstanceState(exchange.InstanceId, exchange.DefinitionId, exchange.Charges))))
+                            DtoValidation.ThrowInvalidValue("toolSourceExchanges");
+                    }
+                }
                 return run;
             }
             catch (ArgumentException) { DtoValidation.ThrowInvalidValue("routeResourceObservations"); return null; }

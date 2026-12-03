@@ -32,4 +32,31 @@ namespace HallowBlaze.Core.World
                 throw new ArgumentException("A stable ID without surrounding whitespace is required.", parameter);
         }
     }
+
+    /// <summary>Identifies a guaranteed tool independently of the entity or instance created in a run.</summary>
+    public sealed class ToolSourceDefinition
+    {
+        /// <summary>Binds a stable source and tool definition to one physical directed segment.</summary>
+        public ToolSourceDefinition(string sourceId, string toolDefinitionId, string edgeId, string segmentId)
+        {
+            SourceId = RequireId(sourceId, nameof(sourceId));
+            ToolDefinitionId = RequireId(toolDefinitionId, nameof(toolDefinitionId));
+            EdgeId = RequireId(edgeId, nameof(edgeId));
+            SegmentId = RequireId(segmentId, nameof(segmentId));
+        }
+
+        /// <summary>Gets the persistent discovery and depletion key.</summary>
+        public string SourceId { get; }
+        /// <summary>Gets the tool type, not a run instance.</summary>
+        public string ToolDefinitionId { get; }
+        /// <summary>Gets the directed road owning the source.</summary>
+        public string EdgeId { get; }
+        /// <summary>Gets the exact physical segment owning the source.</summary>
+        public string SegmentId { get; }
+
+        private static string RequireId(string value, string parameter) =>
+            string.IsNullOrWhiteSpace(value) || value != value.Trim()
+                ? throw new ArgumentException("A stable ID without surrounding whitespace is required.", parameter)
+                : value;
+    }
 }

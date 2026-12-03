@@ -98,10 +98,13 @@ namespace HallowBlaze.Presentation.Runtime
         /// <param name="observeFact">Optional durable knowledge sink invoked only after presenting the corresponding actual noise or Shambler trap.</param>
         /// <param name="observeObservation">Optional typed mechanical observation sink for idempotent Field Notes discovery after actual replay.</param>
         /// <param name="itemSprite">Optional read-only lookup of existing item sprites; no new asset or definition is created.</param>
+        /// <param name="checkpointTurn">Optional checkpoint callback after resolution, before any presentation animation.</param>
+        /// <param name="refreshToolArt">Optional source-aware update of the already bound ground tool view.</param>
         public BoardEventPresenter(BoardRuntime runtime, IRunHud hud, ITurnFeedback feedback,
             IBoardOutcomeSink outcomes, Action<PresentationDiagnostic> diagnostic, float moveDuration = 0.1f,
             EnemyIntentPresenter intents = null, Func<bool> interactionInputAllowed = null, Action<string> observeFact = null,
-            Action<FactObservation> observeObservation = null, Func<string, Sprite> itemSprite = null)
+            Action<FactObservation> observeObservation = null, Func<string, Sprite> itemSprite = null, Action<TurnResult> checkpointTurn = null,
+            Action<GameObject, GroundToolState> refreshToolArt = null)
         {
             this.runtime = runtime ?? throw new ArgumentNullException(nameof(runtime));
             this.hud = hud ?? throw new ArgumentNullException(nameof(hud));
@@ -116,7 +119,7 @@ namespace HallowBlaze.Presentation.Runtime
             attacks = new EnemyAttackPresenter(runtime, hud, feedback, moveDuration);
             ObstacleDisplay = new ObstacleWorkPresenter(runtime);
             DiggingDisplay = new ShovelWorkPresenter(runtime);
-            GroundToolsDisplay = new GroundToolPresenter(runtime);
+            GroundToolsDisplay = new GroundToolPresenter(runtime, refreshToolArt);
             var noiseOwner = new GameObject("Board noise debug") { hideFlags = HideFlags.DontSave };
             NoiseDisplay = noiseOwner.AddComponent<BoardNoisePresenter>();
             NoiseDisplay.Bind(runtime.BoardState, () => disposed || runtime.IsDisposed || runtime.Controller.IsTerminal
@@ -131,7 +134,7 @@ namespace HallowBlaze.Presentation.Runtime
                     ObstacleDisplay.Refresh();
                     DiggingDisplay.Refresh();
                     GroundToolsDisplay.Refresh();
-                });
+                }, accepted: checkpointTurn);
             InventoryDisplay = new InventorySessionPresenter(runtime, Coordinator, interactionInputAllowed);
             var quickOwner = new GameObject("Quick pockets") { hideFlags = HideFlags.DontSave };
             QuickDisplay = quickOwner.AddComponent<QuickPocketPresenter>();

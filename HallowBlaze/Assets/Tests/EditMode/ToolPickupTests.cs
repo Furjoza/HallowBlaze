@@ -71,6 +71,7 @@ namespace HallowBlaze.Tests.EditMode
             Assert.That(displaced.InstanceId, Is.EqualTo(old.InstanceId));
             Assert.That(displaced.Charges, Is.EqualTo(old.Charges));
             Assert.That(displaced.SourceId, Is.Null);
+            Assert.That(run.TakenToolSourceIds, Is.EqualTo(new[] { "source.shovel" }));
             Assert.That(board.TryGetEntity(ToolId, out BoardEntityState entity), Is.True);
             Assert.That(entity.Definition.ContentId, Is.EqualTo(old.DefinitionId));
             Assert.That(entity.Position, Is.EqualTo(option.Position));

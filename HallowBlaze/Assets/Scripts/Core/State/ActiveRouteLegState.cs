@@ -164,6 +164,26 @@ namespace HallowBlaze.Core.State
             new ActiveRouteLegState(LegId, EdgeId, FromNodeId, ToNodeId, Segments, DayNumber, SegmentIndex, CompletedSegmentCount, IntroState, plan, ResourceObservations);
     }
 
+    /// <summary>Retains the exact displaced tool at one consumed source for this traversal.</summary>
+    public sealed class ToolSourceExchange
+    {
+        /// <summary>Associates a concrete displaced tool with the taken source and current traversal.</summary>
+        public ToolSourceExchange(string sourceId, string legId, ToolInstanceState tool)
+        {
+            TravelHistoryEntry.RequireId(sourceId, nameof(sourceId));
+            TravelHistoryEntry.RequireId(legId, nameof(legId));
+            SourceId = sourceId;
+            LegId = legId;
+            Tool = tool ?? throw new ArgumentNullException(nameof(tool));
+        }
+        /// <summary>Gets the fixed source key, not ownership of the displaced tool.</summary>
+        public string SourceId { get; }
+        /// <summary>Gets the traversal in which the exchange occurred.</summary>
+        public string LegId { get; }
+        /// <summary>Gets the original identity, definition and charges of the tool left behind.</summary>
+        public ToolInstanceState Tool { get; }
+    }
+
     /// <summary>Immutable observable counts for one directed traversal, not a future loot guarantee.</summary>
     public sealed class RouteResourceObservation
     {

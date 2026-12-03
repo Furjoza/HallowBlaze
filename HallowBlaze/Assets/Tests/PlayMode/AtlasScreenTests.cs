@@ -582,6 +582,39 @@ namespace HallowBlaze.Tests.PlayMode
                 null, new object[] { new WorldEdgeDefinition(edgeId, "source", "destination", direction, "clue.fallen-trees") }, null);
         }
 
+        [UnityTest]
+        public IEnumerator DiscoveredFixedSourceMarkerBelongsToOneRoadAndRetainsTakenState()
+        {
+            GameObject prefab = Resources.Load<GameObject>("Atlas/AtlasScreen");
+            Component manager = CreateManager(GetField<TextAsset>(prefab.GetComponent(atlasControllerType), "worldDefinitionJson"));
+            GameSession session = GetProperty<GameSession>(manager, "Session");
+            const string edgeId = "road.ridge-radio-tower";
+            string markerName = "AtlasToolSource-" + RadioTowerLandmark.AxeSourceId;
+            session.Profile.AdvanceNodeDiscovery("forest.ridge", NodeDiscoveryState.Visited);
+            session.Profile.AdvanceNodeDiscovery("landmark.radio-tower", NodeDiscoveryState.Sighted);
+            session.Profile.AdvanceEdgeDiscovery(edgeId, EdgeDiscoveryState.Sighted);
+            Component atlas = UnityEngine.Object.Instantiate(prefab).GetComponent(atlasControllerType);
+            Invoke(atlas, "OpenReader");
+            yield return null;
+            Assert.That(FindByPrefix(atlas.gameObject, markerName), Is.Null);
+
+            session.Profile.DiscoverToolSource(RadioTowerLandmark.AxeSourceId);
+            Invoke(atlas, "RefreshAtlas");
+            AssertNamedObjectCount(atlas.gameObject, markerName, 1);
+            RectTransform available = FindByPrefix(atlas.gameObject, markerName);
+            Assert.That(available.parent.name, Does.StartWith("AtlasEdge-Sighted-"));
+            Assert.That((bool)Invoke(atlas, "InspectEdge", edgeId), Is.True);
+            Assert.That(GetProperty<string>(atlas, "InspectedDetails"), Does.Contain("Axe - board 5 - Available"));
+            Color availableColor = available.GetComponent<Image>().color;
+
+            session.ActiveRun.MarkToolSourceTaken(RadioTowerLandmark.AxeSourceId);
+            Invoke(atlas, "RefreshAtlas");
+            yield return null;
+            AssertNamedObjectCount(atlas.gameObject, markerName, 1);
+            Assert.That(FindByPrefix(atlas.gameObject, markerName).GetComponent<Image>().color, Is.Not.EqualTo(availableColor));
+            Assert.That(GetProperty<string>(atlas, "InspectedDetails"), Does.Contain("Axe - board 5 - Taken"));
+        }
+
         private Component CreateManager(TextAsset worldDefinition)
         {
             GameObject managerObject = new GameObject("M2.6 Atlas Manager");

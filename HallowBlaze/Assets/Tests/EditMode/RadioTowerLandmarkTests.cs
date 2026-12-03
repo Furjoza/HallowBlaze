@@ -107,6 +107,18 @@ namespace HallowBlaze.Tests.EditMode
             Assert.That(board.Blueprint.Items.Select(item => item.ItemDefinitionId), Does.Contain(RadioTowerLandmark.RationsId));
         }
 
+        [Test]
+        public void CopiedSourceIdDoesNotBindAnAxeOnAnotherRoad()
+        {
+            var actual = new BoardAddress("run", "leg.1", RadioTowerLandmark.ArrivalEdgeId, RadioTowerLandmark.ArrivalSegmentId,
+                5, RadioTowerLandmark.ConfigurationId, 1, 21);
+            var foreign = new BoardAddress(actual.RunId, actual.LegId, "road.copied", actual.SegmentId,
+                actual.DayNumber, actual.GenerationConfigurationId, actual.GenerationVersion, actual.BoardSeed);
+            Assert.That(RadioTowerLandmark.MatchesAxeSource(actual, RadioTowerLandmark.AxeSourceId, "axe.basic"), Is.True);
+            Assert.That(RadioTowerLandmark.MatchesAxeSource(foreign, RadioTowerLandmark.AxeSourceId, "axe.basic"), Is.False);
+            Assert.That(RadioTowerLandmark.MatchesAxeSource(actual, RadioTowerLandmark.AxeSourceId, "shovel.basic"), Is.False);
+        }
+
         /// <summary>The mandatory route is an ordinary seven-move exit without loot, work, charges or a level-only action.</summary>
         [Test]
         public void FallbackReachesTowerWithNoToolOrPuzzleDependency()

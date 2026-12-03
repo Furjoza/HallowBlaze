@@ -76,7 +76,7 @@ namespace HallowBlaze.Presentation.Runtime
                     foreach (BoardItemSpawn candidate in blueprint.Items)
                         if (candidate.EntityId.Equals(ground.EntityId)) { spawn = candidate; break; }
                 if (ground == null || !run.CanReceiveTool(0, new ToolInstanceState(ground.InstanceId, ground.DefinitionId, ground.Charges)) ||
-                    spawn == null || spawn.SourceId != ground.SourceId || !board.TryBindGroundTool(ground))
+                    spawn == null || (ground.SourceId != null && spawn.SourceId != ground.SourceId) || !board.TryBindGroundTool(ground))
                     throw new BoardRuntimeCompositionException(BoardRuntimeDiagnosticCode.InvalidInput, "blueprint:invalid-ground-tool");
             }
             var plateBindings = new List<PressurePlateDefinition>(landmark?.Plates ?? plates ?? Array.Empty<PressurePlateDefinition>());

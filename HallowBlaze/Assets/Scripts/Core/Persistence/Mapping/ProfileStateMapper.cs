@@ -18,11 +18,12 @@ namespace HallowBlaze.Core.Persistence.Mapping
         /// <returns>A detached persistence DTO.</returns>
         public static ProfileStateDto ToDto(ProfileState profile) => CreateDto(profile, new ProfileStateDto());
 
-        internal static ProfileStateV3Dto ToCurrentDto(ProfileState profile)
+        internal static ProfileStateV4Dto ToCurrentDto(ProfileState profile)
         {
-            var dto = CreateDto(profile, new ProfileStateV3Dto());
-            dto.SchemaVersion = ProfileStateV3Dto.CurrentSchemaVersion;
+            var dto = CreateDto(profile, new ProfileStateV4Dto());
+            dto.SchemaVersion = ProfileStateV4Dto.CurrentSchemaVersion;
             dto.Observations = profile.ResourceObservations.Select(WriteObservation).ToArray();
+            dto.DiscoveredToolSourceIds = profile.DiscoveredToolSourceIds.ToArray();
             return dto;
         }
 
@@ -90,7 +91,18 @@ namespace HallowBlaze.Core.Persistence.Mapping
                 if (!identities.Add((observation.RunId, observation.LegId))) DtoValidation.ThrowInvalidValue("routeResourceObservations");
                 profile.RecordResourceObservation(observation);
             }
+            if (dto is ProfileStateV4Dto current)
+                RestoreSourceIds(current.DiscoveredToolSourceIds, profile.DiscoverToolSource, "discoveredToolSourceIds");
             return profile;
+        }
+
+        internal static void RestoreSourceIds(string[] ids, Func<string, bool> record, string field)
+        {
+            foreach (string id in ids)
+            {
+                try { if (!record(id)) DtoValidation.ThrowInvalidValue(field); }
+                catch (ArgumentException) { DtoValidation.ThrowInvalidValue(field); }
+            }
         }
 
         internal static ResourceCountDto[] WriteCounts(IReadOnlyDictionary<string, int> counts) => counts

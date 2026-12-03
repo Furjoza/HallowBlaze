@@ -631,6 +631,46 @@ namespace HallowBlaze.Tests.EditMode
         private const string StartWestEdgeId = "road.start-west";
         private const string WestGoalEdgeId = "road.west-goal";
 
+        [Test]
+        public void FixedSourcesAreIndependentAndOnlyDiscoveredOnTheirPhysicalBoard()
+        {
+            WorldDefinition world = CreateWorld();
+            Assert.That(world.TryGetEdge(StartEastEdgeId, out WorldEdgeDefinition owner), Is.True);
+            string segmentId = owner.Segments.Single().SegmentId;
+            var first = new ToolSourceDefinition("source.axe.first", "axe.basic", owner.EdgeId, segmentId);
+            var second = new ToolSourceDefinition("source.axe.second", "axe.basic", owner.EdgeId, segmentId);
+            var shovel = new ToolSourceDefinition("source.shovel", "shovel.basic", owner.EdgeId, segmentId);
+            GameSession session = CreateSession();
+            var store = new FakeSaveStore();
+            Assert.Throws<ArgumentException>(() => new WorldMapService(world, session, store, new[] { first, first }));
+            Assert.Throws<ArgumentException>(() => new WorldMapService(world, session, store,
+                new[] { new ToolSourceDefinition("source.wrong", "axe.basic", StartWestEdgeId, segmentId) }));
+            var map = new WorldMapService(world, session, store, new[] { first, second, shovel });
+            Assert.That(map.EnterCurrentNode().IsSuccess, Is.True);
+            Assert.That(map.BeginRouteChoice().IsSuccess, Is.True);
+            Assert.That(map.ObserveCurrentExits().IsSuccess, Is.True);
+            Assert.That(map.ChooseRoute(owner.EdgeId).IsSuccess, Is.True);
+            map.Travel.ConsumeIntro(out _);
+            BoardRequest request = BoardRequest.CreateFromRun(session.ActiveRun, world);
+            Assert.That(map.ObserveToolSource(request, first.SourceId, shovel.ToolDefinitionId).IsSuccess, Is.False);
+            Assert.That(map.GetAtlasSnapshot().Edges.Single(edge => edge.EdgeId == owner.EdgeId).ToolSources, Is.Empty);
+            store.FailProfileSave = true;
+            Assert.That(map.ObserveToolSource(request, first.SourceId, first.ToolDefinitionId).DiscoveryEvent, Is.Null);
+            store.FailProfileSave = false;
+            var discovered = map.ObserveToolSource(request, first.SourceId, first.ToolDefinitionId);
+            Assert.That(discovered.DiscoveryEvent.Operation, Is.EqualTo(WorldDiscoveryOperation.ToolSourceSighted));
+            Assert.That(discovered.DiscoveryEvent.OperationId, Is.EqualTo(first.SourceId));
+            Assert.That(map.ObserveToolSource(request, first.SourceId, first.ToolDefinitionId).Status, Is.EqualTo(WorldMapCommandStatus.NoChange));
+            Assert.That(map.ObserveToolSource(request, second.SourceId, second.ToolDefinitionId).IsSuccess, Is.True);
+            Assert.That(map.ObserveToolSource(request, shovel.SourceId, shovel.ToolDefinitionId).IsSuccess, Is.True);
+            session.ActiveRun.MarkToolSourceTaken(first.SourceId);
+            var edges = map.GetAtlasSnapshot().Edges;
+            var sources = edges.Single(edge => edge.EdgeId == owner.EdgeId).ToolSources;
+            Assert.That(sources.Select(source => source.Definition.SourceId), Is.EqualTo(new[] { first.SourceId, second.SourceId, shovel.SourceId }));
+            Assert.That(sources.Where(source => source.Taken).Single().Definition.SourceId, Is.EqualTo(first.SourceId));
+            Assert.That(edges.Single(edge => edge.EdgeId == StartWestEdgeId).ToolSources, Is.Empty);
+        }
+
         private static WorldMapService CreateService(
             ProfileState profile,
             FakeSaveStore store = null)

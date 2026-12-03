@@ -244,7 +244,7 @@ namespace HallowBlaze.Presentation.Atlas
                     "\n\nKnowledge: " + edge.DiscoveryState +
                     "\nFrom: " + KnownPlaceName(edge.FromNodeId) + "\nTo: " + KnownPlaceName(edge.ToNodeId) +
                     "\nLength: " + edge.SegmentCount + " boards" +
-                    ResourceDetails(edge.Resources) + "\nFixed sources: Unknown" + CurrentRunContext();
+                    ResourceDetails(edge.Resources) + ToolSourceDetails(edge.ToolSources) + CurrentRunContext();
                 HighlightInspection(edgeButtons, edgeId);
                 if (!reading && gameManager != null && gameManager.IsRouteChoiceActive &&
                     routeButtons.Exists(button => button.IsInteractable() && routeButtonEdges[button] == edgeId))
@@ -282,6 +282,20 @@ namespace HallowBlaze.Presentation.Atlas
             }
             return text.ToString();
         }
+
+        private static string ToolSourceDetails(IReadOnlyList<WorldMapToolSourceView> sources)
+        {
+            if (sources.Count == 0) return "\nFixed sources: Unknown";
+            var text = new StringBuilder("\n\nFixed tool sources");
+            foreach (WorldMapToolSourceView source in sources)
+                text.Append('\n').Append(ToolSourceLabel(source)).Append(" - board ").Append(source.BoardNumber)
+                    .Append(source.Taken ? " - Taken" : " - Available");
+            return text.ToString();
+        }
+
+        private static string ToolSourceLabel(WorldMapToolSourceView source) =>
+            ToolContentCatalog.Load().TryGetValue(source.Definition.ToolDefinitionId, out ToolDefinition tool)
+                ? tool.DisplayName : "Unknown tool";
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         private static void RegisterSceneBootstrap()
@@ -425,7 +439,8 @@ namespace HallowBlaze.Presentation.Atlas
                     WorldDefinitionJson.Deserialize(worldDefinitionJson.text);
                 worldMapService = new WorldMapService(atlasWorld,
                     boundSession,
-                    new FileSystemSaveStore(GameManager.GetPersistenceRoot()));
+                    new FileSystemSaveStore(GameManager.GetPersistenceRoot()),
+                    RadioTowerLandmark.CreateToolSources(atlasWorld));
                 return true;
             }
             catch (Exception exception)
@@ -858,8 +873,36 @@ namespace HallowBlaze.Presentation.Atlas
                     RenderRoad(from, to, "AtlasEdge-Sighted-" + sightedIndex++, true, false);
                 else if (edge.DiscoveryState == EdgeDiscoveryState.Traversed)
                     RenderRoad(from, to, "AtlasEdge-Traversed-" + traversedIndex++, false, isCurrentRoute);
-                MakeInspectable(renderedEdges[renderedEdges.Count - 1], edge.EdgeId, false);
+                GameObject road = renderedEdges[renderedEdges.Count - 1];
+                MakeInspectable(road, edge.EdgeId, false);
+                for (int sourceIndex = 0; sourceIndex < edge.ToolSources.Count; sourceIndex++)
+                    RenderToolSource(road.GetComponent<RectTransform>(), edge, edge.ToolSources[sourceIndex], sourceIndex);
             }
+        }
+
+        private void RenderToolSource(RectTransform road, WorldMapEdgeView edge, WorldMapToolSourceView source, int index)
+        {
+            float position = (source.BoardNumber - 0.5f) / edge.SegmentCount;
+            Vector2 anchor = new Vector2(position, 0.5f);
+            RectTransform marker = CreateImage("AtlasToolSource-" + source.Definition.SourceId, road, anchor, anchor,
+                source.Taken ? SightedColor : AmberColor);
+            marker.sizeDelta = new Vector2(24f, 24f);
+            marker.anchoredPosition = new Vector2(0f, -21f - 26f * index);
+            marker.localRotation = Quaternion.Inverse(road.localRotation);
+            marker.GetComponent<Image>().raycastTarget = false;
+            string label = ToolSourceLabel(source);
+            if (source.Definition.ToolDefinitionId == "axe.basic")
+            {
+                var art = CreateImage("ToolArt", marker, new Vector2(0.12f, 0.12f), new Vector2(0.88f, 0.88f), Color.white)
+                    .GetComponent<Image>();
+                art.sprite = RadioTowerLandmark.Load().FindPrefab("axe.basic").GetComponentInChildren<SpriteRenderer>(true)?.sprite;
+                art.preserveAspect = true;
+                art.raycastTarget = false;
+                if (art.sprite != null) return;
+                art.enabled = false;
+            }
+            CreateText("ToolGlyph", marker, Vector2.zero, Vector2.one, label == "Unknown tool" ? "?" : label.Substring(0, 1),
+                14, TextAnchor.MiddleCenter, InkColor).raycastTarget = false;
         }
 
         private void RenderRoad(Vector2 from, Vector2 to, string objectName, bool dashed, bool isCurrentRoute)
