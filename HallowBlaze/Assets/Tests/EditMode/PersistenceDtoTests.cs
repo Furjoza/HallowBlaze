@@ -23,6 +23,107 @@ namespace HallowBlaze.Tests.EditMode
         [TestCase("complete")]
         [TestCase("dead")]
         [TestCase("won")]
+        public void StoneInventoryV9RetainsQuantitiesSplitSequenceAndEveryBoundary(string boundary)
+        {
+            RunState run = TravelBoundary(boundary);
+            InventoryContent content = StoneTestContent();
+            run.RestoreInventoryState(content, 11, new[]
+            {
+                new InventoryPlacement(new ItemInstanceState("grid", StoneItemContent.DefinitionId, 5), InventoryContainer.MainGrid, 2, 2),
+                new InventoryPlacement(new ItemInstanceState("left", StoneItemContent.DefinitionId, 2), InventoryContainer.LeftPocket),
+                new InventoryPlacement(new ItemInstanceState("right", StoneItemContent.DefinitionId), InventoryContainer.RightPocket)
+            }, 19);
+            string json = PersistenceJsonSerializer.SerializeRun(run);
+            RunState restored = PersistenceJsonSerializer.DeserializeRun(json, content);
+            AssertTravelEquals(run, restored);
+            Assert.That(restored.ItemSplitSequence, Is.EqualTo(19));
+            Assert.That(restored.InventoryRevision, Is.EqualTo(11));
+            Assert.That(restored.Inventory.GetMainGridItem(2, 2).Quantity, Is.EqualTo(5));
+            Assert.That(restored.Inventory.GetPocketItem(InventoryContainer.LeftPocket).Quantity, Is.EqualTo(2));
+            Assert.That(restored.Inventory.GetPocketItem(InventoryContainer.RightPocket).Quantity, Is.EqualTo(1));
+            Assert.That(PersistenceJsonSerializer.SerializeRun(restored), Is.EqualTo(json));
+            Assert.That(restored.Inventory, Is.Not.SameAs(run.Inventory));
+        }
+
+        [Test]
+        public void StoneInventoryV8MigrationRetainsIdentitiesAndAssignsOneWithoutGrants()
+        {
+            RunState run = InventoryFullRun();
+            string oldJson = JsonConvert.SerializeObject(RunStateV8Mapper.ToDto(run));
+            RunState restored = PersistenceJsonSerializer.DeserializeRun(oldJson, run.InventoryContent);
+            AssertTravelEquals(run, restored);
+            Assert.That(restored.InventoryRevision, Is.EqualTo(run.InventoryRevision));
+            Assert.That(restored.ItemSplitSequence, Is.Zero);
+            Assert.That(restored.Inventory.Placements.Select(value => value.Item.InstanceId),
+                Is.EquivalentTo(run.Inventory.Placements.Select(value => value.Item.InstanceId)));
+            Assert.That(restored.Inventory.Placements.All(value => value.Item.Quantity == 1), Is.True);
+            Assert.That(restored.Inventory.Placements.All(value => value.Item.DefinitionId != StoneItemContent.DefinitionId), Is.True);
+            Assert.That(JObject.Parse(PersistenceJsonSerializer.SerializeRun(restored))["schemaVersion"].Value<int>(), Is.EqualTo(9));
+        }
+
+        [TestCase("0")]
+        [TestCase("-1")]
+        [TestCase("6")]
+        [TestCase("2147483648")]
+        [TestCase("2.5")]
+        [TestCase("\"2\"")]
+        [TestCase("null")]
+        [TestCase("missing")]
+        [TestCase("ordinary-stack")]
+        [TestCase("split-negative")]
+        [TestCase("split-overflow")]
+        [TestCase("split-missing")]
+        public void StoneInventoryV9RejectsMalformedQuantitiesAndAllocationWithoutMutation(string value)
+        {
+            RunState run = TravelBoundary("checkpoint");
+            InventoryContent content = StoneTestContent();
+            run.RestoreInventoryState(content, 0, new[]
+            { new InventoryPlacement(new ItemInstanceState("pile", StoneItemContent.DefinitionId, 3), InventoryContainer.MainGrid) });
+            string source = PersistenceJsonSerializer.SerializeRun(run);
+            JObject document = JObject.Parse(source);
+            JObject inventory = (JObject)document["inventory"];
+            JObject item = (JObject)inventory["items"][0];
+            if (value == "missing") item.Remove("quantity");
+            else if (value == "ordinary-stack") item["definitionId"] = "test.berry";
+            else if (value == "split-negative") inventory["splitSequence"] = -1;
+            else if (value == "split-overflow") inventory["splitSequence"] = (long)int.MaxValue + 1;
+            else if (value == "split-missing") inventory.Remove("splitSequence");
+            else item["quantity"] = JToken.Parse(value);
+            Assert.Throws<PersistenceDataException>(() => PersistenceJsonSerializer.DeserializeRun(document.ToString(), content));
+            Assert.That(PersistenceJsonSerializer.SerializeRun(run), Is.EqualTo(source));
+        }
+
+        internal static InventoryContent StoneTestContent() => new InventoryContent(
+            new ItemCatalog(new[] { StoneItemContent.Definition,
+                new ItemDefinition("test.berry", 1, 1, "satiety", "consumable", true, "test.restore") }),
+            new ConsumableEffectCatalog(new[] { ConsumableEffectDefinition.StoneThrow,
+                new ConsumableEffectDefinition("test.restore", ConsumableResource.Satiety, 5) }));
+
+        [TestCase(1, 0)]
+        [TestCase(3, 2)]
+        [TestCase(int.MaxValue, int.MaxValue - 1)]
+        public void StoneInventoryV9RejectsSplitIdentityBeyondItsAllocationHighWaterMark(int identity, int sequence)
+        {
+            RunState run = StoneLureTests.NewRun();
+            JObject document = JObject.Parse(PersistenceJsonSerializer.SerializeRun(run));
+            string splitId = RunState.GetSplitItemId(identity);
+            document["inventory"]["items"][0]["instanceId"] = splitId;
+            document["inventory"]["leftPocket"] = splitId;
+            document["inventory"]["splitSequence"] = sequence;
+            PersistenceDataException error = Assert.Throws<PersistenceDataException>(() =>
+                PersistenceJsonSerializer.DeserializeRun(document.ToString(), run.InventoryContent));
+            Assert.That(error.Error, Is.EqualTo(PersistenceDataError.InvalidValue));
+            document["inventory"]["splitSequence"] = identity;
+            Assert.That(PersistenceJsonSerializer.DeserializeRun(document.ToString(), run.InventoryContent).ItemSplitSequence, Is.EqualTo(identity));
+        }
+
+        [TestCase("checkpoint")]
+        [TestCase("pending")]
+        [TestCase("consumed")]
+        [TestCase("intermediate")]
+        [TestCase("complete")]
+        [TestCase("dead")]
+        [TestCase("won")]
         public void InventoryV8RoundTripsEveryContainerRevisionAndRetainedBoundary(string boundary)
         {
             RunState run = TravelBoundary(boundary);
@@ -34,7 +135,7 @@ namespace HallowBlaze.Tests.EditMode
                 new InventoryPlacement(new ItemInstanceState("right-1", "test.drink"), InventoryContainer.RightPocket)
             });
             string json = PersistenceJsonSerializer.SerializeRun(run);
-            Assert.That(JObject.Parse(json)["schemaVersion"].Value<int>(), Is.EqualTo(8));
+            Assert.That(JObject.Parse(json)["schemaVersion"].Value<int>(), Is.EqualTo(9));
             RunState restored = PersistenceJsonSerializer.DeserializeRun(json, content);
             AssertTravelEquals(run, restored);
             Assert.That(restored.InventoryRevision, Is.EqualTo(103));
@@ -163,7 +264,7 @@ namespace HallowBlaze.Tests.EditMode
                 case "whitespace-id": items[0]["instanceId"] = " bad "; break;
                 case "unknown-effect": content = InventoryTestContent(false); break;
                 case "unknown-inventory-field": inventory["draft"] = true; break;
-                case "future-schema": document["schemaVersion"] = 9; break;
+                case "future-schema": document["schemaVersion"] = 10; break;
             }
             PersistenceDataException error = Assert.Throws<PersistenceDataException>(() =>
                 PersistenceJsonSerializer.DeserializeRun(document.ToString(), content));
@@ -227,7 +328,7 @@ namespace HallowBlaze.Tests.EditMode
             run.EquipTool(0, run.CreateToolInstance(new ToolDefinition("test.tool", "Tool", 3)));
             string json = PersistenceJsonSerializer.SerializeRun(run);
             JObject document = JObject.Parse(json);
-            Assert.That((int)document["schemaVersion"], Is.EqualTo(8));
+            Assert.That((int)document["schemaVersion"], Is.EqualTo(9));
             Assert.That(document["food"], Is.Null);
             Assert.That((int)document["satiety"], Is.EqualTo(140));
             RunState restored = PersistenceJsonSerializer.DeserializeRun(json);
@@ -381,7 +482,7 @@ namespace HallowBlaze.Tests.EditMode
         public void TravelRunWriter_EmitsCompleteV4StableState()
         {
             string json = PersistenceJsonSerializer.SerializeTravelRun(TravelBoundary("pending"));
-            Assert.That(json, Does.Contain("\"schemaVersion\": 8").And.Contain("\"introState\": \"pending\""));
+            Assert.That(json, Does.Contain("\"schemaVersion\": 9").And.Contain("\"introState\": \"pending\""));
             Assert.That(json, Does.Not.Contain("\"route\":").And.Not.Contain("\"boardSeed\":").And.Not.Contain("\"currentDay\":"));
             AssertTravelEquals(TravelBoundary("pending"), PersistenceJsonSerializer.DeserializeTravelRun(json));
             Assert.That(RunStateDto.CurrentSchemaVersion, Is.EqualTo(1));
@@ -431,7 +532,7 @@ namespace HallowBlaze.Tests.EditMode
             string profileJson = PersistenceJsonSerializer.SerializeProfile(profile);
             RunState run = TravelBoundary("intermediate");
             string runJson = PersistenceJsonSerializer.SerializeRun(run);
-            Assert.That(runJson, Does.Contain("\"schemaVersion\": 8"));
+            Assert.That(runJson, Does.Contain("\"schemaVersion\": 9"));
             AssertTravelEquals(run, PersistenceJsonSerializer.DeserializeRun(runJson));
             Assert.That(PersistenceJsonSerializer.SerializeProfile(profile), Is.EqualTo(profileJson));
             Assert.That(ProfileStateDto.CurrentSchemaVersion, Is.EqualTo(2));
@@ -930,7 +1031,7 @@ namespace HallowBlaze.Tests.EditMode
         {
             string futureDocument = profile
                 ? "{\"schemaVersion\":3}"
-                : "{\"schemaVersion\":9}";
+                : "{\"schemaVersion\":10}";
 
             PersistenceDataException exception = Assert.Throws<PersistenceDataException>(() =>
             {

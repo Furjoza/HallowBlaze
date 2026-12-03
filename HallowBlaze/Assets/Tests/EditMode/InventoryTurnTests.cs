@@ -147,7 +147,7 @@ namespace HallowBlaze.Tests.EditMode
                 Assert.That(loaded.Inventory.Placements.Single().Item.InstanceId, Is.EqualTo("item-2"));
                 Assert.That(loaded.Satiety, Is.EqualTo(109));
                 string current = File.ReadAllText(Path.Combine(root, "run.json"));
-                Assert.That(current, Does.Contain("\"schemaVersion\": 8").And.Not.Contain("expectedRevision").And.Not.Contain("finalLayout"));
+                Assert.That(current, Does.Contain("\"schemaVersion\": 9").And.Not.Contain("expectedRevision").And.Not.Contain("finalLayout"));
                 Assert.That(PersistenceJsonSerializer.SerializeRun(loaded), Is.EqualTo(PersistenceJsonSerializer.SerializeRun(run)));
                 File.WriteAllText(Path.Combine(root, "run.json"), "{corrupt");
                 SaveStoreResult<RunState> recovered = store.LoadRun();

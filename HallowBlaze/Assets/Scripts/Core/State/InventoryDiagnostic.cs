@@ -42,7 +42,9 @@ namespace HallowBlaze.Core.State
         /// <summary>The revision cannot advance without reusing an already accepted value.</summary>
         RevisionExhausted,
         /// <summary>The run cannot accept inventory commits after a terminal outcome or zero resources.</summary>
-        InvalidState
+        InvalidState,
+        /// <summary>A quantity is nonpositive or exceeds its trusted stone-only pile limit.</summary>
+        InvalidQuantity
     }
 
     /// <summary>Immutable rejection detail; a failed operation leaves its original inventory unchanged.</summary>

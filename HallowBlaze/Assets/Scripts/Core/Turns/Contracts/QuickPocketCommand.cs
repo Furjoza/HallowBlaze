@@ -6,15 +6,24 @@ namespace HallowBlaze.Core.Turns.Contracts
     /// <summary>One exact pocket identity observed before committing an ordinary command.</summary>
     public sealed class QuickItemUse
     {
-        /// <summary>Captures an intent without trusting its eligibility, ownership or effect.</summary>
-        public QuickItemUse(string pocketId, string instanceId, string definitionId)
-        { PocketId = pocketId; InstanceId = instanceId; DefinitionId = definitionId; }
+        /// <summary>Captures exact ownership/quantity and an optional stone landing; none of these preconditions is trusted.</summary>
+        /// <param name="pocketId">Stable left/right pocket, never a main-grid anchor.</param>
+        /// <param name="instanceId">Exact selected pile/item identity.</param>
+        /// <param name="definitionId">Observed trusted content reference.</param>
+        /// <param name="landing">Required only for a stone throw, measured from the pre-primary player cell.</param>
+        /// <param name="expectedQuantity">Observed quantity; stale pile counts reject the whole composite.</param>
+        public QuickItemUse(string pocketId, string instanceId, string definitionId, GridPosition? landing = null, int expectedQuantity = 1)
+        { PocketId = pocketId; InstanceId = instanceId; DefinitionId = definitionId; Landing = landing; ExpectedQuantity = expectedQuantity; }
         /// <summary>Gets the stable left-pocket or right-pocket ID; the main grid is not quick access.</summary>
         public string PocketId { get; }
         /// <summary>Gets the exact carried instance; rejection never selects a replacement.</summary>
         public string InstanceId { get; }
         /// <summary>Gets the expected trusted definition identity, not a client-supplied effect.</summary>
         public string DefinitionId { get; }
+        /// <summary>Gets the exact stone landing, or null for untargeted restoration.</summary>
+        public GridPosition? Landing { get; }
+        /// <summary>Gets the positive observed unit count that must still match.</summary>
+        public int ExpectedQuantity { get; }
     }
 
     /// <summary>Attaches exactly one pocket use to a supported primary intent, never to a bag session or another quick envelope.</summary>
@@ -45,7 +54,7 @@ namespace HallowBlaze.Core.Turns.Contracts
         public IReadOnlyList<QuickItemUse> Items { get; }
     }
 
-    /// <summary>One consumed pocket instance with actual capped restoration, before primary events and the single cost.</summary>
+    /// <summary>One consumed pocket unit with restoration accounting, or zero gain for a separately recorded stone impact.</summary>
     public sealed class QuickItemUsedEvent : GameEvent
     {
         /// <summary>Captures the exact pocket/instance and trusted effect accounting from an accepted composite.</summary>
@@ -61,7 +70,7 @@ namespace HallowBlaze.Core.Turns.Contracts
         public QuickItemUse Item { get; }
         /// <summary>Gets the trusted effect identity.</summary>
         public string EffectId { get; }
-        /// <summary>Gets health or satiety, never a client-selected resource.</summary>
+        /// <summary>Gets health/satiety for restoration, or null for a stone impact; never a client-selected resource.</summary>
         public string ResourceId { get; }
         /// <summary>Gets the actual restored amount, excluding subsequent primary effects, cost and damage.</summary>
         public int Applied { get; }

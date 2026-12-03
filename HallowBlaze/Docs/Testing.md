@@ -1,5 +1,52 @@
 # HallowBlaze Testing
 
+## M5.9 Stone Piles And Atomic Throw Mechanics
+
+Technical candidate on 2026-11-30; shared aiming/pile controls and the playable owner puzzle
+belong to M5.10/M5.11, not this domain/persistence increment. The accepted rules are in
+[GameDesignContract.md](GameDesignContract.md#121-stone-lure-prototype---owner-decisions).
+
+- `ItemInstanceState.Quantity` is immutable and positive. Only `consumable.stone` admits
+    1..5 units in one 1x1 placement or one pocket; ordinary items remain quantity 1.
+- Pocket proposals capture quantity, inventory revision, source cell and landing. One unit
+    resolves before the validated ordinary primary; a later audible step can replace the lure.
+- Bag proposals retain the existing two-action budget and one cost. Two targeted uses may
+    consume two units of the same pile. Explicit merge/split operations are sequenced between
+    actions, conserve quantities, and create fresh split IDs only on accepted commit.
+- Ground proposals capture quantity and pickup revision. Use now selects its target from
+    the post-entry position, emits entry noise before impact and leaves unspent units on the
+    same ground identity. Store fills only its explicit pile up to five and leaves any excess;
+    no global automatic merge or fallback anchor is used. Discard destroys the whole pile.
+- `StoneThrowQuery` and `BoardState.PreviewNoise` share the real emission footprint. Aiming
+    changes no emission ID, hearing, quantity, revision, RNG or enemy intent. Rejection is free.
+- Run schema 9 requires `inventory.splitSequence` and each item's `quantity`; v1-v7 still
+    restore empty inventory, and v8 restores existing identities with quantity 1/sequence 0.
+    Historical DTOs/mappers and profile schema 2 are unchanged. Strict token/range/content
+    validation rejects malformed piles; the existing isolated backup recovery rules remain.
+- Normal new runs receive no stones. Ordinary travel retains quantities and Continue uses
+    the existing committed checkpoint without a refill or exact-turn resume. Trusted content
+    registration alone adds no drop, generation change, scene or starting-supply grant.
+
+Focused Unity 6000.3.21f1 CLI batch, `-nographics -silent-crashes`, external temporary reports:
+
+| Gate | Actual result | Covered identities |
+| --- | --- | --- |
+| `m59-runtime-final.xml` | 448/448 passed, 0 failed/skipped/inconclusive | StoneLure, InventoryState/Turn, QuickPocket, GroundPickup, PersistenceDto/Storage, BoardNoise/NoiseTurn, ListenerNoiseMemory/Turn |
+| `m59-play-final.xml` | 22/22 passed, 0 failed/skipped/inconclusive | InventorySession, QuickPocket, real menu Continue with a stored consumable, death restart, both victory actions |
+
+An initial new Listener test expected an investigation after arriving beside an occupied
+source, where the accepted rule correctly plans Wait. Its geometry was corrected to test
+replacement before arrival; the identical filter then passed 139/139. Initial PlayMode was
+21/22 because one unchanged assertion expected writer 8; the owner authorized that single
+expectation update to 9, retaining draft-exclusion and exact ownership assertions. Final logs
+have no compiler, unhandled, reference or GUI errors. No authoring-window, full-suite,
+production-distribution, graphics-readability, human-playtest or portable-replay gate is claimed.
+
+Independent review identified an allocation-consistency gap in the initial 444/444 candidate:
+a v9 split ID could exceed its recorded high-water mark. The reader now rejects that document;
+three boundary cases and Continue -> discard -> next split verify that a consumed identity is
+not reused. Focused correction passed 209/209 before the final 448/448 and 22/22 reruns above.
+
 ## M10.7a PC Inventory UI And Available Route Context
 
 Technical candidate validated on 2026-11-29. The owner approved this child scope only:

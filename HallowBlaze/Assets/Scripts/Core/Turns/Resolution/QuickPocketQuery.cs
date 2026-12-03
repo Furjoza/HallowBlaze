@@ -11,10 +11,11 @@ namespace HallowBlaze.Core.Turns.Resolution
     public sealed class QuickPocketOption
     {
         internal QuickPocketOption(GridPosition position, int revision, QuickItemUse item,
-            ConsumableEffectDefinition effect, ResourceGain gain)
+            ConsumableEffectDefinition effect, ResourceGain gain, StoneLandingOption landing = null)
         {
             PlayerPosition = position; Revision = revision; Item = item; Effect = effect;
             Applied = gain.Applied; Wasted = gain.Wasted;
+            Landing = landing;
         }
         /// <summary>Gets the source cell to which this selection is bound.</summary>
         public GridPosition PlayerPosition { get; }
@@ -24,6 +25,8 @@ namespace HallowBlaze.Core.Turns.Resolution
         public QuickItemUse Item { get; }
         /// <summary>Gets the immutable trusted restoration definition.</summary>
         public ConsumableEffectDefinition Effect { get; }
+        /// <summary>Gets the validated stone landing, or null while aiming or for an untargeted restoration.</summary>
+        public StoneLandingOption Landing { get; }
         /// <summary>Gets projected applied restoration at the observed resource value.</summary>
         public int Applied { get; }
         /// <summary>Gets projected excess restoration at the observed cap.</summary>
@@ -32,7 +35,7 @@ namespace HallowBlaze.Core.Turns.Resolution
         public QuickPocketCommand CreateCommand(PlayerCommand primary) =>
             new QuickPocketCommand(primary, PlayerPosition, Revision, new[] { Item });
 
-        /// <summary>Projects only removal of this still-current pocket item for placement preview; the authoritative inventory never changes.</summary>
+        /// <summary>Projects consumption of one unit, removing only an exhausted pile; authoritative inventory never changes.</summary>
         /// <returns>False when revision, identity, definition or pocket ownership no longer matches.</returns>
         public bool TryProjectInventory(RunState run, out InventoryState projected)
         {
@@ -40,10 +43,14 @@ namespace HallowBlaze.Core.Turns.Resolution
             if (run == null) throw new ArgumentNullException(nameof(run));
             if (run.InventoryRevision != Revision || !run.Inventory.TryGetPlacement(Item.InstanceId, out InventoryPlacement owned) ||
                 owned.Item.DefinitionId != Item.DefinitionId ||
+                owned.Item.Quantity != Item.ExpectedQuantity ||
                 owned.Container != (Item.PocketId == InventoryLayoutEntry.LeftPocket ? InventoryContainer.LeftPocket : InventoryContainer.RightPocket)) return false;
             var placements = new List<InventoryPlacement>();
             foreach (InventoryPlacement placement in run.Inventory.Placements)
                 if (placement.Item.InstanceId != Item.InstanceId) placements.Add(placement);
+                else if (placement.Item.Quantity > 1)
+                    placements.Add(new InventoryPlacement(new ItemInstanceState(placement.Item.InstanceId,
+                        placement.Item.DefinitionId, placement.Item.Quantity - 1), placement.Container, placement.Column, placement.Row));
             return run.InventoryContent.TryCreateInventory(placements, out projected, out _);
         }
     }
@@ -61,7 +68,7 @@ namespace HallowBlaze.Core.Turns.Resolution
         }
 
         /// <summary>Returns the pocket's exact use preview, or null for empty/ineligible/missing content or an inactive/exhausted run.</summary>
-        public QuickPocketOption GetOption(BoardState board, RunState run, EntityId playerId, string pocketId)
+        public QuickPocketOption GetOption(BoardState board, RunState run, EntityId playerId, string pocketId, GridPosition? landing = null)
         {
             if (board == null) throw new ArgumentNullException(nameof(board));
             if (run == null) throw new ArgumentNullException(nameof(run));
@@ -76,6 +83,14 @@ namespace HallowBlaze.Core.Turns.Resolution
             if (item == null || !run.InventoryContent.Items.TryGetDefinition(item.DefinitionId, out ItemDefinition definition) ||
                 !definition.QuickPocketEligible || definition.Width != 1 || definition.Height > 3 ||
                 !run.InventoryContent.Effects.TryGetDefinition(definition.EffectId, out ConsumableEffectDefinition effect)) return null;
+            if (effect.IsStoneThrow)
+            {
+                StoneLandingOption target = null;
+                if (landing.HasValue && !new StoneThrowQuery().TryGetLanding(board, player.Position, landing.Value, out target)) return null;
+                return new QuickPocketOption(player.Position, run.InventoryRevision,
+                    new QuickItemUse(pocketId, item.InstanceId, item.DefinitionId, landing, item.Quantity), effect, default, target);
+            }
+            if (landing.HasValue) return null;
             bool health = effect.Resource == ConsumableResource.Health;
             var gain = new ResourceGain(health ? run.Health : run.Satiety, effect.Amount,
                 health ? run.ResourceRules.MaximumHealth : run.ResourceRules.MaximumSatiety);

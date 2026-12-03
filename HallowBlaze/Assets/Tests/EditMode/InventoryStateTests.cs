@@ -8,6 +8,47 @@ namespace HallowBlaze.Tests.EditMode
 {
     public sealed class InventoryStateTests
     {
+        [TestCase(InventoryContainer.MainGrid)]
+        [TestCase(InventoryContainer.LeftPocket)]
+        [TestCase(InventoryContainer.RightPocket)]
+        public void StonePileQuantityIsOneToFiveAndPlainRepackCannotChangeIt(InventoryContainer container)
+        {
+            var catalog = new ItemCatalog(new[] { StoneItemContent.Definition });
+            for (int quantity = 1; quantity <= StoneItemContent.MaximumQuantity; quantity++)
+            {
+                var item = new ItemInstanceState("pile", StoneItemContent.DefinitionId, quantity);
+                var placement = new InventoryPlacement(item, container);
+                Assert.That(InventoryState.TryCreate(catalog, new[] { placement }, out InventoryState inventory, out _), Is.True);
+                Assert.That(inventory.Placements.Single().Item.Quantity, Is.EqualTo(quantity));
+                var changed = new InventoryPlacement(new ItemInstanceState("pile", StoneItemContent.DefinitionId,
+                    quantity == 5 ? 1 : quantity + 1), container);
+                Assert.That(inventory.TryRepack(new[] { changed }, out InventoryState rejected,
+                    out InventoryDiagnostic diagnostic), Is.False);
+                Assert.That(rejected, Is.SameAs(inventory));
+                Assert.That(diagnostic.Code, Is.EqualTo(InventoryErrorCode.ItemSetMismatch));
+                Assert.That(inventory.TryRepack(new[] { placement }, out InventoryState repacked, out _), Is.True);
+                Assert.That(repacked.Placements.Single().Item.Quantity, Is.EqualTo(quantity));
+            }
+            var overflow = new InventoryPlacement(new ItemInstanceState("pile", StoneItemContent.DefinitionId, 6), container);
+            Assert.That(InventoryState.TryCreate(catalog, new[] { overflow }, out _, out InventoryDiagnostic error), Is.False);
+            Assert.That(error.Code, Is.EqualTo(InventoryErrorCode.InvalidQuantity));
+        }
+
+        [Test]
+        public void OrdinaryItemsCannotStackAndNonpositiveQuantitiesNeverMaterialize()
+        {
+            var doubled = new InventoryPlacement(new ItemInstanceState("berry", "berries", 2), InventoryContainer.MainGrid);
+            Assert.That(InventoryState.TryCreate(Catalog(), new[] { doubled }, out _, out InventoryDiagnostic error), Is.False);
+            Assert.That(error.Code, Is.EqualTo(InventoryErrorCode.InvalidQuantity));
+            Assert.That(new ItemInstanceState("berry", "berries").Quantity, Is.EqualTo(1));
+            foreach (int quantity in new[] { 0, -1, int.MinValue })
+            {
+                InventoryValidationException exception = Assert.Throws<InventoryValidationException>(() =>
+                    new ItemInstanceState("pile", StoneItemContent.DefinitionId, quantity));
+                Assert.That(exception.Diagnostic.Code, Is.EqualTo(InventoryErrorCode.InvalidQuantity));
+            }
+        }
+
         [Test]
         public void RunOwnsEmptyInventoryAndNoOpCommitAdvancesOnceWithoutSpendingResources()
         {
@@ -44,8 +85,10 @@ namespace HallowBlaze.Tests.EditMode
             Assert.That(first.InventoryRevision, Is.EqualTo(1));
             second.RestoreInventoryState(first.InventoryContent, 5, first.Inventory.Placements);
             Assert.That(second.Inventory, Is.Not.SameAs(first.Inventory));
+            first.RestoreInventoryState(first.InventoryContent, first.InventoryRevision, first.Inventory.Placements, 17);
             first.Reset("fresh", 11, new RunStateConfiguration(100, 100, 0, "start"));
             Assert.That(first.InventoryRevision, Is.Zero);
+            Assert.That(first.ItemSplitSequence, Is.Zero);
             Assert.That(first.Inventory.Placements, Is.Empty);
             Assert.That(second.InventoryRevision, Is.EqualTo(5));
             Assert.That(second.Inventory.Placements.Single().Item.InstanceId, Is.EqualTo("berry"));

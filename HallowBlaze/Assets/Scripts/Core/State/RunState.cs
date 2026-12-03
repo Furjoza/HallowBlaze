@@ -109,6 +109,7 @@ namespace HallowBlaze.Core.State
             InventoryContent = configuration.InventoryContent;
             Inventory = InventoryState.CreateEmpty(InventoryContent.Items);
             InventoryRevision = 0;
+            ItemSplitSequence = 0;
             Health = configuration.InitialHealth;
             Satiety = configuration.InitialSatiety;
             Status = RunStatus.Active;

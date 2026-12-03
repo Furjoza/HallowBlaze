@@ -93,7 +93,7 @@ namespace HallowBlaze.Core.State
         }
 
         /// <summary>Atomically changes locations of exactly the existing instances; it cannot add, consume, or replace items.</summary>
-        /// <param name="placements">Complete proposed layout with unchanged instance-to-definition identities.</param>
+        /// <param name="placements">Complete proposed layout with unchanged identities, definitions and quantities.</param>
         /// <param name="next">A new valid snapshot on success; this unchanged snapshot on any rejection.</param>
         /// <param name="diagnostic">Geometry/content error, item-set mismatch, or no error.</param>
         /// <returns>Whether the entire repack is legal; no turn, resource, save, or board is changed.</returns>
@@ -110,7 +110,8 @@ namespace HallowBlaze.Core.State
             foreach (InventoryPlacement original in Placements)
             {
                 if (!candidate.byInstanceId.TryGetValue(original.Item.InstanceId, out InventoryPlacement proposed) ||
-                    proposed.Item.DefinitionId != original.Item.DefinitionId)
+                    proposed.Item.DefinitionId != original.Item.DefinitionId ||
+                    proposed.Item.Quantity != original.Item.Quantity)
                 {
                     diagnostic = new InventoryDiagnostic(InventoryErrorCode.ItemSetMismatch,
                         original.Item.InstanceId, original.Item.DefinitionId);
@@ -155,6 +156,7 @@ namespace HallowBlaze.Core.State
             if (instances.ContainsKey(item.InstanceId)) return InventoryErrorCode.DuplicateInstanceId;
             if (!catalog.TryGetDefinition(item.DefinitionId, out ItemDefinition definition))
                 return InventoryErrorCode.UnknownDefinitionId;
+            if (item.Quantity > definition.MaximumQuantity) return InventoryErrorCode.InvalidQuantity;
             if (placement.Container == InventoryContainer.MainGrid)
             {
                 if (placement.Column < 0 || placement.Row < 0 ||

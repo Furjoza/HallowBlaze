@@ -43,27 +43,27 @@ namespace HallowBlaze.Core.Persistence
             return ProfileStateMapper.FromDto(dto);
         }
 
-        /// <summary>Writes the validated v8 inventory/resource/selection/landmark/equipment/travel boundary; profile is unchanged.</summary>
+        /// <summary>Writes the validated v9 quantity/inventory/resource/travel boundary; profile is unchanged.</summary>
         public static string SerializeRun(RunState run)
         {
             return SerializeTravelRun(run);
         }
 
-        /// <summary>Reads v1-v8 with empty default item content; nonempty v8 requires the trusted-content overload.</summary>
+        /// <summary>Reads v1-v9 with empty default item content; nonempty inventory requires the trusted-content overload.</summary>
         public static RunState DeserializeRun(string json)
         {
             return DeserializeTravelRun(json);
         }
 
-        /// <summary>Reads v1-v8 using explicit trusted inventory definitions/effects; legacy saves receive empty inventory and revision zero.</summary>
+        /// <summary>Reads v1-v9 using trusted content; v1-v7 inventory starts empty and v8 item quantities migrate to one.</summary>
         /// <exception cref="ArgumentNullException">The trusted content is null.</exception>
         /// <exception cref="PersistenceDataException">The schema, boundary or any required inventory reference is invalid.</exception>
         public static RunState DeserializeRun(string json, InventoryContent content) => DeserializeTravelRun(json, content);
 
         /// <summary>Writes all carried ownership and one resource configuration; no mid-board snapshot or draft is implied.</summary>
-        public static string SerializeTravelRun(RunState run) => Serialize(RunStateV8Mapper.ToDto(run));
+        public static string SerializeTravelRun(RunState run) => Serialize(RunStateV9Mapper.ToDto(run));
 
-        /// <summary>Reads v1-v8 with empty default item content, retaining historical resource and RNG migration rules.</summary>
+        /// <summary>Reads v1-v9 with empty default content, retaining historical resource and RNG migration rules.</summary>
         /// <exception cref="PersistenceDataException">Schema, JSON structure or required references are invalid.</exception>
         public static RunState DeserializeTravelRun(string json) => DeserializeTravelRun(json, InventoryContent.Empty);
 
@@ -75,7 +75,7 @@ namespace HallowBlaze.Core.Persistence
             if (content == null) throw new ArgumentNullException(nameof(content));
             RunState run = ReadTravelRun(json, content);
             if (!ReferenceEquals(run.InventoryContent, content))
-                run.RestoreInventoryState(content, run.InventoryRevision, run.Inventory.Placements);
+                run.RestoreInventoryState(content, run.InventoryRevision, run.Inventory.Placements, run.ItemSplitSequence);
             return run;
         }
 
@@ -115,9 +115,14 @@ namespace HallowBlaze.Core.Persistence
                 ValidateTravelTokenTypes(document, typeof(RunStateV7Dto), string.Empty);
                 return RunStateV7Mapper.FromDto(Deserialize<RunStateV7Dto>(json, version));
             }
-            DtoValidation.RequireCurrentSchemaVersion(version, RunStateV8Dto.CurrentSchemaVersion);
-            ValidateTravelTokenTypes(document, typeof(RunStateV8Dto), string.Empty);
-            return RunStateV8Mapper.FromDto(Deserialize<RunStateV8Dto>(json, version), content);
+            if (version == RunStateV8Dto.CurrentSchemaVersion)
+            {
+                ValidateTravelTokenTypes(document, typeof(RunStateV8Dto), string.Empty);
+                return RunStateV8Mapper.FromDto(Deserialize<RunStateV8Dto>(json, version), content);
+            }
+            DtoValidation.RequireCurrentSchemaVersion(version, RunStateV9Dto.CurrentSchemaVersion);
+            ValidateTravelTokenTypes(document, typeof(RunStateV9Dto), string.Empty);
+            return RunStateV9Mapper.FromDto(Deserialize<RunStateV9Dto>(json, version), content);
         }
 
         private static void ValidateTravelTokenTypes(JToken token, Type expectedType, string path)

@@ -39,7 +39,8 @@ namespace HallowBlaze.Core.State
             foreach (InventoryPlacement placement in candidate.Placements)
             {
                 Items.TryGetDefinition(placement.Item.DefinitionId, out ItemDefinition definition);
-                if (!Effects.TryGetDefinition(definition.EffectId, out _))
+                if (!Effects.TryGetDefinition(definition.EffectId, out ConsumableEffectDefinition effect) ||
+                    effect.IsStoneThrow != (definition.Id == StoneItemContent.DefinitionId))
                 {
                     inventory = null;
                     diagnostic = new InventoryDiagnostic(InventoryErrorCode.UnknownEffectId,
