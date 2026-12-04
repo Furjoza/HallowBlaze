@@ -131,6 +131,7 @@ namespace HallowBlaze.Presentation.Runtime
                 ItemInstanceState item = run.Inventory.GetPocketItem(index == 0 ? InventoryContainer.LeftPocket : InventoryContainer.RightPocket);
                 bool selected = quick?.Selection?.Item.PocketId == (index == 0 ? InventoryLayoutEntry.LeftPocket : InventoryLayoutEntry.RightPocket);
                 pocketValues[index].text = (selected ? "> " : "") + InventoryScreenPresenter.ItemName(item?.DefinitionId);
+                if (item?.DefinitionId == StoneItemContent.DefinitionId) pocketValues[index].text += " " + item.Quantity + "/5";
                 pocketValues[index].fontStyle = selected ? FontStyle.Bold : FontStyle.Normal;
                 pockets[index].interactable = item != null && quick != null && inputAllowed?.Invoke() == true;
             }

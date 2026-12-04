@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using HallowBlaze.Core.Board.Primitives;
 using HallowBlaze.Core.State;
 using HallowBlaze.Core.Turns.Contracts;
 using HallowBlaze.Core.Turns.Resolution;
@@ -39,7 +40,16 @@ namespace HallowBlaze.Presentation.Runtime
             coordinator.Gate.Blocks == PresentationInputBlock.Inventory;
 
         /// <summary>Stages one legal Use or confirmed permanent Discard without mutating the authoritative run.</summary>
-        public bool TryStage(InventoryItemActionKind kind, string instanceId) => CanEdit && Draft.TryStage(kind, instanceId);
+        public bool TryStage(InventoryItemActionKind kind, string instanceId, GridPosition? landing = null) =>
+            CanEdit && Draft.TryStage(kind, instanceId, landing);
+
+        /// <summary>Merges explicitly chosen stone units only in this open session's detached draft.</summary>
+        public bool TryMerge(string sourceInstanceId, string destinationInstanceId, int quantity) =>
+            CanEdit && Draft.TryMerge(sourceInstanceId, destinationInstanceId, quantity);
+
+        /// <summary>Splits chosen stone units into a selected empty anchor without allocating an authoritative identity.</summary>
+        public bool TrySplit(string sourceInstanceId, int quantity, InventoryContainer container, int column = 0, int row = 0) =>
+            CanEdit && Draft.TrySplit(sourceInstanceId, quantity, container, column, row);
 
         /// <summary>Moves one item in the draft without repacking others or spending an item action.</summary>
         public bool TryMove(string instanceId, InventoryContainer container, int column = 0, int row = 0) => CanEdit &&

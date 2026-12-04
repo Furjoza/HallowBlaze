@@ -24,7 +24,11 @@ namespace HallowBlaze.Presentation.Runtime
         private RectTransform panel, content, grid, ghost;
         private GameObject bagActions, pickupActions;
         private Text title, summary, details, feedback, starvationWarning, storeTarget, actionCount, finishLabel;
-        private Button use, discard, clear, confirmDiscard, keep, finish, store, useGround;
+        private Button use, discard, clear, confirmDiscard, keep, finish, store, useGround, split, merge;
+        private RectTransform pileControls;
+        private Slider pileQuantity;
+        private Text pileQuantityLabel;
+        private bool splitting, merging;
         private readonly List<Button> cells = new List<Button>();
         private readonly List<GameObject> itemViews = new List<GameObject>();
         private readonly List<Text> slotLabels = new List<Text>();
@@ -71,6 +75,7 @@ namespace HallowBlaze.Presentation.Runtime
             if (!CanUse() || !presenter.InventoryDisplay.TryOpen()) return false;
             presenter.QuickDisplay.ForgetSelection();
             selected = pendingDiscard = error = null;
+            splitting = merging = false;
             Refresh();
             return true;
         }
@@ -99,6 +104,7 @@ namespace HallowBlaze.Presentation.Runtime
         public bool ChooseCell(InventoryContainer container, int column = 0, int row = 0)
         {
             if (!CanEdit() || pendingDiscard != null) return false;
+            pickupMode = presenter.PickupDisplay.IsOpen;
             if (pickupMode)
             {
                 bool accepted = presenter.PickupDisplay.SelectPlacement(ContainerId(container), column, row);
@@ -109,7 +115,19 @@ namespace HallowBlaze.Presentation.Runtime
             }
             InventoryState inventory = presenter.InventoryDisplay.Draft.Layout;
             ItemInstanceState item = container == InventoryContainer.MainGrid ? inventory.GetMainGridItem(column, row) : inventory.GetPocketItem(container);
-            if (selected == null) { selected = item?.InstanceId; error = item == null ? "Empty slot" : null; Refresh(); return item != null; }
+            if (selected == null) { splitting = merging = false; selected = item?.InstanceId; error = item == null ? "Empty slot" : null; Refresh(); return item != null; }
+            if (splitting || merging)
+            {
+                bool accepted = splitting ? presenter.InventoryDisplay.TrySplit(selected, (int)pileQuantity.value, container, column, row) :
+                    item != null && presenter.InventoryDisplay.TryMerge(selected, item.InstanceId, (int)pileQuantity.value);
+                error = accepted ? null : "Invalid pile transfer";
+                if (accepted)
+                {
+                    splitting = merging = false;
+                    if (!presenter.InventoryDisplay.Draft.Layout.TryGetPlacement(selected, out _)) selected = null;
+                }
+                Refresh(); return accepted;
+            }
             if (item?.InstanceId == selected && inventory.TryGetPlacement(selected, out InventoryPlacement current) &&
                 current.Container == container && current.Column == column && current.Row == row)
             { selected = null; error = null; Refresh(); return true; }
@@ -123,6 +141,10 @@ namespace HallowBlaze.Presentation.Runtime
         public bool StageUse()
         {
             if (!CanEdit() || pickupMode || selected == null || pendingDiscard != null) return false;
+            splitting = merging = false;
+            if (presenter.InventoryDisplay.Draft.Layout.TryGetPlacement(selected, out InventoryPlacement stone) &&
+                stone.Item.DefinitionId == StoneItemContent.DefinitionId)
+                return presenter.StoneAim.TryOpenBag(selected);
             bool accepted = presenter.InventoryDisplay.TryStage(InventoryItemActionKind.Use, selected);
             if (accepted) selected = null;
             error = accepted ? null : "Item action unavailable";
@@ -133,6 +155,7 @@ namespace HallowBlaze.Presentation.Runtime
         public bool RequestDiscard()
         {
             if (!CanEdit() || pickupMode || selected == null || presenter.InventoryDisplay.Draft.Actions.Count >= 2) return false;
+            splitting = merging = false;
             pendingDiscard = selected; error = null; Refresh(); return true;
         }
 
@@ -191,7 +214,7 @@ namespace HallowBlaze.Presentation.Runtime
 
         private void RefreshView()
         {
-            bool open = CanUse() && (presenter.InventoryDisplay.IsOpen || presenter.PickupDisplay.IsOpen);
+            bool open = CanUse() && !presenter.StoneAim.IsOpen && (presenter.InventoryDisplay.IsOpen || presenter.PickupDisplay.IsOpen);
             pickupMode = presenter.PickupDisplay.IsOpen;
             if (open && !CanEdit()) focus.enabled = false;
             panel.gameObject.SetActive(open);
@@ -212,6 +235,20 @@ namespace HallowBlaze.Presentation.Runtime
             bagActions.SetActive(!pickupMode); pickupActions.SetActive(pickupMode);
             finish.gameObject.SetActive(!pickupMode);
             bool editable = CanEdit();
+            bool selectedPile = !pickupMode && selected != null && inventory.TryGetPlacement(selected, out InventoryPlacement selectedPlacement) &&
+                selectedPlacement.Item.DefinitionId == StoneItemContent.DefinitionId;
+            pileControls.gameObject.SetActive(selectedPile);
+            if (selectedPile)
+            {
+                inventory.TryGetPlacement(selected, out InventoryPlacement pile);
+                pileQuantity.maxValue = Mathf.Max(1, pile.Item.Quantity - (splitting ? 1 : 0));
+                pileQuantity.value = Mathf.Clamp(pileQuantity.value, 1, pileQuantity.maxValue);
+                pileQuantityLabel.text = (int)pileQuantity.value + " units";
+                pileQuantity.interactable = editable && pendingDiscard == null;
+                split.interactable = editable && pendingDiscard == null && pile.Item.Quantity > 1;
+                merge.interactable = editable && pendingDiscard == null;
+            }
+            use.GetComponentInChildren<Text>().text = selectedPile ? "Throw" : "Use";
             use.interactable = discard.interactable = editable && selected != null && pendingDiscard == null && presenter.InventoryDisplay.Draft?.Actions.Count < 2;
             clear.interactable = editable && selected != null && pendingDiscard == null;
             confirmDiscard.gameObject.SetActive(pendingDiscard != null); keep.gameObject.SetActive(pendingDiscard != null);
@@ -225,13 +262,25 @@ namespace HallowBlaze.Presentation.Runtime
                 storedAt?.ContainerId == InventoryLayoutEntry.RightPocket ? "Right" : target;
             store.GetComponentInChildren<Text>().text = target == null ? "Store" : "Store > " + buttonTarget;
             storeTarget.gameObject.SetActive(pickupMode && target != null);
-            storeTarget.text = "STORE TARGET: " + target;
+            int incoming = pickupMode ? presenter.PickupDisplay.Option.Item.Quantity : 0;
+            int received = incoming;
+            if (storedAt != null && presenter.PickupDisplay.AvailableInventory.TryGetPlacement(storedAt.InstanceId, out InventoryPlacement destination))
+                received = Mathf.Min(incoming, StoneItemContent.MaximumQuantity - destination.Item.Quantity);
+            storeTarget.text = "STORE TARGET: " + target + (pickupMode && presenter.PickupDisplay.Option.Item.DefinitionId == StoneItemContent.DefinitionId
+                ? "  +" + received + " / left " + (incoming - received) : "");
             useGround.interactable = editable && presenter.PickupDisplay.Option?.UseAvailable == true;
             string definitionId = pickupMode ? presenter.PickupDisplay.Option.Item.DefinitionId :
                 selected != null && inventory.TryGetPlacement(selected, out InventoryPlacement owned) ? owned.Item.DefinitionId : null;
             details.text = DefinitionText(definitionId);
+            if (definitionId == StoneItemContent.DefinitionId)
+            {
+                int quantity = pickupMode ? presenter.PickupDisplay.Option.Item.Quantity :
+                    selected != null && inventory.TryGetPlacement(selected, out InventoryPlacement pile) ? pile.Item.Quantity : 0;
+                details.text += "   " + quantity + "/5";
+            }
             feedback.text = pendingDiscard != null ? "Permanently discard " + DefinitionTextForInstance(inventory, pendingDiscard) + "?" :
-                error ?? (pickupMode && !presenter.PickupDisplay.Option.CanStore ? presenter.PickupDisplay.Option.StoreUnavailableReason : placementHint ?? string.Empty);
+                error ?? (splitting ? "SPLIT DESTINATION" : merging ? "MERGE DESTINATION" :
+                    pickupMode && !presenter.PickupDisplay.Option.CanStore ? presenter.PickupDisplay.Option.StoreUnavailableReason : placementHint ?? string.Empty);
             feedback.color = error != null ? ErrorColor : Color.white;
             starvationWarning.gameObject.SetActive(!pickupMode && preview.WouldStarve);
             if (inventory != renderedInventory || selected != renderedSelection)
@@ -262,6 +311,12 @@ namespace HallowBlaze.Presentation.Runtime
             Set(scroll, 12, 120, width - 24, height - 304);
             gridSize = Mathf.Min(330, width - 48, Mathf.Max(180, height - 430)); cellSize = (gridSize - 12) / 3;
             Set(content, 0, 0, width - 24, gridSize + 144);
+            Set(pileControls, 8, gridSize + 140, width - 40, 62);
+            ((RectTransform)content).sizeDelta = new Vector2(width - 24, gridSize + 208);
+            Set(pileQuantity.GetComponent<RectTransform>(), 0, 0, width - 150, 22);
+            Set(pileQuantityLabel.rectTransform, width - 142, 0, 90, 22);
+            Set((RectTransform)split.transform, 0, 28, (width - 48) / 2, 30);
+            Set((RectTransform)merge.transform, (width - 48) / 2 + 8, 28, (width - 48) / 2, 30);
             Set(details.rectTransform, 8, 0, width - 40, 56);
             Set(grid, (width - 24 - gridSize) / 2, 62, gridSize, gridSize);
             for (int index = 0; index < 9; index++) Set((RectTransform)cells[index].transform,
@@ -318,6 +373,16 @@ namespace HallowBlaze.Presentation.Runtime
                 cells[index].gameObject.AddComponent<PlacementHover>().Activated = () => PreviewPlacement(pocket);
             }
             slotLabels.Add(cells[9].GetComponentInChildren<Text>()); slotLabels.Add(cells[10].GetComponentInChildren<Text>());
+            pileControls = Rect("Stone pile controls", content);
+            pileQuantity = Rect("Pile transfer quantity", pileControls).gameObject.AddComponent<Slider>();
+            pileQuantity.wholeNumbers = true; pileQuantity.minValue = pileQuantity.maxValue = 1;
+            Image track = pileQuantity.gameObject.AddComponent<Image>(); track.color = CellColor; pileQuantity.targetGraphic = track;
+            RectTransform handle = Rect("Handle", pileQuantity.transform); Image handleImage = handle.gameObject.AddComponent<Image>(); handleImage.color = SelectedColor;
+            handle.sizeDelta = new Vector2(18, 22); pileQuantity.handleRect = handle;
+            pileQuantity.onValueChanged.AddListener(_ => Refresh());
+            pileQuantityLabel = Label("Pile quantity", pileControls, 13);
+            split = Command("Split", pileControls, () => { splitting = true; merging = false; Refresh(); });
+            merge = Command("Merge", pileControls, () => { merging = true; splitting = false; Refresh(); });
             ghost = Rect("Footprint preview", grid); ghost.gameObject.AddComponent<Image>().raycastTarget = false; ghost.gameObject.SetActive(false);
             bagActions = Rect("Item actions", panel).gameObject;
             use = Command("Use", bagActions.transform, () => StageUse());
@@ -371,6 +436,7 @@ namespace HallowBlaze.Presentation.Runtime
                 label.alignment = TextAnchor.MiddleCenter;
                 label.text = (placement.Item.InstanceId == selected ? "> " : "") +
                     (main && item.rect.width < 72 ? definition.Width + "x" + definition.Height : ItemName(placement.Item.DefinitionId));
+                if (placement.Item.DefinitionId == StoneItemContent.DefinitionId) label.text = "Stones " + placement.Item.Quantity + "/5";
                 itemViews.Add(item.gameObject);
             }
             ghost.SetAsLastSibling();
@@ -380,6 +446,7 @@ namespace HallowBlaze.Presentation.Runtime
         public bool PreviewPlacement(InventoryContainer container, int column = 0, int row = 0)
         {
             if (!CanEdit() || column < 0 || column >= 3 || row < 0 || row >= 3) return false;
+            pickupMode = presenter.PickupDisplay.IsOpen;
             InventoryState inventory = pickupMode ? presenter.PickupDisplay.AvailableInventory : presenter.InventoryDisplay.Draft.Layout;
             string definitionId = pickupMode ? presenter.PickupDisplay.Option.Item.DefinitionId :
                 selected != null && inventory.TryGetPlacement(selected, out InventoryPlacement owned) ? owned.Item.DefinitionId : null;
@@ -389,8 +456,15 @@ namespace HallowBlaze.Presentation.Runtime
             var placements = new List<InventoryPlacement>();
             foreach (InventoryPlacement placement in inventory.Placements)
                 if (placement.Item.InstanceId != selected || pickupMode) placements.Add(placement);
-            placements.Add(new InventoryPlacement(new ItemInstanceState(id, definitionId), container, column, row));
+            int quantity = pickupMode ? presenter.PickupDisplay.Option.Item.Quantity :
+                inventory.TryGetPlacement(id, out InventoryPlacement source) ? source.Item.Quantity : 1;
+            placements.Add(new InventoryPlacement(new ItemInstanceState(id, definitionId, quantity), container, column, row));
             bool fits = runtime.RunState.InventoryContent.TryCreateInventory(placements, out _, out _);
+            if (pickupMode && definitionId == StoneItemContent.DefinitionId)
+            {
+                ItemInstanceState destination = container == InventoryContainer.MainGrid ? inventory.GetMainGridItem(column, row) : inventory.GetPocketItem(container);
+                if (destination?.DefinitionId == definitionId && destination.Quantity < StoneItemContent.MaximumQuantity) fits = true;
+            }
             placementHint = (fits ? "Fits: " : "Blocked: ") + definition.Width + "x" + definition.Height + " / " + ContainerId(container);
             ghost.gameObject.SetActive(container == InventoryContainer.MainGrid);
             Set(ghost, column * (cellSize + 6), row * (cellSize + 6),
@@ -428,6 +502,7 @@ namespace HallowBlaze.Presentation.Runtime
             string text = ItemName(definitionId) + "  " + definition.Width + "x" + definition.Height;
             if (runtime.RunState.InventoryContent.Effects.TryGetDefinition(definition.EffectId, out ConsumableEffectDefinition effect))
             {
+                if (effect.IsStoneThrow) return text + "\nRange 3 / noise 4 / lifetime 2";
                 bool health = effect.Resource == ConsumableResource.Health;
                 InventoryResourcePreview projected = pickupMode ? presenter.PickupDisplay.ResourcesBeforeChoice :
                     presenter.InventoryDisplay.IsOpen ? presenter.InventoryDisplay.Preview : null;
@@ -449,6 +524,7 @@ namespace HallowBlaze.Presentation.Runtime
                 case "legacy.soda": return "Soda";
                 case "ordinary.carrot": return "Carrot";
                 case "shovel.cache-ration": return "Ration";
+                case StoneItemContent.DefinitionId: return "Stones";
                 default: return definitionId ?? "Empty";
             }
         }
@@ -458,6 +534,8 @@ namespace HallowBlaze.Presentation.Runtime
         {
             try
             {
+                if (choice == GroundPickupChoice.UseNow && presenter.PickupDisplay.Option?.Item.DefinitionId == StoneItemContent.DefinitionId)
+                { presenter.StoneAim.TryOpenGround(); return; }
                 CommandSubmission result = await presenter.PickupDisplay.ConfirmAsync(choice);
                 if (result.Result != null) HoldClosingInput(PresentationInputBlock.Pickup);
                 Refresh();

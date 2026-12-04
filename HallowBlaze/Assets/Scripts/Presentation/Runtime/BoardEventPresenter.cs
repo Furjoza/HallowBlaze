@@ -135,10 +135,13 @@ namespace HallowBlaze.Presentation.Runtime
             InventoryDisplay = new InventorySessionPresenter(runtime, Coordinator, interactionInputAllowed);
             var quickOwner = new GameObject("Quick pockets") { hideFlags = HideFlags.DontSave };
             QuickDisplay = quickOwner.AddComponent<QuickPocketPresenter>();
-            QuickDisplay.Bind(runtime, Coordinator, interactionInputAllowed);
+            QuickDisplay.Bind(runtime, Coordinator, interactionInputAllowed, pocketId => StoneAim.TryOpenPocket(pocketId));
             var pickupOwner = new GameObject("Ground pickup") { hideFlags = HideFlags.DontSave };
             PickupDisplay = pickupOwner.AddComponent<GroundPickupPresenter>();
             PickupDisplay.Bind(runtime, Coordinator, interactionInputAllowed, QuickDisplay.Complete);
+            var aimOwner = new GameObject("Stone target") { hideFlags = HideFlags.DontSave };
+            StoneAim = aimOwner.AddComponent<StoneAimPresenter>();
+            StoneAim.Bind(runtime, this, interactionInputAllowed);
             var inventoryOwner = new GameObject("Inventory screen") { hideFlags = HideFlags.DontSave };
             InventoryScreen = inventoryOwner.AddComponent<InventoryScreenPresenter>();
             InventoryScreen.Bind(runtime, this, interactionInputAllowed, itemSprite);
@@ -161,6 +164,12 @@ namespace HallowBlaze.Presentation.Runtime
                 return ShowFeedback(gameEvent);
             });
             Dispatcher.Register<EntityWaitedEvent>((gameEvent, token) => ShowFeedback(gameEvent));
+            Dispatcher.Register<StoneThrownEvent>((gameEvent, token) =>
+            {
+                StoneAim.PresentImpact(gameEvent);
+                RefreshHud();
+                return ShowFeedback(gameEvent);
+            });
             Dispatcher.Register<InteractionPerformedEvent>((gameEvent, token) => ShowFeedback(gameEvent));
             Dispatcher.Register<ToolUsedEvent>((gameEvent, token) => ShowFeedback(gameEvent));
             Dispatcher.Register<ToolChargeSpentEvent>((gameEvent, token) => ShowFeedback(gameEvent));
@@ -258,6 +267,8 @@ namespace HallowBlaze.Presentation.Runtime
         public InventorySessionPresenter InventoryDisplay { get; }
         /// <summary>Gets the board-owned PC bag/pickup UI; it edits only the existing draft and command proposal owners.</summary>
         public InventoryScreenPresenter InventoryScreen { get; }
+        /// <summary>Gets the shared free stone-cell target owner for pockets, backpack and ground pickup.</summary>
+        public StoneAimPresenter StoneAim { get; }
         /// <summary>Gets the extensible registry; future concrete events can register handlers before replay.</summary>
         public OrderedEventDispatcher Dispatcher { get; }
         /// <summary>Gets this presenter's owned debug hearing display; snapshots are never recomputed by presentation.</summary>
@@ -284,6 +295,7 @@ namespace HallowBlaze.Presentation.Runtime
         /// </summary>
         public void SynchronizeFromState()
         {
+            StoneAim?.Synchronize();
             (feedback as IPlayerStepAudio)?.StopStep();
             (hud as ITurnResourceGains)?.ClearResourceGains();
             if (disposed || runtime.IsDisposed)
@@ -519,6 +531,7 @@ namespace HallowBlaze.Presentation.Runtime
 
         private Task NotifyOutcome(GameEvent gameEvent)
         {
+            StoneAim.Dispose();
             InventoryScreen.Dispose();
             InventoryDisplay.Dispose();
             QuickDisplay.Dispose();
@@ -557,6 +570,12 @@ namespace HallowBlaze.Presentation.Runtime
             if (disposed)
                 return;
             disposed = true;
+            if (StoneAim != null)
+            {
+                StoneAim.Dispose();
+                if (Application.isPlaying) UnityEngine.Object.Destroy(StoneAim.gameObject);
+                else UnityEngine.Object.DestroyImmediate(StoneAim.gameObject);
+            }
             if (InventoryScreen != null)
             {
                 InventoryScreen.Dispose();

@@ -1,5 +1,61 @@
 # HallowBlaze Testing
 
+## M5.10 Shared Stone Aiming And Pile Presentation
+
+Validated on 2026-11-30 with explicit Lead self-review after the review service failed. This increment adds no
+normal-run supply, scene/prefab change, gameplay rule or persisted aim state.
+
+- One board-owned `StoneAimPresenter` serves the existing pocket, paid bag and ground
+    Use now flows. Legal cells and the selected hearing footprint come from `StoneThrowQuery`;
+    ground aiming projects the existing entry command rather than using the old player cell.
+- Selection, preview, Ready and cancellation are free. Ready freezes the targeted pocket
+    snapshot for one ordinary primary; standalone Throw uses Wait. Bag confirmation stages
+    one action and Finish remains the only paid exit. Ground confirmation uses one entry turn.
+- The action bar shows pile quantity, selected cell, range, noise strength/lifetime, one
+    consumed stone and central satiety cost. Range outlines, selected-cell squares and the
+    retained intent glyph remain distinct without audio. Accepted impact rings follow the
+    recorded `StoneThrownEvent.Noise`; cosmetic recovery never emits another signal.
+- Inventory and hotbar show stone quantities. Split/merge edits only the draft; partial Store
+    previews the explicitly selected destination's received units and ground remainder.
+    A fresh bag selection clears unfinished transfer mode. Stone previews invent no healing
+    or satiety restoration and never allocate authoritative split identities.
+- Aiming owns only the existing Interaction flag and retains its bag/pickup parent owner.
+    Closing-frame ownership prevents confirmation from also becoming an ordinary Wait;
+    external modal flags survive cancellation, disabling and disposal.
+
+Final Unity 6000.3.21f1 graphics-enabled CLI PlayMode batch (`-silent-crashes`), external
+temporary report `m510-self-reviewed-final.xml`: **83/83 passed**, 0 failed/skipped/inconclusive.
+
+| Covered identities | Actual passed cases |
+| --- | --- |
+| `StoneLurePresentationTests` | 17 |
+| `InventoryUiPresentationTests` | 35 |
+| `InventorySessionPresentationTests` | 7 |
+| `QuickPocketPresentationTests` | 11 |
+| `GroundPickupPresentationTests` | 10 |
+| Production pause Controls, Day/backpack Escape and pickup Escape lifecycle cases | 3 |
+
+The new cases compare preview/event footprints, exact stock/cost and one resolution; exercise
+both animation modes, two ordered bag throws, explicit split and partial Store, ground Use
+now, ready-plus-move, stale stock, rapid confirmation, external modal/disable/dispose and
+canceled animated replay. The real Listener/intent presenter smoke retains the visible locked
+Wait while aiming, executes that scheduled action on impact, then displays and executes the
+next investigation. Free reopening/cancel does not replan it.
+
+Raster checks render existing assets at 1280x720 and 320x480, require nonblank range/footprint
+pixels and keep action buttons inside the canvas. Captures are external (`HB-M510-aim-*.png`).
+Final compiler, unhandled, reference and GUI diagnostic scans are clean. The automated Editor
+smoke is not a human comprehension result: interactive manual smoke and the owner's moderated
+playtest are **Not run**. M5.11 must provide its own playable three-stone puzzle and actual verdict.
+No authoring-window, full-suite, production-rollout or benchmark gate is claimed.
+
+The configured independent reviewer invocation failed with `TypeError: terminated`
+(client request `5475daf1-fa3c-404f-810e-008b51ce48b8`); no independent review result exists and
+no provider/model substitution or repeated invocation was used. Lead self-review corrected
+native uGUI Submit retargeting a keyboard-moved cursor, the selected identity after a full
+merge, and pile controls during discard confirmation. The final gate includes both Submit
+event orders and conservation/confirmation regressions; no material finding remains open.
+
 ## M5.9 Stone Piles And Atomic Throw Mechanics
 
 Technical candidate on 2026-11-30; shared aiming/pile controls and the playable owner puzzle

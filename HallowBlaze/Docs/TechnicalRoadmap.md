@@ -5325,7 +5325,7 @@ Scenes, prefabs, published generators/content layouts, tools, packages, settings
 
 ## `M5.10` - Shared stone aiming and landing-noise preview
 
-**Status:** `Ready` (2026-11-30) - M5.9 mechanics/persistence accepted; the closed presentation scope and rule contract below apply. UI implementation and graphics validation have not started.
+**Status:** `Done` (2026-11-30) - shared aiming, pile controls and guarded replay implemented. Final focused graphics PlayMode is 83/83 passed, including desktop/portrait raster, visible locked-intent smoke and Submit/transfer regressions. Independent review was unavailable (`TypeError: terminated`, client request `5475daf1-fa3c-404f-810e-008b51ce48b8`); explicit Lead self-review completed with no open material finding. Human comprehension remains M5.11.
 **Priority:** P1 after M5.9.
 **Related contract:** M5.8 stone rules and sections 10, 11.3.2, 12 and 18.
 
@@ -5343,6 +5343,8 @@ Scenes, prefabs, published generators/content layouts, tools, packages, settings
 
 **Allowed file area:** Closed project-relative scope: `Assets/Scripts/Presentation/Runtime/InventoryScreenPresenter.cs`, `InventoryUiModel.cs`, `InventorySessionPresenter.cs`, `QuickPocketPresenter.cs`, `GroundPickupPresenter.cs`, `PcCommandSource.cs`, `BoardRuntime.cs`, `BoardEventPresenter.cs`, `CommandPresentationPipeline.cs`, `Interaction/InteractionPresenter.cs`, `Noise/BoardNoisePresenter.cs` and new `StoneAimPresenter.cs`, all under that Runtime directory; `Assets/Tests/PlayMode/InventoryUiPresentationTests.cs`, `InventorySessionPresentationTests.cs`, `GroundPickupPresentationTests.cs`, `NoisePresentationTests.cs` and new `StoneLurePresentationTests.cs`, all under that PlayMode directory; `Docs/Testing.md` and this roadmap. New C# files permit their Unity-generated `.meta` partners. Reuse existing item art for the prototype; no scene, prefab, audio, generated bitmap, generator, package, settings or protected configuration mutation is authorized. Domain corrections stay on M5.9's already enumerated owners and require affected validation again.
 
+Owner-approved scope amendment (2026-11-30): `Assets/Scripts/Presentation/Runtime/HUD/ToolHudPresenter.cs` only for pocket quantities and routing its existing stone click to the shared aiming owner. No hotbar layout or unrelated tool behavior change is authorized.
+
 **Acceptance criteria:** Aiming, selection changes and cancellation spend nothing and do not advance noise/enemies. Confirmation submits at most one command; stale stock/targets are revalidated, not optimistically consumed. The preview, emitted event, displayed footprint and Listener hearing use the same model. Locked intents remain visible and unchanged until their scheduled execution. Result and stock remain correct with animation on/off and interrupted presentation; recovery never repeats the throw. Cancel, pause, terminal outcomes, board replacement and disposal release only owned input blocks. Landing/range/intent cues are readable without audio or color alone and do not obscure inspectable board cells.
 
 **Test plan:** Focused graphics-enabled PlayMode selection/confirm/cancel/rapid input, invalid target/depleted supply, pause and lifecycle cases; compare displayed cells against the event/hearing footprint and assert one Resolve/stone/cost. Check desktop and narrow portrait layouts, nonblank markers, animation parity and no overlapping controls. Perform a controlled Editor smoke; unavailable/manual-only results remain explicitly Not run.
@@ -5355,7 +5357,7 @@ Scenes, prefabs, published generators/content layouts, tools, packages, settings
 
 ## `M5.11` - Small stone-lure puzzle and prototype verdict
 
-**Status:** `Planned`
+**Status:** `Ready` (2026-11-30) - M5.8-M5.10 technical dependencies completed. The playable puzzle, actual owner session and dated Accept/Revise/Defer verdict are not yet implemented or observed.
 **Priority:** P1 after M5.10.
 **Related contract:** The accepted M5.8 rules, section 11.3.2 and the knowledge-first manipulation goal.
 
