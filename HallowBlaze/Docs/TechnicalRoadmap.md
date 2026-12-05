@@ -5357,13 +5357,13 @@ Owner-approved scope amendment (2026-11-30): `Assets/Scripts/Presentation/Runtim
 
 ## `M5.11` - Small stone-lure puzzle and prototype verdict
 
-**Status:** `Ready` (2026-11-30) - M5.8-M5.10 technical dependencies completed. The playable puzzle, actual owner session and dated Accept/Revise/Defer verdict are not yet implemented or observed.
+**Status:** `Done` (2026-12-02) - owner **Accept** for the controlled stone-lure prototype. The owner confirmed deliberate diversion/passage, legal-cell throwing and storage into new/existing piles, and explained the isolated inaudible landing. The completed real session reaches the exit in six paid actions with one thrown stone, health 100, satiety 94 and seven stones after collection. Earlier incorrect prediction, blocked attempt and post-exposure clarification remain recorded. Graphics PlayMode passed 23/23 with full results; live EditMode aggregate passed 44/44 (17 detailed cases retained across reloads), with the new Listener case separately passed 1/1. Explicit Lead self-review follows the recorded review-service failure. This does not authorize production supply or claim blind/population comprehension.
 **Priority:** P1 after M5.10.
 **Related contract:** The accepted M5.8 rules, section 11.3.2 and the knowledge-first manipulation goal.
 
 **Rationale:** The prototype is worthwhile only if players can deliberately create a passage window with a limited lure, rather than merely observe a zombie moving toward a marker.
 
-**Current behavior:** M5.9-M5.10 will provide mechanical and presentation evidence, not proof that players understand or value the tactic.
+**Current behavior:** M5.9-M5.10 provide mechanical and presentation evidence. The isolated fixture supplies the real passage, collectible piles, inaudible and overwritten examples. Owner feedback repaired confusing boulder-shaped pickups, invisible invalid targeting, overlapping range colors and the short lure lifetime. The owner then completed the passage and accepted the corrected behavior. The earlier blocked attempt, incorrect initial prediction, post-outcome correction, explicit hints and limited single-owner scope are preserved in [Testing.md](Testing.md#m511-playable-stone-passage-and-owner-protocol); they are not rewritten as blind successes.
 
 **Expected outcome:** A small controlled board with a Listener guarding a passage, finite stones and a legal lure route supports an owner Accept/Revise/Defer decision based on actual play.
 
@@ -5375,6 +5375,10 @@ Owner-approved scope amendment (2026-11-30): `Assets/Scripts/Presentation/Runtim
 
 **Allowed file area:** Closed project-relative scope: `Assets/Tests/EditMode/StoneLureTests.cs`, new `Assets/Tests/EditMode/StoneLurePrototypeLauncher.cs`, `Assets/Tests/PlayMode/StoneLurePresentationTests.cs`, new `Assets/Tests/PlayMode/StoneLurePuzzleFixture.cs`, `Docs/Testing.md` and this roadmap. New C# files permit only their Unity-generated `.meta` partners. The launcher/fixture must reuse the existing isolated sandbox/real controller, not modify production scenes, saves, AI or content distribution. Captures stay outside the repository; no separate successful validation report is required. Material implementation repairs return to the owning M5.9/M5.10 scope and rerun affected checks.
 
+**Owner correction amendment (2026-12-01):** The reported invisible cursor and sideways U marks authorize a local M5.10 presentation repair in `Assets/Scripts/Presentation/Runtime/StoneAimPresenter.cs` and its existing M5.11 PlayMode test. Keep the cursor visible and gray on forbidden cells, stop at board bounds, disable illegal confirmation and close range outlines. This adds one source path to the closed scope; throw rules, impact events, AI, assets and supply remain unchanged.
+
+**Owner tuning amendment (2026-12-02):** Keep legal landing outlines orange and use the menu's blue accent (`#32A4A4`) for hearing. Increase stone impact lifetime from two to four accepted commands under the same aging rules; other noise and enemy cadence remain unchanged. The action label must read the authoritative parameters. Add `Assets/Scripts/Core/Turns/Resolution/StoneThrowQuery.cs` and `Docs/GameDesignContract.md` to the closed scope, with focused lifetime, Listener and two-color raster regressions in the existing test files. This is prototype tuning, not production-supply approval or a final owner verdict.
+
 **Acceptance criteria:** The authored solution uses the real command/resolver path and finite stock, without hidden replanning or special fixture AI. Tests cover the full successful sequence and explicit rejected/inaudible/overwritten-lure cases. Real sessions use predeclared criteria; report actual counts, predictions, passage outcomes and explanations without converting missing data into Pass. The owner records Accept, Revise or Defer. Accept validates the prototype only and produces a separately scoped production-supply/integration proposal; it does not silently activate random drops or make stones necessary for a mandatory exit.
 
 **Test plan:** Focused deterministic EditMode command-sequence regression, graphics PlayMode end-to-end fixture and a moderated small playtest. Verify zero-stock behavior and an ordinary tool-free exit on production-regression fixtures. Keep required automation and human evidence distinct; revise and rerun affected checks after any rule change.
@@ -5382,6 +5386,8 @@ Owner-approved scope amendment (2026-11-30): `Assets/Scripts/Presentation/Runtim
 **Save and compatibility impact:** Test supply and profiles use isolated fixtures/temp storage, never the player's profile. No new persisted fields, published layout versions or reset semantics beyond M5.9 are introduced.
 
 **Required evidence:** Reproducible puzzle/solution, exact automated results, anonymized observed outcomes, remaining defects and dated owner verdict with a concrete next action. No human outcome is recorded by the act of planning this card.
+
+**Acceptance and next action (2026-12-02):** Accept applies only to this finite-supply prototype. Propose a separately approved optional production-supply/integration task: decide which existing supply sources may offer stones and their quantity/budget policy, then reuse the existing pickup, stack and throw paths. Its closed scope must include deterministic source/budget tests, no grants or refills on Continue, compatible committed inventory and a tool-free mandatory-exit regression. The supply policy is an unresolved owner decision; no generator, drop rate, starting grant, new branch for implementation or production rollout is activated by this closeout.
 
 ---
 
