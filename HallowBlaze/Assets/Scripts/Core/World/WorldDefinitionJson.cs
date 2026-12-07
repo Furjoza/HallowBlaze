@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
@@ -19,6 +20,33 @@ namespace HallowBlaze.Core.World
                 MissingMemberHandling = MissingMemberHandling.Error,
                 NullValueHandling = NullValueHandling.Include
             };
+
+        /// <summary>Writes an immutable world in the existing format, preserving the authored order of each road's boards.</summary>
+        public static string Serialize(WorldDefinition world)
+        {
+            if (world == null) throw new ArgumentNullException(nameof(world));
+            var dto = new WorldDefinitionDto
+            {
+                WorldDefinitionId = world.WorldDefinitionId, Version = world.Version,
+                StartNodeId = world.StartNodeId, GoalNodeId = world.GoalNodeId,
+                Nodes = world.Nodes.Select(node => new WorldNodeDto
+                {
+                    NodeId = node.NodeId, AtlasX = node.AtlasX, AtlasY = node.AtlasY,
+                    DistanceLayer = node.DistanceLayer, PlaceKind = node.PlaceKind, BiomeFamilyKey = node.BiomeFamily
+                }).ToList(),
+                Edges = world.Edges.Select(edge => new WorldEdgeDto
+                {
+                    EdgeId = edge.EdgeId, FromNodeId = edge.FromNodeId, ToNodeId = edge.ToNodeId,
+                    Direction = edge.WorldDirection, ClueKey = edge.ClueKey,
+                    Segments = edge.Segments.Select(segment => new RouteSegmentDto
+                    {
+                        SegmentId = segment.SegmentId, GenerationConfigurationId = segment.GenerationConfigurationId,
+                        GenerationVersion = segment.GenerationVersion
+                    }).ToList()
+                }).ToList()
+            };
+            return JsonConvert.SerializeObject(dto, Formatting.Indented, SerializerSettings);
+        }
 
         /// <summary>
         /// Reads one complete JSON document and creates a pure world definition.

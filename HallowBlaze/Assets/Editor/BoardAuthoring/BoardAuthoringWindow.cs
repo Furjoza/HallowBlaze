@@ -35,6 +35,7 @@ namespace HallowBlaze.Editor.BoardAuthoring
         [SerializeField] private string savedAssignmentFingerprint = "";
         [SerializeField] private string savedDetails = "";
         [SerializeField] private bool bindingSavePending;
+        [SerializeField] private bool sketchTargetPending;
         [SerializeField] private bool libraryVisible;
         private IReadOnlyList<BoardSavedDraft> savedBoards = Array.Empty<BoardSavedDraft>();
         private IReadOnlyList<string> libraryDiagnostics = Array.Empty<string>();
@@ -89,6 +90,35 @@ namespace HallowBlaze.Editor.BoardAuthoring
 
         [MenuItem("HallowBlaze/Authoring/Board Editor")]
         private static void OpenWindow() => GetWindow<BoardAuthoringWindow>("Board Editor").Show();
+
+        internal static void OpenSketchTarget(string worldJson, string segmentId)
+        {
+            RequireSketchTargetAvailable();
+            var window = GetWindow<BoardAuthoringWindow>("Board Editor");
+            if (!window.TryTargetSketch(worldJson, segmentId, window.AskDecision, window.SaveFromDialog)) return;
+            window.Show();
+        }
+
+        internal bool TryTargetSketch(string worldJson, string segmentId, Func<BoardDocumentDecision> decide, Func<bool> save = null)
+        {
+            RequireSketchTargetAvailable();
+            var candidate = new BoardAssignmentPanel();
+            candidate.SelectSketchTarget(worldJson, segmentId);
+            if (!ResolveDirty(decide, save)) return false;
+            assignmentPanel = candidate;
+            sketchTargetPending = document == null;
+            savedAssignmentPath = savedAssignmentFingerprint = "";
+            bindingSavePending = document != null;
+            if (store != null && Directory.Exists(draftRoot)) ReloadLibrary();
+            RefreshDocument();
+            return true;
+        }
+
+        private static void RequireSketchTargetAvailable()
+        {
+            if (BoardTestPlayLauncher.HasRecovery || BoardAuthoringTestContext.IsRequested || EditorApplication.isPlayingOrWillChangePlaymode)
+                throw new InvalidOperationException("Stop the current Play Mode session before targeting a sketch board.");
+        }
 
         private void OnEnable()
         {
@@ -210,7 +240,8 @@ namespace HallowBlaze.Editor.BoardAuthoring
                 boardName = templateId;
                 savedAssignmentPath = savedAssignmentFingerprint = "";
                 savedDetails = "";
-                bindingSavePending = false;
+                bindingSavePending = sketchTargetPending;
+                sketchTargetPending = false;
                 ResetView();
                 return true;
             }
@@ -229,10 +260,11 @@ namespace HallowBlaze.Editor.BoardAuthoring
                 document = candidate;
                 variantId = candidate.Snapshot()["variants"][0]["id"].Value<string>();
                 boardName = Path.GetFileNameWithoutExtension(path);
-                assignmentPanel = new BoardAssignmentPanel();
+                if (!sketchTargetPending) assignmentPanel = new BoardAssignmentPanel();
                 savedAssignmentPath = savedAssignmentFingerprint = "";
                 savedDetails = CaptureDetails().ToString(Formatting.None);
-                bindingSavePending = false;
+                bindingSavePending = sketchTargetPending;
+                sketchTargetPending = false;
                 ResetView();
                 return true;
             }
@@ -334,14 +366,16 @@ namespace HallowBlaze.Editor.BoardAuthoring
                 JsonUtility.FromJsonOverwrite(JsonUtility.ToJson(assignmentPanel), panel);
                 BoardTemplateDocument binding = null;
                 BoardAssignment assignment = null;
-                if (entry.AssignmentPath != null)
+                if (entry.AssignmentPath != null && (!sketchTargetPending || entry.Assignment?.SegmentId == panel.SegmentId))
                 {
                     var template = BoardTemplateJson.ReadCompatible(candidate.ToJson(), OrdinaryBoardContent.CreateAuthoringCatalog());
                     binding = store.OpenAssignment(entry.AssignmentPath, panel.World, template);
                     assignment = BoardAssignment.Read(binding.ToJson(), panel.World, template);
+                    if (sketchTargetPending && assignment.SegmentId != panel.SegmentId)
+                        throw new IOException("Saved assignment changed since the library was listed; refresh and retry.");
                     panel.Select(assignment);
                 }
-                else panel.ClearTarget();
+                else if (!sketchTargetPending) panel.ClearTarget();
                 if (!ResolveDirty(decide, save)) return false;
                 if (candidate.FileFingerprint != store.CaptureFingerprint(entry.Path) || binding != null && binding.FileFingerprint != store.CaptureFingerprint(entry.AssignmentPath))
                     throw new IOException("Saved board or assignment changed during navigation; refresh the library and retry.");
@@ -351,7 +385,8 @@ namespace HallowBlaze.Editor.BoardAuthoring
                 boardName = entry.Name;
                 savedAssignmentPath = binding?.SourcePath ?? "";
                 savedAssignmentFingerprint = binding?.FileFingerprint ?? "";
-                bindingSavePending = false;
+                bindingSavePending = sketchTargetPending && binding == null;
+                sketchTargetPending = false;
                 savedDetails = CaptureDetails().ToString(Formatting.None);
                 ResetView();
                 return true;
@@ -674,6 +709,8 @@ namespace HallowBlaze.Editor.BoardAuthoring
                 bindingSavePending = false;
                 generationDay = day;
                 variantId = "base";
+                bindingSavePending = sketchTargetPending;
+                sketchTargetPending = false;
                 ResetView();
                 return true;
             }

@@ -7995,6 +7995,25 @@ review passed on 2026-11-12. No runtime change or new Unity/manual test result i
 
 **Wymagany handoff:** Ten-day edge graph with route display names/stable IDs and biome references, stable segment registry, pacing table with segment/turn/minute totals, and rationale for every branch.
 
+### M8.1a - Route sketch editor
+
+**Status:** `Done` (technical acceptance, 2026-12-04; owner usability acceptance, 2026-12-07). The editor and one-road sandbox trial passed focused checks and independent review. M8.1 remains `Planned`; neither the campaign gate nor the playtest decision changes.
+**Baseline:** `D:/Repos/HallowBlaze`, `M8/6/JourneyFinale`, `9b78e17176e6771b8a85ea6029ebbffdbf6024d9`, clean before work.
+
+**Closed writes:** `Assets/Editor/BoardAuthoring/RouteSketch.cs`, `RouteSketchWindow.cs` in the same directory, `Assets/Tests/EditMode/RouteSketchTests.cs`, and the Unity-generated `.meta` companions; existing `BoardDocumentStore.cs`, `BoardAssignmentPanel.cs`, `BoardAuthoringWindow.cs`, and `BoardTestPlayLauncher.cs` in `Assets/Editor/BoardAuthoring/`; `Assets/Scripts/Core/World/WorldDefinitionJson.cs`; this roadmap. No other source, asset, settings or save changes. The launcher change is limited to distinguishing saved artifacts for other world identities during its existing single-road preflight.
+
+**Acceptance:** In an Editor window, copy the current world, see directed roads in atlas coordinates, add and move nodes, connect them, and add, move or remove ordered segments of one road. Names are editor labels, not stable identities. Keep at least one segment per road. Set a draft goal and compare two explicit paths from a chosen origin to that goal, reporting road and board counts separately. Show the existing graph validator's diagnostics. Save and reopen a versioned external sketch using the protected authoring store, not a player save or a publication. Hand the detached world and selected segment to the existing Board Editor for assignments without changing the production loader.
+
+**Draft boundaries:** Saving modified content creates a new file without overwriting an earlier revision. Revisions retain draft and element IDs; single-road sandbox assignments are scoped to the exact world content and are not carried to an edited graph. Display-label-only edits do not change the sandbox target.
+
+**Usability follow-up:** Remove one selected direction without deleting its reverse. Trim affected path comparisons at the removed road. Zoom around the pointer, pan, and fit the map; render and select opposite directions separately. Empty comparisons show `Not selected`.
+
+**Verification:** The disposable sketch beyond Radio Tower round-tripped with stable IDs, segment order, diagnostics, and path totals of two roads and two versus three boards. One road ran through the existing sandbox. The final focused sketch fixture passed all seven tests, including deletion and canvas hit testing; independent review passed. Publish only the scoped editor changes, not local sketch files.
+
+### M8.1b - Multi-road sketch sandbox
+
+**Status:** `Planned`, not authorized by M8.1a. M6.10 can test a single supported road with an exact saved assignment and stops on its arrival. Following a selected multi-road path from a sketch, including the prototype landmark when applicable, needs separate preflight and lifecycle scope. Do not expand production loading to test drafts.
+
 ---
 
 ## `M8.2` — Dwa biomy różniące się regułą
