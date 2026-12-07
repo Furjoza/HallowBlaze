@@ -1,12 +1,17 @@
 using System;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using HallowBlaze.Core.Persistence;
 using HallowBlaze.Core.Persistence.Dto;
 using HallowBlaze.Core.Persistence.Mapping;
+using HallowBlaze.Core.Persistence.Storage;
+using HallowBlaze.Core.Generation;
 using HallowBlaze.Core.State;
 using HallowBlaze.Core.Session;
 using HallowBlaze.Core.Random;
+using HallowBlaze.Core.World;
+using HallowBlaze.Presentation.Runtime;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
@@ -16,6 +21,104 @@ namespace HallowBlaze.Tests.EditMode
 {
     public sealed class PersistenceDtoTests
     {
+        /// <summary>The real travel service checkpoints new version 7 legs, but imported RNG retains legacy/1 without receiving stones.</summary>
+        [TestCase(false)]
+        [TestCase(true)]
+        public void GroundStoneRouteStartPersistsNewOrRetainedGenerationWithoutGrants(bool legacyRandom)
+        {
+            string worldJson = File.ReadAllText(Path.Combine(UnityEngine.Application.dataPath, "GameData/World/prototype-world.json"));
+            WorldDefinition world = WorldDefinitionJson.Deserialize(worldJson);
+            InventoryContent content = GroundPickupContent.Load();
+            var configuration = new RunStateConfiguration(100, 100, 0, world.StartNodeId, inventoryContent: content);
+            RunState run = legacyRandom ? new RunState("stone-route", 512, configuration,
+                RunState.LegacyRandomAlgorithmId, RunState.LegacyRandomAlgorithmVersion) : new RunState("stone-route", 512, configuration);
+            var session = new GameSession(new ProfileState("stone-route-profile", world.WorldDefinitionId, world.Version));
+            session.ContinueRun(run);
+            string root = Path.Combine(Path.GetTempPath(), "HB-M512-route-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var store = new FileSystemSaveStore(root, inventoryContent: content);
+                Assert.That(new RouteTravelService(session, world, store).StartRoute("road.shelter-warm-up").IsSuccess, Is.True);
+                RunState saved = store.LoadRun().Data;
+                Assert.That(saved.ActiveLeg.Segments.All(segment => segment.GenerationConfigurationId == (legacyRandom ? "legacy.board.v1" : "ordinary.board.v1") &&
+                    segment.GenerationVersion == (legacyRandom ? 1 : 7)), Is.True);
+                BoardAddress address = BoardAddressFactory.Create(saved, world);
+                Assert.That(address, Is.EqualTo(BoardAddressFactory.Create(run, world)));
+                Assert.That(saved.Inventory.Placements, Is.Empty);
+                if (!legacyRandom)
+                {
+                    var manifest = new JObject
+                    {
+                        ["schemaVersion"] = 1, ["publicationId"] = "stone-route-publication", ["publicationVersion"] = 1,
+                        ["worldDefinitionId"] = world.WorldDefinitionId, ["worldVersion"] = world.Version,
+                        ["edgeId"] = "road.shelter-warm-up", ["sources"] = new JArray()
+                    };
+                    BoardPoolPublication publication = BoardPoolPublication.Read(worldJson, manifest.ToString(), Array.Empty<string>(), OrdinaryBoardContent.CreateAuthoringCatalog());
+                    RouteBoardPlan plan = publication.Select(saved.RunId, saved.RunSeed, saved.ActiveLeg);
+                    Assert.That(plan.Selections, Is.Empty);
+                    saved.PinBoardPlan(plan);
+                    Assert.That(publication.Resolve(saved, address), Is.Null);
+                    Assert.That(saved.Inventory.Placements, Is.Empty);
+                }
+            }
+            finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+        }
+
+        /// <summary>The former one-board Day 1 opening retains its exact saved identity after publication of version 7.</summary>
+        [TestCase(1)]
+        [TestCase(2)]
+        [TestCase(3)]
+        public void GroundStonePublicationRetainsHistoricalSingleBoardOpening(int version)
+        {
+            WorldDefinition world = WorldDefinitionJson.Deserialize(File.ReadAllText(Path.Combine(UnityEngine.Application.dataPath, "GameData/World/prototype-world.json")));
+            var run = new RunState("old-opening", 512, new RunStateConfiguration(100, 100, 0, world.StartNodeId));
+            run.StartLeg("road.shelter-warm-up", world.StartNodeId, "forest.start", new[]
+            {
+                new RouteSegmentState("segment.shelter-warm-up.day1", "ordinary.board.v1", version)
+            });
+            BoardAddress saved = BoardAddressFactory.CreateFromState(run);
+            RunState restored = PersistenceJsonSerializer.DeserializeRun(PersistenceJsonSerializer.SerializeRun(run), GroundPickupContent.Load());
+            Assert.That(BoardAddressFactory.Create(restored, world), Is.EqualTo(saved));
+            Assert.That(restored.Inventory.Placements, Is.Empty);
+        }
+
+        /// <summary>New roads publish version 7 while Continue retains saved layouts, stone identities, quantities and allocation without refills.</summary>
+        [TestCase(1)]
+        [TestCase(2)]
+        [TestCase(3)]
+        [TestCase(4)]
+        [TestCase(5)]
+        [TestCase(6)]
+        [TestCase(7)]
+        public void GroundStonePublicationRetainsSavedGenerationAndInventory(int version)
+        {
+            WorldDefinition world = WorldDefinitionJson.Deserialize(File.ReadAllText(Path.Combine(UnityEngine.Application.dataPath, "GameData/World/prototype-world.json")));
+            Assert.That(world.Edges.SelectMany(edge => edge.Segments).Where(segment => segment.GenerationConfigurationId == "ordinary.board.v1")
+                .All(segment => segment.GenerationVersion == 7), Is.True);
+            foreach (string edgeId in new[] { "road.shelter-warm-up", "road.start-west-trail" })
+            {
+                WorldEdgeDefinition edge = world.Edges.Single(candidate => candidate.EdgeId == edgeId);
+                InventoryContent content = GroundPickupContent.Load();
+                var run = new RunState("stone-continue", 512, new RunStateConfiguration(100, 100, 0, edge.FromNodeId, inventoryContent: content));
+                run.RestoreInventoryState(content, 9, new[]
+                {
+                    new InventoryPlacement(new ItemInstanceState("saved.pocket", StoneItemContent.DefinitionId, 2), InventoryContainer.LeftPocket),
+                    new InventoryPlacement(new ItemInstanceState("saved.bag", StoneItemContent.DefinitionId, 4), InventoryContainer.MainGrid)
+                }, 12);
+                run.StartLeg(edge.EdgeId, edge.FromNodeId, edge.ToNodeId,
+                    edge.Segments.Select(segment => new RouteSegmentState(segment.SegmentId, segment.GenerationConfigurationId, version)));
+                BoardAddress saved = BoardAddressFactory.CreateFromState(run);
+                string json = PersistenceJsonSerializer.SerializeRun(run);
+                RunState restored = PersistenceJsonSerializer.DeserializeRun(json, content);
+                Assert.That(BoardAddressFactory.Create(restored, world), Is.EqualTo(saved));
+                Assert.That(restored.Inventory.GetPocketItem(InventoryContainer.LeftPocket).Quantity, Is.EqualTo(2));
+                Assert.That(restored.Inventory.GetMainGridItem(0, 0).Quantity, Is.EqualTo(4));
+                Assert.That(restored.InventoryRevision, Is.EqualTo(9));
+                Assert.That(restored.ItemSplitSequence, Is.EqualTo(12));
+                Assert.That(PersistenceJsonSerializer.SerializeRun(restored), Is.EqualTo(json));
+            }
+        }
+
         [TestCase("checkpoint")]
         [TestCase("pending")]
         [TestCase("consumed")]

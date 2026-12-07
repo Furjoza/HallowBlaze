@@ -119,7 +119,7 @@ namespace HallowBlaze.Core.Generation
             }
             foreach (RouteSegmentDefinition segment in edge.Segments)
                 if (!sources.ContainsKey(segment.SegmentId) && (segment.GenerationConfigurationId != OrdinaryBoardGenerator.ConfigurationId ||
-                    segment.GenerationVersion < 1 || segment.GenerationVersion > 6))
+                    segment.GenerationVersion < 1 || segment.GenerationVersion > 7))
                     throw new ArgumentException("Unsupported unassigned generator: " + segment.SegmentId);
             manifest = (JObject)data.DeepClone();
             manifest["sources"] = new JArray(normalized.OfType<JObject>().OrderBy(row => (string)row["segmentId"], StringComparer.Ordinal));

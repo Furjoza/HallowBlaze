@@ -847,6 +847,23 @@ isolated inaudible landing. The initial incorrect prediction and later hints rem
 the evidence, not blind success. This verdict closes M5.11 only; normal-run supply and production
 integration still require a separately approved policy and implementation scope.
 
+**Owner normal-game supply decision (2026-12-02), M5.12:** Stones are ordinary ground items,
+placed on generated boards through the same item-placement and explicit pickup flow as food.
+They are not pushable boulders, food rewards, tool charges or an automatic starting allowance.
+Use the existing `Use now` / `Store` / `Leave`, one-stone throw and stone-only stack rules.
+Keep the existing food/medical supply bands; stone placement must not replace guaranteed food.
+Carried quantities still survive ordinary transitions and Continue without refills. New supply
+uses a new generation version; saved older board identities retain their published placement.
+The following prototype-only distribution restriction records the M5.8-M5.11 boundary;
+this explicit M5.12 decision now authorizes ordinary ground supply, not a new loot subsystem.
+M5.12 implementation (2026-12-03) publishes `ordinary.board.v1/7` for new ordinary route
+segments. Its separate `stones` budget is `0..2` initially observable single-stone pickups per
+board, including the opening; food and medical bands/rewards are not reduced. Retry/fallback
+outputs obey the same requested bands. The ground view is a small nonblocking pebble, not a
+pushable boulder. Saved ordinary versions `1..6`, the historical single-board opening and
+imported legacy RNG retain their address, seed and placement algorithm. Committed carried
+stock is restored as saved, never topped up. Run schema `9` and profile schema `2` are unchanged.
+
 - A stone lands on an empty walkable cell other than the player's cell, at Manhattan distance
 	at most `3`. Intermediate obstacles do not block the throw. Occupied, obstructed, missing,
 	nonwalkable and out-of-bounds landing cells reject without cost.

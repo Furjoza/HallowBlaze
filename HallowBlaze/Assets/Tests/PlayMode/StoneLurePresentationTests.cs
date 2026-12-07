@@ -6,7 +6,11 @@ using System.Linq;
 using System.Threading;
 using HallowBlaze.Core.Board.Primitives;
 using HallowBlaze.Core.Board.State;
+using HallowBlaze.Core.Generation;
+using HallowBlaze.Core.Generation.Pipeline;
+using HallowBlaze.Core.World;
 using HallowBlaze.Core.Persistence;
+using HallowBlaze.Core.Persistence.Storage;
 using HallowBlaze.Core.Session;
 using HallowBlaze.Core.State;
 using HallowBlaze.Core.Turns.Contracts;
@@ -27,6 +31,283 @@ namespace HallowBlaze.Tests.PlayMode
     /// <summary>Exercises the shared stone target UI through the sole production coordinator, including lifecycle and real raster evidence.</summary>
     public sealed class StoneLurePresentationTests
     {
+        /// <summary>The actual ordinary-board stone renders visible pixels inside desktop and portrait board bounds.</summary>
+        [UnityTest]
+        public IEnumerator OrdinaryStoneRendersOnDesktopAndPortrait()
+        {
+            Assert.That(SystemInfo.graphicsDeviceType, Is.Not.EqualTo(UnityEngine.Rendering.GraphicsDeviceType.Null));
+            using (var fixture = StonePresentationFixture.OrdinaryWithStones())
+            {
+                BoardEntityState stone = fixture.Runtime.BoardState.GetEntities().First(entity => entity.Definition.ContentId == StoneItemContent.DefinitionId);
+                SpriteRenderer renderer = fixture.Runtime.Views[stone.Id].GetComponent<SpriteRenderer>();
+                foreach (Vector2Int size in new[] { new Vector2Int(1280, 720), new Vector2Int(360, 640) })
+                {
+                    var target = new RenderTexture(size.x, size.y, 24);
+                    var pixels = new Texture2D(size.x, size.y, TextureFormat.RGB24, false);
+                    RenderTexture previous = RenderTexture.active;
+                    fixture.Camera.targetTexture = target;
+                    fixture.Camera.aspect = (float)size.x / size.y;
+                    fixture.Camera.orthographicSize = Mathf.Max(5.3f, 4.5f / fixture.Camera.aspect);
+                    try
+                    {
+                        Vector3 low = fixture.Camera.WorldToViewportPoint(renderer.bounds.min), high = fixture.Camera.WorldToViewportPoint(renderer.bounds.max);
+                        Assert.That(low.x, Is.GreaterThanOrEqualTo(0)); Assert.That(high.x, Is.LessThanOrEqualTo(1));
+                        Assert.That(low.y, Is.GreaterThanOrEqualTo(0)); Assert.That(high.y, Is.LessThanOrEqualTo(1));
+                        yield return null;
+                        fixture.Camera.Render(); RenderTexture.active = target;
+                        pixels.ReadPixels(new Rect(0, 0, size.x, size.y), 0, 0); pixels.Apply();
+                        Color32[] visible = pixels.GetPixels32();
+                        File.WriteAllBytes(Path.Combine(Path.GetTempPath(), "HB-M512-ordinary-" + size.x + "x" + size.y + ".png"), pixels.EncodeToPNG());
+                        renderer.enabled = false;
+                        fixture.Camera.Render();
+                        pixels.ReadPixels(new Rect(0, 0, size.x, size.y), 0, 0); pixels.Apply();
+                        Color32[] hidden = pixels.GetPixels32();
+                        int changed = 0;
+                        for (int index = 0; index < visible.Length; index++)
+                            if (!visible[index].Equals(hidden[index])) changed++;
+                        Assert.That(changed, Is.GreaterThan(6), "Invisible ordinary stone at " + size);
+                    }
+                    finally
+                    {
+                        renderer.enabled = true;
+                        fixture.Camera.targetTexture = null; RenderTexture.active = previous;
+                        Object.Destroy(pixels); target.Release(); Object.Destroy(target);
+                    }
+                }
+            }
+        }
+
+        /// <summary>A larger valid ground pile on a production board partially fills the named stack and retains the exact excess.</summary>
+        [UnityTest]
+        public IEnumerator OrdinaryStonePartialStoreKeepsTheGroundIdentity()
+        {
+            using (var fixture = StonePresentationFixture.OrdinaryWithStones())
+            {
+                BoardEntityState stone = fixture.Runtime.BoardState.GetEntities().First(entity => entity.Definition.ContentId == StoneItemContent.DefinitionId);
+                BoardState board = fixture.Runtime.BoardState;
+                Assert.That(board.TryGetGroundItem(stone.Id, out GroundItemState initial), Is.True);
+                Assert.That(initial.Quantity, Is.EqualTo(1));
+                Assert.That(board.TryRemove(stone.Id), Is.True);
+                Assert.That(board.TryAdd(stone), Is.True);
+                Assert.That(board.TryBindGroundItem(new GroundItemState(stone.Id, initial.InstanceId, initial.DefinitionId, 3)), Is.True);
+                fixture.Run.RestoreInventoryState(GroundPickupContent.Load(), 0, new[]
+                {
+                    new InventoryPlacement(new ItemInstanceState("nearly.full", StoneItemContent.DefinitionId, 4), InventoryContainer.LeftPocket)
+                });
+                yield return fixture.TravelTo(stone.Position, true);
+                Assert.That(fixture.Presenter.PickupDisplay.SelectPlacement(InventoryLayoutEntry.LeftPocket), Is.True);
+                var stored = fixture.Presenter.PickupDisplay.ConfirmAsync(GroundPickupChoice.Store);
+                while (!stored.IsCompleted) yield return null;
+                Assert.That(stored.Result.Status, Is.EqualTo(CommandSubmissionStatus.Presented));
+                Assert.That(fixture.Run.Inventory.GetPocketItem(InventoryContainer.LeftPocket).Quantity, Is.EqualTo(5));
+                Assert.That(fixture.Run.Inventory.GetPocketItem(InventoryContainer.LeftPocket).InstanceId, Is.EqualTo("nearly.full"));
+                Assert.That(board.TryGetGroundItem(stone.Id, out GroundItemState remainder), Is.True);
+                Assert.That(remainder.InstanceId, Is.EqualTo(initial.InstanceId));
+                Assert.That(remainder.Quantity, Is.EqualTo(2));
+                Assert.That(fixture.Runtime.Views[stone.Id].activeInHierarchy, Is.True);
+                Assert.That(fixture.Run.Inventory.Placements.Sum(placement => placement.Item.Quantity) + remainder.Quantity, Is.EqualTo(7));
+            }
+        }
+
+        /// <summary>A collected stone committed at the next board boundary survives real storage and runtime reconstruction without grants.</summary>
+        [UnityTest]
+        public IEnumerator OrdinaryStoneContinuePreservesCommittedStockWithoutRefill()
+        {
+            string root = Path.Combine(Path.GetTempPath(), "HB-M512-continue-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var store = new FileSystemSaveStore(root, inventoryContent: GroundPickupContent.Load());
+                BoardAddress address;
+                string inventoryId;
+                string checkpoint;
+                using (var fixture = StonePresentationFixture.OrdinaryWithStones())
+                {
+                    BoardEntityState stone = fixture.Runtime.BoardState.GetEntities().First(entity => entity.Definition.ContentId == StoneItemContent.DefinitionId);
+                    yield return fixture.TravelTo(stone.Position, true);
+                    Assert.That(fixture.Presenter.PickupDisplay.SelectPlacement(InventoryLayoutEntry.RightPocket), Is.True);
+                    var stored = fixture.Presenter.PickupDisplay.ConfirmAsync(GroundPickupChoice.Store);
+                    while (!stored.IsCompleted) yield return null;
+                    Assert.That(stored.Result.Status, Is.EqualTo(CommandSubmissionStatus.Presented));
+                    inventoryId = fixture.Run.Inventory.GetPocketItem(InventoryContainer.RightPocket).InstanceId;
+                    yield return fixture.TravelTo(fixture.Runtime.BoardState.GetEntities().Single(entity => entity.Definition.Traits.IsExit).Position);
+                    Assert.That(fixture.Events.OfType<ExitReachedEvent>().Count(), Is.EqualTo(1));
+                    ActiveRouteLegState leg = fixture.Run.ActiveLeg;
+                    Assert.That(fixture.Run.TryConsumeIntro(leg.LegId), Is.True);
+                    Assert.That(fixture.Run.TryAdvanceSegment(leg.LegId, leg.CurrentSegment.SegmentId), Is.True);
+                    address = BoardAddressFactory.CreateFromState(fixture.Run);
+                    checkpoint = PersistenceJsonSerializer.SerializeRun(fixture.Run);
+                    Assert.That(store.SaveRun(fixture.Run).IsSuccess, Is.True);
+                }
+                Assert.That(Path.GetFullPath(root), Does.StartWith(Path.GetFullPath(Path.GetTempPath())));
+                RunState saved = store.LoadRun().Data;
+                using (var continued = new StonePresentationFixture(ordinary: true, continued: saved))
+                {
+                    Assert.That(continued.Runtime.Request.Address, Is.EqualTo(address));
+                    Assert.That(continued.Run.ActiveLeg.SegmentIndex, Is.EqualTo(1));
+                    Assert.That(continued.Run.Inventory.Placements.Sum(placement => placement.Item.Quantity), Is.EqualTo(1));
+                    Assert.That(continued.Run.Inventory.GetPocketItem(InventoryContainer.RightPocket).InstanceId, Is.EqualTo(inventoryId));
+                    Assert.That(PersistenceJsonSerializer.SerializeRun(continued.Run), Is.EqualTo(checkpoint));
+                    Assert.That(continued.Run.ToolSlots.All(slot => slot.Instance == null), Is.True);
+                }
+            }
+            finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+        }
+
+        /// <summary>Ordinary ground stones use the real free cancel, paid Leave, explicit Store and finite pocket throw workflow.</summary>
+        [UnityTest]
+        public IEnumerator OrdinaryStoneCancelLeaveStoreAndThrow([Values(false, true)] bool animations)
+        {
+            using (var fixture = StonePresentationFixture.OrdinaryWithStones(animations))
+            {
+                BoardEntityState stone = fixture.Runtime.BoardState.GetEntities().First(entity => entity.Definition.ContentId == StoneItemContent.DefinitionId);
+                yield return fixture.TravelTo(stone.Position, true);
+                var pickup = fixture.Presenter.PickupDisplay;
+                string identity = pickup.Option.Item.InstanceId;
+                string before = PersistenceJsonSerializer.SerializeRun(fixture.Run);
+                Assert.That(fixture.Runtime.BoardState.TryGetEntity(fixture.Runtime.PlayerId, out BoardEntityState player), Is.True);
+                GridPosition previous = player.Position;
+                Assert.That(pickup.Cancel(), Is.True);
+                yield return null;
+                Assert.That(PersistenceJsonSerializer.SerializeRun(fixture.Run), Is.EqualTo(before));
+                yield return fixture.TravelTo(stone.Position, true);
+                int satiety = fixture.Run.Satiety;
+                var leave = pickup.ConfirmAsync(GroundPickupChoice.Leave);
+                while (!leave.IsCompleted) yield return null;
+                Assert.That(leave.Result.Status, Is.EqualTo(CommandSubmissionStatus.Presented));
+                Assert.That(fixture.Run.Satiety, Is.EqualTo(satiety - 1));
+                Assert.That(fixture.Runtime.BoardState.TryGetGroundItem(stone.Id, out GroundItemState left), Is.True);
+                Assert.That(left.InstanceId, Is.EqualTo(identity));
+                Assert.That(left.Quantity, Is.EqualTo(1));
+                Assert.That(fixture.Run.Inventory.Placements, Is.Empty);
+                yield return fixture.TravelTo(previous);
+                yield return fixture.TravelTo(stone.Position, true);
+                Assert.That(pickup.Option.Item.InstanceId, Is.EqualTo(identity));
+                Assert.That(pickup.SelectPlacement(InventoryLayoutEntry.LeftPocket), Is.True);
+                var store = pickup.ConfirmAsync(GroundPickupChoice.Store);
+                while (!store.IsCompleted) yield return null;
+                Assert.That(store.Result.Status, Is.EqualTo(CommandSubmissionStatus.Presented));
+                Assert.That(fixture.Run.Inventory.GetPocketItem(InventoryContainer.LeftPocket).InstanceId, Is.EqualTo(identity));
+                Assert.That(fixture.Run.Inventory.GetPocketItem(InventoryContainer.LeftPocket).Quantity, Is.EqualTo(1));
+                Assert.That(fixture.Runtime.BoardState.TryGetGroundItem(stone.Id, out _), Is.False);
+                Assert.That(fixture.Runtime.Views[stone.Id].activeSelf, Is.False);
+                Assert.That(fixture.Presenter.StoneAim.TryOpenPocket(InventoryLayoutEntry.LeftPocket), Is.True);
+                fixture.ChooseLegalStoneTarget();
+                satiety = fixture.Run.Satiety;
+                int resolved = fixture.Presenter.Coordinator.ResolutionCount;
+                var thrown = fixture.Presenter.StoneAim.ConfirmAsync();
+                while (!thrown.IsCompleted) yield return null;
+                Assert.That(thrown.Result.Status, Is.EqualTo(CommandSubmissionStatus.Presented));
+                Assert.That(fixture.Run.Inventory.Placements, Is.Empty);
+                Assert.That(fixture.Run.Satiety, Is.EqualTo(satiety - 1));
+                Assert.That(fixture.Presenter.Coordinator.ResolutionCount, Is.EqualTo(resolved + 1));
+                Assert.That(fixture.Events.OfType<StoneThrownEvent>().Count(), Is.EqualTo(1));
+                Assert.That(fixture.Diagnostics, Is.Empty);
+            }
+        }
+
+        /// <summary>Store fills only the selected existing pile; full and stale decisions leave the next ordinary pickup untouched.</summary>
+        [UnityTest]
+        public IEnumerator OrdinaryStoneMergesOnlyIntoNamedPileAndRejectsStalePreview()
+        {
+            using (var fixture = StonePresentationFixture.OrdinaryWithStones(minimum: 2))
+            {
+                fixture.Run.RestoreInventoryState(GroundPickupContent.Load(), 0, new[]
+                {
+                    new InventoryPlacement(new ItemInstanceState("existing.pile", StoneItemContent.DefinitionId, 4), InventoryContainer.LeftPocket)
+                });
+                BoardEntityState[] stones = fixture.Runtime.BoardState.GetEntities().Where(entity => entity.Definition.ContentId == StoneItemContent.DefinitionId).ToArray();
+                yield return fixture.TravelTo(stones[0].Position, true);
+                Assert.That(fixture.Presenter.PickupDisplay.SelectPlacement(InventoryLayoutEntry.LeftPocket), Is.True);
+                var stored = fixture.Presenter.PickupDisplay.ConfirmAsync(GroundPickupChoice.Store);
+                while (!stored.IsCompleted) yield return null;
+                Assert.That(stored.Result.Status, Is.EqualTo(CommandSubmissionStatus.Presented));
+                Assert.That(fixture.Run.Inventory.GetPocketItem(InventoryContainer.LeftPocket).InstanceId, Is.EqualTo("existing.pile"));
+                Assert.That(fixture.Run.Inventory.GetPocketItem(InventoryContainer.LeftPocket).Quantity, Is.EqualTo(5));
+                yield return fixture.TravelTo(stones[1].Position, true);
+                var pickup = fixture.Presenter.PickupDisplay;
+                string identity = pickup.Option.Item.InstanceId;
+                Assert.That(pickup.SelectPlacement(InventoryLayoutEntry.LeftPocket), Is.False);
+                Assert.That(pickup.SelectPlacement(InventoryLayoutEntry.RightPocket), Is.True);
+                Assert.That(fixture.Run.TryCommitInventory(fixture.Run.InventoryRevision, fixture.Run.Inventory.Placements, out _), Is.True);
+                string before = PersistenceJsonSerializer.SerializeRun(fixture.Run);
+                var stale = pickup.ConfirmAsync(GroundPickupChoice.Store);
+                while (!stale.IsCompleted) yield return null;
+                Assert.That(stale.Result.Status, Is.EqualTo(CommandSubmissionStatus.Rejected));
+                Assert.That(PersistenceJsonSerializer.SerializeRun(fixture.Run), Is.EqualTo(before));
+                Assert.That(fixture.Runtime.BoardState.TryGetGroundItem(stones[1].Id, out GroundItemState retained), Is.True);
+                Assert.That(retained.InstanceId, Is.EqualTo(identity));
+                Assert.That(retained.Quantity, Is.EqualTo(1));
+                Assert.That(fixture.Runtime.Views[stones[1].Id].activeSelf, Is.True);
+            }
+        }
+
+        /// <summary>Ground Use now resolves one entry and one throw without passing through carried inventory.</summary>
+        [UnityTest]
+        public IEnumerator OrdinaryStoneGroundUseConsumesOneInTheEntryTurn()
+        {
+            using (var fixture = StonePresentationFixture.OrdinaryWithStones())
+            {
+                BoardEntityState stone = fixture.Runtime.BoardState.GetEntities().First(entity => entity.Definition.ContentId == StoneItemContent.DefinitionId);
+                yield return fixture.TravelTo(stone.Position, true);
+                Assert.That(fixture.Presenter.StoneAim.TryOpenGround(), Is.True);
+                fixture.ChooseLegalStoneTarget();
+                int satiety = fixture.Run.Satiety, resolutions = fixture.Presenter.Coordinator.ResolutionCount;
+                var used = fixture.Presenter.StoneAim.ConfirmAsync();
+                while (!used.IsCompleted) yield return null;
+                Assert.That(used.Result.Status, Is.EqualTo(CommandSubmissionStatus.Presented));
+                Assert.That(fixture.Run.Satiety, Is.EqualTo(satiety - 1));
+                Assert.That(fixture.Presenter.Coordinator.ResolutionCount, Is.EqualTo(resolutions + 1));
+                Assert.That(fixture.Runtime.BoardState.TryGetGroundItem(stone.Id, out _), Is.False);
+                Assert.That(fixture.Run.Inventory.Placements, Is.Empty);
+                Assert.That(fixture.Events.OfType<StoneThrownEvent>().Single().Origin, Is.EqualTo(stone.Position));
+            }
+        }
+
+        /// <summary>An ordinary exit remains usable with no tools or carried stones, leaving every pickup on the ground.</summary>
+        [UnityTest]
+        public IEnumerator OrdinaryStoneSupplyIsNeverRequiredForTheExit()
+        {
+            using (var fixture = StonePresentationFixture.OrdinaryWithStones())
+            {
+                GridPosition exit = fixture.Runtime.BoardState.GetEntities().Single(entity => entity.Definition.Traits.IsExit).Position;
+                yield return fixture.TravelTo(exit);
+                Assert.That(fixture.Events.OfType<ExitReachedEvent>().Count(), Is.EqualTo(1));
+                Assert.That(fixture.Run.Inventory.Placements, Is.Empty);
+                Assert.That(fixture.Events.OfType<StoneThrownEvent>(), Is.Empty);
+                Assert.That(fixture.Diagnostics, Is.Empty);
+            }
+        }
+
+        /// <summary>Real generated boards bind one stone per small nonblocking view and never grant carried stock on entry.</summary>
+        [UnityTest]
+        public IEnumerator OrdinaryGeneratedStonesUseCollectibleViewsWithoutInventoryGrants()
+        {
+            int seen = 0;
+            for (int seed = 0; seed < 8; seed++)
+            {
+                using (var fixture = new StonePresentationFixture(ordinary: true, seed: seed))
+                {
+                    Assert.That(fixture.Run.Inventory.Placements, Is.Empty, "seed=" + seed);
+                    foreach (BoardEntityState entity in fixture.Runtime.BoardState.GetEntities().Where(entity => entity.Definition.ContentId == StoneItemContent.DefinitionId))
+                    {
+                        seen++;
+                        Assert.That(fixture.Runtime.BoardState.TryGetGroundItem(entity.Id, out GroundItemState pickup), Is.True);
+                        Assert.That(pickup.Quantity, Is.EqualTo(1));
+                        Assert.That(pickup.InstanceId, Is.EqualTo(GroundItemIdentity.Create(fixture.Run, entity.Id)));
+                        GameObject view = fixture.Runtime.Views[entity.Id];
+                        Assert.That(view.GetComponentsInChildren<Collider2D>(), Is.Empty);
+                        SpriteRenderer renderer = view.GetComponent<SpriteRenderer>();
+                        Assert.That(renderer.sprite, Is.Not.Null);
+                        Assert.That(renderer.bounds.size.x, Is.InRange(0.1f, 0.31f));
+                        Assert.That(renderer.bounds.size.y, Is.InRange(0.1f, 0.31f));
+                        Assert.That(fixture.Runtime.BoardState.TryGetEntity(BoardLayer.Obstacle, entity.Position, out _), Is.False);
+                    }
+                }
+            }
+            Assert.That(seen, Is.GreaterThan(0));
+            yield return null;
+        }
+
         /// <summary>The owner-only path claims the existing external sandbox and records real events without touching a player profile.</summary>
         [UnityTest]
         public IEnumerator PlayableOwnerSandboxLogsOnlyItsExternalRun()
@@ -692,12 +973,14 @@ namespace HallowBlaze.Tests.PlayMode
         internal readonly List<GameEvent> Events = new List<GameEvent>();
         internal readonly EnemyIntentPresenter Intents;
 
-        internal StonePresentationFixture(bool animations = false, bool ground = false, bool listener = false)
+        internal StonePresentationFixture(bool animations = false, bool ground = false, bool listener = false, bool ordinary = false, int seed = 0,
+            RunState continued = null)
         {
             if (EventSystem.current == null) Objects.Add(new GameObject("Stone fixture events", typeof(EventSystem), typeof(StandaloneInputModule)));
             InventoryContent content = GroundPickupContent.Load();
-            Run = new RunState("stone-ui", 510, new RunStateConfiguration(100, 100, 0, "start", inventoryContent: content));
-            Run.RestoreInventoryState(content, 0, new[]
+            Run = continued ?? new RunState(ordinary ? "ordinary-stones" : "stone-ui", ordinary ? seed : 510,
+                new RunStateConfiguration(100, 100, 0, "start", inventoryContent: content));
+            if (!ordinary) Run.RestoreInventoryState(content, 0, new[]
             {
                 new InventoryPlacement(new ItemInstanceState("pocket", StoneItemContent.DefinitionId, 3), InventoryContainer.LeftPocket),
                 new InventoryPlacement(new ItemInstanceState("bag", StoneItemContent.DefinitionId, 3), InventoryContainer.MainGrid)
@@ -706,14 +989,40 @@ namespace HallowBlaze.Tests.PlayMode
             Camera = cameraOwner.AddComponent<Camera>(); Camera.orthographic = true; Camera.orthographicSize = 5.3f;
             Camera.transform.position = new Vector3(3.5f, 3.5f, -10); Camera.backgroundColor = new Color32(18, 24, 21, 255);
             var layout = new List<LegacyBoardView>();
-            for (int column = 0; column < 8; column++)
-                for (int row = 0; row < 8; row++) Add(layout, LegacyBoardContentKind.Floor, column, row, "Floor1");
-            Add(layout, LegacyBoardContentKind.Player, 1, 1, "Boulder");
-            Add(layout, LegacyBoardContentKind.Exit, 7, 7, "Exit");
-            if (listener) Add(layout, LegacyBoardContentKind.Listener, 4, 1, "Boulder");
-            if (ground) Add(layout, LegacyBoardContentKind.Food, 2, 1, "Boulder");
-            Runtime = LegacyBoardRuntimeComposer.Compose(new BoardRequest(Run.RunId, Run.RunSeed, Run.WorldNodeId, Run.CurrentDay,
-                Run.GetBoardSeed(), "forest", "temperate", 1), Run, new GridBounds(0, 0, 7, 7), layout);
+            if (ordinary)
+            {
+                WorldDefinition world = WorldDefinitionJson.Deserialize(File.ReadAllText(Path.Combine(Application.dataPath, "GameData/World/prototype-world.json")));
+                WorldEdgeDefinition edge = world.Edges.Single(candidate => candidate.EdgeId == "road.shelter-warm-up");
+                if (Run.ActiveLeg == null)
+                {
+                    Run.RestoreTravelState(0, edge.FromNodeId, 0, Array.Empty<TravelHistoryEntry>(), null);
+                    Run.StartLeg(edge.EdgeId, edge.FromNodeId, edge.ToNodeId,
+                        edge.Segments.Select(segment => new RouteSegmentState(segment.SegmentId, segment.GenerationConfigurationId, segment.GenerationVersion)));
+                }
+                Type managerType = AppDomain.CurrentDomain.GetAssemblies().Single(assembly => assembly.GetName().Name == "Assembly-CSharp").GetType("BoardManager", true);
+                var managerOwner = new GameObject("Production ordinary manager"); Objects.Add(managerOwner);
+                Component manager = managerOwner.AddComponent(managerType);
+#if UNITY_EDITOR
+                Component authored = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/GameManager.prefab").GetComponent(managerType);
+                foreach (string field in new[] { "floorTiles", "outerWallTiles", "wallTiles", "groundFoodTiles", "bushFoodTiles", "buriedFoodTiles", "aidTiles", "enemyTiles", "exit" })
+                    managerType.GetField(field).SetValue(manager, managerType.GetField(field).GetValue(authored));
+#endif
+                var player = new GameObject("Ordinary player", typeof(SpriteRenderer)); Objects.Add(player);
+                player.GetComponent<SpriteRenderer>().sprite = Sprite("Boulder");
+                var request = new BoardRequest(BoardAddressFactory.Create(Run, world), Run.RunSeed, Run.WorldNodeId, "forest", "temperate", 1);
+                Runtime = (BoardRuntime)managerType.GetMethod("SetupScene").Invoke(manager, new object[] { request, Run, player });
+            }
+            else
+            {
+                for (int column = 0; column < 8; column++)
+                    for (int row = 0; row < 8; row++) Add(layout, LegacyBoardContentKind.Floor, column, row, "Floor1");
+                Add(layout, LegacyBoardContentKind.Player, 1, 1, "Boulder");
+                Add(layout, LegacyBoardContentKind.Exit, 7, 7, "Exit");
+                if (listener) Add(layout, LegacyBoardContentKind.Listener, 4, 1, "Boulder");
+                if (ground) Add(layout, LegacyBoardContentKind.Food, 2, 1, "Boulder");
+                Runtime = LegacyBoardRuntimeComposer.Compose(new BoardRequest(Run.RunId, Run.RunSeed, Run.WorldNodeId, Run.CurrentDay,
+                    Run.GetBoardSeed(), "forest", "temperate", 1), Run, new GridBounds(0, 0, 7, 7), layout);
+            }
             if (ground)
             {
                 BoardEntityState existing = Runtime.BoardState.GetEntities().Single(value => value.Definition.Layer == BoardLayer.Item &&
@@ -740,6 +1049,72 @@ namespace HallowBlaze.Tests.PlayMode
             layout.Add(new LegacyBoardView(view, kind, new GridPosition(column, row)));
         }
 
+        internal static StonePresentationFixture OrdinaryWithStones(bool animations = false, int minimum = 1)
+        {
+            for (int seed = 0; seed < 24; seed++)
+            {
+                var fixture = new StonePresentationFixture(animations: animations, ordinary: true, seed: seed);
+                if (fixture.Runtime.BoardState.GetEntities().Count(entity => entity.Definition.ContentId == StoneItemContent.DefinitionId) >= minimum)
+                {
+                    TestContext.WriteLine("ordinary ground stones: " + fixture.Runtime.Request.Address);
+                    return fixture;
+                }
+                fixture.Dispose();
+            }
+            throw new InvalidOperationException("No ordinary opening with the requested stone count in seeds 0..23.");
+        }
+
+        internal IEnumerator TravelTo(GridPosition target, bool stopAtPickup = false)
+        {
+            Assert.That(Runtime.BoardState.TryGetEntity(Runtime.PlayerId, out BoardEntityState player), Is.True);
+            var parents = new Dictionary<GridPosition, (GridPosition Cell, Direction Direction)>();
+            var pending = new Queue<GridPosition>();
+            pending.Enqueue(player.Position);
+            parents.Add(player.Position, (player.Position, Direction.North));
+            while (pending.Count > 0 && !parents.ContainsKey(target))
+            {
+                GridPosition cell = pending.Dequeue();
+                foreach (var step in new[] { (X: 0, Y: 1, Direction: Direction.North), (X: 1, Y: 0, Direction: Direction.East),
+                    (X: 0, Y: -1, Direction: Direction.South), (X: -1, Y: 0, Direction: Direction.West) })
+                {
+                    var next = new GridPosition(cell.X + step.X, cell.Y + step.Y);
+                    if (parents.ContainsKey(next) || !Runtime.BoardState.TryGetEntity(BoardLayer.Terrain, next, out BoardEntityState terrain) ||
+                        !terrain.Definition.Traits.IsWalkable || terrain.Definition.Traits.IsExit && !next.Equals(target) ||
+                        Runtime.BoardState.TryGetEntity(BoardLayer.Obstacle, next, out _) ||
+                        Runtime.BoardState.TryGetEntity(BoardLayer.Actor, next, out BoardEntityState actor) && !actor.Id.Equals(Runtime.PlayerId)) continue;
+                    parents.Add(next, (cell, step.Direction)); pending.Enqueue(next);
+                }
+            }
+            Assert.That(parents.ContainsKey(target), Is.True, "Unreachable ordinary target: " + target);
+            var moves = new List<Direction>();
+            for (GridPosition cursor = target; !cursor.Equals(player.Position); cursor = parents[cursor].Cell)
+                moves.Add(parents[cursor].Direction);
+            moves.Reverse();
+            foreach (Direction direction in moves)
+            {
+                var moved = Presenter.SubmitAsync(new MoveCommand(direction));
+                while (!moved.IsCompleted) yield return null;
+                if (moved.Result.Status == CommandSubmissionStatus.NoCommand)
+                {
+                    Assert.That(Presenter.PickupDisplay.IsOpen, Is.True);
+                    if (stopAtPickup && Runtime.BoardState.TryGetEntity(Presenter.PickupDisplay.Option.Item.EntityId, out BoardEntityState item) && item.Position.Equals(target))
+                        yield break;
+                    moved = Presenter.PickupDisplay.ConfirmAsync(GroundPickupChoice.Leave);
+                    while (!moved.IsCompleted) yield return null;
+                }
+                Assert.That(moved.Result.Status, Is.EqualTo(CommandSubmissionStatus.Presented));
+                yield return null;
+            }
+            Assert.That(stopAtPickup, Is.False, "Target did not open an ordinary ground pickup.");
+        }
+
+        internal void ChooseLegalStoneTarget()
+        {
+            foreach (BoardEntityState terrain in Runtime.BoardState.GetEntities().Where(entity => entity.Definition.Layer == BoardLayer.Terrain))
+                if (Presenter.StoneAim.ChooseCell(terrain.Position)) return;
+            Assert.Fail("No legal landing from the ordinary stone origin.");
+        }
+
         internal static Sprite Sprite(string name)
         {
 #if UNITY_EDITOR
@@ -763,7 +1138,7 @@ namespace HallowBlaze.Tests.PlayMode
             public void Refresh(int health, int satiety) { }
             public void ShowRejection(CommandRejectionCode reason) { }
             public void ShowEvent(GameEvent gameEvent) => events.Add(gameEvent);
-            public bool TryNotify(BoardRequest request, GameEvent outcome) => true;
+            public bool TryNotify(BoardRequest request, GameEvent outcome) { events.Add(outcome); return true; }
         }
     }
 }
