@@ -372,6 +372,12 @@ public class BoardManager : MonoBehaviour
     internal void RefreshSourceToolArt(GameObject view, GroundToolState tool)
     {
         if (activeBlueprint == null) return;
+        if (activeLandmark?.IsShared == true)
+        {
+            foreach (SpriteRenderer sprite in view.GetComponentsInChildren<SpriteRenderer>(true))
+                sprite.enabled = tool.DefinitionId == ObstacleClearingRules.AxeDefinitionId;
+            return;
+        }
         foreach (BoardItemSpawn spawn in activeBlueprint.Items)
         {
             if (!spawn.EntityId.Equals(tool.EntityId) ||
@@ -438,10 +444,23 @@ public class BoardManager : MonoBehaviour
                 }
                 else if (entity.Definition.ContentId == StoneItemContent.DefinitionId)
                     view = CreateGroundStoneView(position, stagingHolder);
+                else if (landmark?.IsShared == true && entity.Definition.ContentId == OrdinaryBoardContent.BuriedCacheId)
+                {
+                    view = new GameObject(entity.Definition.ContentId);
+                    view.transform.SetParent(stagingHolder, false);
+                    view.transform.position = position;
+                }
                 else
                 {
-                    GameObject prefab = landmarkContent?.FindPrefab(entity.Definition.ContentId) ?? ResolveOrdinaryPrefab(entity.Definition);
+                    bool shovel = landmark?.IsShared == true && entity.Definition.ContentId == ShovelRules.DefinitionId;
+                    string visualId = shovel ? ObstacleClearingRules.AxeDefinitionId : entity.Definition.ContentId;
+                    GameObject prefab = landmarkContent?.FindPrefab(visualId) ?? ResolveOrdinaryPrefab(entity.Definition);
                     view = Instantiate(prefab, position, Quaternion.identity, stagingHolder);
+                    if (shovel)
+                        foreach (var renderer in view.GetComponentsInChildren<SpriteRenderer>(true)) renderer.enabled = false;
+                    if (OrdinaryBoardContent.PaintedFloors.ContainsKey(entity.Definition.ContentId))
+                        foreach (var renderer in view.GetComponentsInChildren<SpriteRenderer>(true))
+                            renderer.sprite = OrdinaryBoardContent.ApplyPaintedFloor(entity.Definition.ContentId, renderer.sprite);
                     if (entity.Definition.ContentId == OrdinaryBoardContent.BerryFoodId && request.Address.GenerationVersion < 6)
                     {
                         RequirePrefabs(wallTiles, nameof(wallTiles));
@@ -591,7 +610,7 @@ public class BoardManager : MonoBehaviour
         else if (definition.Layer == BoardLayer.Obstacle) choices = wallTiles;
         else if (definition.Kind.Equals(EntityKind.Enemy))
         {
-            int damage = definition.ContentId == OrdinaryBoardContent.Enemy10Id ? 10 : 20;
+            int damage = definition.ContentId == OrdinaryBoardContent.Enemy10Id || definition.ContentId == OrdinaryBoardContent.ListenerId ? 10 : 20;
             RequirePrefabs(enemyTiles, nameof(enemyTiles));
             var matching = new List<GameObject>();
             foreach (GameObject candidate in enemyTiles)

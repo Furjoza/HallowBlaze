@@ -7975,7 +7975,7 @@ review passed on 2026-11-12. No runtime change or new Unity/manual test result i
 
 **Rationale:** Dopiero pozytywny wynik pięciodniowego atlasu uzasadnia podwojenie contentu. Stały graf utrzymuje wartość trwałej wiedzy i pozwala zaprojektować pacing do finału.
 
-**Obecne zachowanie:** Prototyp kończy się około dnia 5 i zawiera placeholder landmarku/celu.
+**Obecne zachowanie:** A fresh run through the current prototype reaches Radio Tower, its current goal, on Day 6 including the opening leg.
 
 **Oczekiwany rezultat:** The validated graph has about ten edge-based days, multiple routes, a landmark around day five, reconnections, reusable information, and a final node. Every edge authors a positive ordered segment list; shorter and longer routes coexist and five boards is only an initial target.
 
@@ -7983,17 +7983,47 @@ review passed on 2026-11-12. No runtime change or new Unity/manual test result i
 
 **Non-goals:** Bez kampanii 20–40 dni, losowego makrografu, obowiązku odwiedzenia wszystkiego i procentu ukończenia.
 
-**Zależności:** M3 gate including `M3.11`–`M3.12`, M6 gate, and `M2.8` recommendation `Proceed`.
+**Zależności:** Completed M2, M3 gate including `M3.11`–`M3.12`, and M6 gate. On 2026-12-09, the owner confirmed that the accepted M2 atlas prototype satisfies the atlas prerequisite for M8.1. No separate retrospective `M2.8` playtest verdict is required or claimed.
 
 **Dozwolony obszar plików:** GameData/World, validator tests, docs diagram.
 
-**Kryteria akceptacji:** All mandatory goals are reachable; meaningful route choices include different positive segment counts; first victory does not require a complete atlas; at least one later attempt benefits from information; the expected full-run board/turn/minute budget is explicitly reviewed rather than inferred from ten days.
+**Kryteria akceptacji:** All mandatory goals are reachable; meaningful route choices include different positive segment counts; first victory does not require a complete atlas; at least one observed route choice in a later run uses atlas knowledge from a previous run; the expected full-run board/turn/minute budget is explicitly reviewed rather than inferred from ten days.
 
-**Plan testów:** Graph validator, enumeracja tras, save migration ID i design walkthrough pacingu.
+**Plan testów:** Validate the graph, enumerate routes, verify save ID compatibility, review pacing, and observe a route choice across two runs of the expanded graph.
 
 **Wpływ na save i kompatybilność:** Stare discovery IDs pozostają prawidłowe; usunięte ID wymagają aliasu lub kontrolowanej migracji.
 
 **Wymagany handoff:** Ten-day edge graph with route display names/stable IDs and biome references, stable segment registry, pacing table with segment/turn/minute totals, and rationale for every branch.
+
+### Content preparation before owner authoring - 2026-12-09
+
+Prepare reusable content and verify that it can be composed in the authoring tools before the owner builds the expedition. The owner will lay out the world graph, choose and connect routes, and create and assign the actual campaign boards. Use existing sandbox fixtures or detached test boards to exercise building blocks; do not create substitute campaign layouts or repeat the accepted M8.1b usability trial.
+
+Prepare biome palettes, compatible generated and authored content, and route-level biome selection under M8.2 using detached fixtures before the campaign graph exists. Prepare place and route archetypes and truthful hints under M8.3 once their source rules are supported. Existing ordinary content and atlas observations remain usable; do not add a new mechanic or a balance guarantee just to fill a palette. Preserve the published prototype and its stable IDs. The handoff is an inventory of supported building blocks and their constraints, with evidence that they work in authoring and sandbox play. M8.1 campaign acceptance, publication and the finale keep their separate gates.
+
+The Board Editor supports painting one existing ground stone at a time on shared boards. It saves the existing `stones` resource binding and uses the ordinary ground pickup in isolated play.
+
+Shared boards can paint Listener actors and test their existing noise response in isolated play. `Check board` verifies an exit only after replaying it through the real turn controller. When replay cannot verify an exit on a Listener variant, the editor reports `Manual check required`; `Play selected variant` needs explicit confirmation. The bounded solver does not search Listener behavior. The legacy landmark palette and ordinary generator are unchanged.
+
+Shared boards also support `Shovel`, `Buried cache`, and `Diggable ground`. The shovel is an ordinary ground tool with finite charges, the buried reward stays hidden until excavation, and the terrain uses the existing temporary pit rules. Sandbox play uses the existing on-board labels; no new art is required. The resource panel counts shovel charges and conditional cache rewards. The same manual-check fallback applies when these mechanics prevent bounded search and direct replay does not verify an exit.
+
+The owner requested simple appearance placeholders before supplying original sprites. Shared boards can paint Snow, Desert, Swamp, and Asphalt as variants of ordinary walkable floor. The palette and sandbox recolor existing floor sprites in memory; no original art, generated layouts, published world, movement rules, or player save schemas change. These are terrain brushes, not route-level biome definitions or acceptance of M8.2. Focused Unity checks cover save/reopen, palette access at wide and narrow sizes, render colors, and normal movement cost in sandbox play. The existing stone rules and strict legacy landmark palette remain unchanged.
+
+### First pacing sketch - 2026-12-09
+
+This is an illustrative draft, not the owner's campaign layout or a required next playtest. The existing prototype JSON has four simple paths from the fresh-run shelter to Radio Tower, each taking six days and 28 boards. The example keeps that opening and the Tower arrival unchanged.
+
+| Day | Short branch | Long branch |
+| --- | --- | --- |
+| 7 | Radio Tower to short-branch checkpoint: 2 boards | Radio Tower to long-branch checkpoint: 4 boards |
+| 8 | Short-branch checkpoint to junction: 3 boards | Long-branch checkpoint to the same junction: 3 boards |
+| 9 | Junction to approach checkpoint: 3 boards | Same road: 3 boards |
+| 10 | Approach checkpoint to draft goal: 4 boards | Same road: 4 boards |
+| Whole run | 10 days, 40 boards | 10 days, 42 boards |
+
+The split tests whether a shorter route is worth taking once the atlas carries evidence about the alternatives; the longer route must earn its extra turns in play rather than promise guaranteed supplies. Rejoining on Day 8 lets both paths use the same final approach. Neither branch may require a randomly found tool or visiting the other branch. Node labels are placeholders; this sketch does not decide biome rules, final narrative, or published IDs.
+
+For a first comparison, assume 16 accepted turns per board, 3 seconds per accepted turn, 12 additional seconds per board for inspection and presentation, and 20 seconds per day for route decisions and transitions. This gives 640 versus 672 accepted turns and approximately 43:20 versus 45:20 for a completed run. These are planning assumptions, not measurements. Time both Tower-to-goal paths from the same starting resources in the sandbox before treating either budget as a target. Observe atlas-informed choice separately across two full runs; isolated path comparison alone does not satisfy it.
 
 ### M8.1a - Route sketch editor
 
@@ -8040,7 +8070,7 @@ review passed on 2026-11-12. No runtime change or new Unity/manual test result i
 
 **Non-goals:** Bez pełnych pór roku, temperatury survival-sim, wielu skinów bez reguły i jednoczesnego wprowadzania wszystkich mechanik.
 
-**Zależności:** `M8.1` i `M4.6`; Coordinator wybiera eksperymentalne reguły na podstawie prototypu.
+**Zależności:** `M4.6` and the accepted route/segment authoring contract. Detached content preparation does not require the owner-authored `M8.1` graph. Campaign integration still requires that graph. Exact experimental biome rules need owner approval before implementation.
 
 **Dozwolony obszar plików:** Core/GameData Biomes/Generation, presentation art/audio, tests.
 

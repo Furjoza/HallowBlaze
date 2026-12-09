@@ -926,6 +926,22 @@ Deferred window commands execute once on `EditorApplication.update` and unsubscr
 execution, rather than depending on `delayCall` delivery. Closing/disabling the window or
 replacing its document still invalidates pending actions before they can change retained data.
 
+**Listener variants (2026-12-09).** The `Listener` brush places an actor on shared boards only.
+Sandbox play uses the existing noise-driven Listener and its locked intent. The direct replay
+can still verify an exit, but the bounded solver does not model Listeners. If no direct replay
+proves an exit on an otherwise valid Listener variant, `Check board` reports `Manual check
+required`, not `NoSolution`. `Play selected variant` can then run that unchanged draft in the
+isolated sandbox after explicit confirmation; this does not certify the board for publication.
+Legacy landmark documents and the ordinary generator do not gain this brush.
+
+**Shovel variants (2026-12-09).** On shared boards, `Shovel` and `Buried cache` occupy the
+Item layer; `Diggable ground` replaces terrain and is still walkable. Cache rewards are
+hidden until excavated by hand or with a shovel; a shovel starts on the ground, not in
+equipment. Sandbox play uses the existing shovel charges, cache pickup, pit and noise rules.
+The resource panel counts cache rewards as conditional and shovel charges as finite.
+The bounded solver does not model these brushes. If direct replay does not verify an
+exit, the same manual-check warning and explicit isolated-play confirmation apply.
+
 **Exact assignments.** [BoardAssignment](../Assets/Scripts/Core/Generation/BoardAssignment.cs) schema
 2 stores world ID/version, edge ID, stable segment ID, generation configuration ID/version and exact
 template ID/version/variant. Edge/configuration fields are checked against the source world, not

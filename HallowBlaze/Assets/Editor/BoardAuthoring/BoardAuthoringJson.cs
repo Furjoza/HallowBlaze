@@ -5,7 +5,10 @@ using System.Linq;
 using HallowBlaze.Core.Generation;
 using HallowBlaze.Core.Generation.Landmarks;
 using HallowBlaze.Core.Generation.Validation;
+using HallowBlaze.Core.State;
+using HallowBlaze.Core.Turns.Resolution;
 using HallowBlaze.Core.World;
+using HallowBlaze.Presentation.Runtime;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
@@ -28,8 +31,24 @@ namespace HallowBlaze.Editor.BoardAuthoring
         /// <summary>Decodes all variants without dropping absent/null optional fields; unsupported data throws before a document is replaced.</summary>
         public static JObject ReadTemplate(string json, BoardValidationCatalog catalog)
         {
+            JObject document = Parse(json);
+            RequireCompatibleContent(document);
             BoardTemplateJson.ReadCompatible(json, catalog);
-            return Parse(json);
+            return document;
+        }
+
+        internal static bool RequiresSharedBoard(string contentId) => contentId == StoneItemContent.DefinitionId ||
+            contentId == OrdinaryBoardContent.ListenerId || contentId == ShovelRules.DefinitionId ||
+            contentId == OrdinaryBoardContent.BuriedCacheId || contentId == OrdinaryBoardContent.DiggableTerrainId ||
+            OrdinaryBoardContent.PaintedFloors.ContainsKey(contentId);
+
+        internal static void RequireCompatibleContent(JObject document)
+        {
+            if (document["schemaVersion"]?.Type != JTokenType.Integer || (int)document["schemaVersion"] != 1 ||
+                !(document["configuration"] is JObject configuration) || !(configuration["allowedContentIds"] is JArray allowed)) return;
+            foreach (JToken entry in allowed)
+                if (entry.Type == JTokenType.String && RequiresSharedBoard((string)entry))
+                    throw new JsonSerializationException("Content requires a shared board: " + entry + ". Path '" + entry.Path + "'.");
         }
 
         /// <summary>Decodes one assignment against exact world/template versions and the existing final-landmark placement rules.</summary>
@@ -43,6 +62,7 @@ namespace HallowBlaze.Editor.BoardAuthoring
         public static string WriteTemplate(JObject document, BoardValidationCatalog catalog)
         {
             if (document == null) throw new ArgumentNullException(nameof(document));
+            RequireCompatibleContent(document);
             BoardTemplateJson.ReadCompatible(document.ToString(Formatting.None), catalog);
             string json = Format(document);
             VerifyRoundTrip(document, ReadTemplate(json, catalog));

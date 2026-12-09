@@ -54,6 +54,7 @@ namespace HallowBlaze.Editor.BoardAuthoring
             try
             {
                 if (data == null) throw new ArgumentNullException(nameof(data));
+                BoardAuthoringJson.RequireCompatibleContent(data);
                 LandmarkTemplate template = BoardTemplateJson.ReadCompatible(data.ToString(Formatting.None), catalog);
                 foreach (string variantId in template.VariantIds)
                 {

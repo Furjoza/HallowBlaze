@@ -514,7 +514,8 @@ namespace HallowBlaze.Editor.BoardAuthoring
                 EditorGUILayout.BeginVertical(GUILayout.Width(workspaceWidth));
                 if (wide) EditorGUILayout.BeginHorizontal();
                 if (wide) EditorGUILayout.BeginVertical(GUILayout.Width(200));
-                DrawPalette(wide ? 1 : Math.Max(2, (int)workspaceWidth / 190), wide ? canvasSide + 24 : 180);
+                DrawPalette(BoardGridView.PaletteFor((int)data["schemaVersion"]),
+                    wide ? 1 : Math.Max(2, (int)workspaceWidth / 190), wide ? canvasSide + 24 : 180);
                 if (wide) { EditorGUILayout.EndVertical(); EditorGUILayout.BeginVertical(GUILayout.Width(canvasSide + 24)); }
                 DrawCanvas(data, canvasSide);
                 if (wide) { EditorGUILayout.EndVertical(); EditorGUILayout.BeginVertical(GUILayout.Width(310)); }
@@ -678,9 +679,12 @@ namespace HallowBlaze.Editor.BoardAuthoring
             else
             {
                 bool solved = report.Status == "Solved" && report.Replayed;
+                bool manual = report.Status == BoardSolverReport.ManualCheckRequired;
                 bool incomplete = report.Status == "TimeLimit" || report.Status == "StateLimit" || report.Status == "DepthLimit";
-                string summary = solved ? "Playable: at least one exit verified." : incomplete ? "Inconclusive: " + report.Status + "." : "Not verified: " + report.Status + ".";
-                EditorGUILayout.HelpBox(summary + "\n" + report.Message, solved ? MessageType.Info : incomplete ? MessageType.Warning : MessageType.Error);
+                string summary = solved ? "Playable: at least one exit verified." : manual ? "Manual check required." :
+                    incomplete ? "Inconclusive: " + report.Status + "." : "Not verified: " + report.Status + ".";
+                EditorGUILayout.HelpBox(summary + "\n" + report.Message, solved ? MessageType.Info :
+                    incomplete || manual ? MessageType.Warning : MessageType.Error);
             }
         }
 
@@ -749,9 +753,10 @@ namespace HallowBlaze.Editor.BoardAuthoring
 
         private void LaunchTest()
         {
-            BoardTestPlayLauncher.TryLaunch(this, testSettings,
+            BoardTestPlayLauncher.TryLaunchManualCheck(this, testSettings,
                 () => EditorUtility.DisplayDialog("Play Mode", "Stop the current Play Mode session?", "Stop", "Cancel"),
-                UnityEditor.SceneManagement.EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo);
+                UnityEditor.SceneManagement.EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo,
+                message => EditorUtility.DisplayDialog("Manual Board Test", message, "Play", "Cancel"));
             error = BoardTestPlayLauncher.LastMessage;
         }
 
@@ -927,23 +932,23 @@ namespace HallowBlaze.Editor.BoardAuthoring
             Repaint();
         }
 
-        private void DrawPalette(int columns, float height)
+        private void DrawPalette(IReadOnlyList<string> palette, int columns, float height)
         {
             EditorGUILayout.LabelField("Palette", EditorStyles.boldLabel);
             paletteScroll = EditorGUILayout.BeginScrollView(paletteScroll, false, true, GUILayout.Height(height));
-            for (int offset = 0; offset < BoardGridView.Palette.Count; offset += columns)
+            for (int offset = 0; offset < palette.Count; offset += columns)
                 using (new EditorGUILayout.HorizontalScope())
-                    for (int index = offset; index < Math.Min(offset + columns, BoardGridView.Palette.Count); index++)
+                    for (int index = offset; index < Math.Min(offset + columns, palette.Count); index++)
                     {
-                        string id = BoardGridView.Palette[index];
+                        string id = palette[index];
                         string label = BoardGridView.ContentName(id);
                         if (GUILayout.Button(new GUIContent("", id),
                             Grid.ContentId == id && Grid.Mode == BoardPaintMode.Paint ? EditorStyles.miniButtonMid : EditorStyles.miniButton,
                             GUILayout.Height(32), GUILayout.MinWidth(110))) Defer(() => Grid.ChooseContent(id));
                         Rect button = GUILayoutUtility.GetLastRect();
-                        if (Event.current.type == EventType.Repaint && index == BoardGridView.Palette.Count - 1)
+                        if (Event.current.type == EventType.Repaint && index == palette.Count - 1)
                             paletteLastButtonRect = new Rect(GUIUtility.GUIToScreenPoint(button.position) - guiOrigin, button.size);
-                        BoardGridView.DrawSprite(new Rect(button.x + 2, button.y + 4, 24, 24), BoardGridView.Preview(id));
+                        BoardGridView.DrawSprite(new Rect(button.x + 2, button.y + 4, 24, 24), id);
                         GUI.Label(new Rect(button.x + 32, button.y + 7, button.width - 36, 20), label, EditorStyles.miniLabel);
                     }
             EditorGUILayout.EndScrollView();
@@ -1127,6 +1132,8 @@ namespace HallowBlaze.Editor.BoardAuthoring
 
         private void ResetView()
         {
+            if ((int?)document?.Snapshot()["schemaVersion"] == 1 && BoardAuthoringJson.RequiresSharedBoard(Grid.ContentId))
+                Grid.ChooseContent("legacy.floor");
             Grid.Mode = BoardPaintMode.Select;
             Grid.Select(new GridPosition(0, 0));
             error = "";

@@ -19,6 +19,7 @@ using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
+using EntityId = HallowBlaze.Core.Board.Primitives.EntityId;
 
 namespace HallowBlaze.Tests.PlayMode
 {
@@ -404,6 +405,227 @@ namespace HallowBlaze.Tests.PlayMode
             Assert.That(runtime.RunState.Satiety, Is.EqualTo(previousFood + reward - 1));
             Assert.That(runtime.BoardState.TryGetEntity(item.Id, out _), Is.False);
             Assert.That(view.activeSelf, Is.False);
+        }
+
+        [UnityTest]
+        public IEnumerator SharedGroundStoneComposesAsOnePickup()
+        {
+            var data = Newtonsoft.Json.Linq.JObject.Parse(SharedSingleExitJson());
+            ((Newtonsoft.Json.Linq.JArray)data["configuration"]["allowedContentIds"]).Add(StoneItemContent.DefinitionId);
+            ((Newtonsoft.Json.Linq.JArray)data["configuration"]["resourceBudgets"]).Add(new Newtonsoft.Json.Linq.JObject
+            { ["resourceFamilyId"] = "stones", ["itemCount"] = new Newtonsoft.Json.Linq.JObject { ["minimum"] = 0, ["maximum"] = 64 } });
+            ((Newtonsoft.Json.Linq.JArray)data["variants"][0]["entities"]).Add(new Newtonsoft.Json.Linq.JObject
+            { ["id"] = 74, ["layer"] = "Item", ["contentId"] = StoneItemContent.DefinitionId, ["x"] = 1, ["y"] = 0 });
+            ((Newtonsoft.Json.Linq.JArray)data["variants"][0]["items"]).Add(new Newtonsoft.Json.Linq.JObject
+            { ["instanceId"] = "authoring.item.74", ["entityId"] = 74, ["itemDefinitionId"] = StoneItemContent.DefinitionId,
+                ["resourceFamilyId"] = "stones", ["initiallyObservable"] = true });
+            BoardAuthoringTestContext.PrepareLocal(data.ToString(), "base", 64, 100, 100, false, root);
+            yield return SceneManager.LoadSceneAsync("Main", LoadSceneMode.Single);
+            yield return null;
+
+            var runtime = Property<BoardRuntime>(Manager(), "ActiveBoardRuntime");
+            Assert.That(runtime, Is.Not.Null);
+            var stone = runtime.BoardState.GetEntities().Single(entity => entity.Definition.ContentId == StoneItemContent.DefinitionId);
+            Assert.That(stone.Position, Is.EqualTo(new GridPosition(1, 0)));
+            Assert.That(runtime.BoardState.TryGetGroundItem(stone.Id, out var item), Is.True);
+            Assert.That(item.Quantity, Is.EqualTo(1));
+            var view = runtime.Views[stone.Id];
+            Assert.That(view.GetComponent<SpriteRenderer>().sprite, Is.Not.Null);
+            Assert.That(view.GetComponent<Collider2D>(), Is.Null);
+        }
+
+        [UnityTest]
+        public IEnumerator SharedColoredFloorsRemainWalkable()
+        {
+            var data = Newtonsoft.Json.Linq.JObject.Parse(SharedSingleExitJson());
+            var floorIds = new[] { "ordinary.floor.snow", "ordinary.floor.sand", "ordinary.floor.bog", "ordinary.floor.asphalt" };
+            var allowed = (Newtonsoft.Json.Linq.JArray)data["configuration"]["allowedContentIds"];
+            var entities = data["variants"][0]["entities"];
+            for (int index = 0; index < floorIds.Length; index++)
+            {
+                allowed.Add(floorIds[index]);
+                entities.Single(entity => (int)entity["x"] == index + 1 && (int)entity["y"] == 0)["contentId"] = floorIds[index];
+            }
+            BoardAuthoringTestContext.PrepareLocal(data.ToString(), "base", 64, 100, 100, false, root);
+            yield return SceneManager.LoadSceneAsync("Main", LoadSceneMode.Single);
+            yield return null;
+            var manager = Manager();
+            Invoke(manager, "HideLevelImage");
+            yield return null;
+
+            var runtime = Property<BoardRuntime>(manager, "ActiveBoardRuntime");
+            Assert.That(runtime, Is.Not.Null);
+            var presenter = Property<BoardEventPresenter>(manager, "ActiveBoardPresenter");
+            presenter.AnimationsEnabled = false;
+            var textures = new HashSet<Texture2D>();
+            foreach (string contentId in floorIds)
+            {
+                var terrain = runtime.BoardState.GetEntities().Single(entity => entity.Definition.ContentId == contentId);
+                var sprite = runtime.Views[terrain.Id].GetComponentInChildren<SpriteRenderer>().sprite;
+                Assert.That(sprite, Is.Not.Null);
+                if (SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Null)
+                {
+                    Assert.That(sprite.hideFlags, Is.EqualTo(HideFlags.HideAndDontSave));
+                    Assert.That(textures.Add(sprite.texture), Is.True);
+                }
+                var movement = presenter.Coordinator.SubmitAsync(new MoveCommand(Direction.East));
+                while (!movement.IsCompleted) yield return null;
+                Assert.That(movement.Result.Status, Is.EqualTo(CommandSubmissionStatus.Presented), contentId);
+                Assert.That(runtime.BoardState.GetEntities().Single(entity => entity.Definition.Kind.Equals(EntityKind.Player)).Position,
+                    Is.EqualTo(terrain.Position));
+            }
+            Assert.That(runtime.RunState.Satiety, Is.EqualTo(96));
+        }
+
+        [UnityTest]
+        public IEnumerator SharedListenerHearsStepAndExecutesAnnouncedInvestigation()
+        {
+            var data = Newtonsoft.Json.Linq.JObject.Parse(SharedSingleExitJson());
+            ((Newtonsoft.Json.Linq.JArray)data["configuration"]["allowedContentIds"]).Add(OrdinaryBoardContent.ListenerId);
+            ((Newtonsoft.Json.Linq.JArray)data["variants"][0]["entities"]).Add(new Newtonsoft.Json.Linq.JObject
+            { ["id"] = 74, ["layer"] = "Actor", ["contentId"] = OrdinaryBoardContent.ListenerId, ["x"] = 3, ["y"] = 0 });
+            BoardAuthoringTestContext.PrepareLocal(data.ToString(), "base", 64, 100, 100, false, root);
+            yield return SceneManager.LoadSceneAsync("Main", LoadSceneMode.Single);
+            yield return null;
+            var manager = Manager();
+            Invoke(manager, "HideLevelImage");
+            yield return null;
+
+            var runtime = Property<BoardRuntime>(manager, "ActiveBoardRuntime");
+            Assert.That(runtime, Is.Not.Null);
+            Assert.That(runtime.Enemies, Is.Empty);
+            var listener = runtime.Listeners.Single();
+            Assert.That(listener.LockedIntent.Kind, Is.EqualTo(EnemyIntentKind.Wait));
+            Assert.That(runtime.Views[listener.ActorId].GetComponentInChildren<SpriteRenderer>(), Is.Not.Null);
+            var presenter = Property<BoardEventPresenter>(manager, "ActiveBoardPresenter");
+            presenter.AnimationsEnabled = false;
+            var step = presenter.Coordinator.SubmitAsync(new MoveCommand(Direction.East));
+            while (!step.IsCompleted) yield return null;
+            Assert.That(step.Result.Status, Is.EqualTo(CommandSubmissionStatus.Presented));
+            Assert.That(runtime.BoardState.TryGetEntity(listener.ActorId, out var before), Is.True);
+            Assert.That(before.Position, Is.EqualTo(new GridPosition(3, 0)));
+            var announced = listener.LockedIntent;
+            Assert.That(announced.Kind, Is.EqualTo(EnemyIntentKind.Investigate));
+            Assert.That(announced.InvestigationTarget, Is.EqualTo(new GridPosition(1, 0)));
+            Assert.That(announced.TargetPosition, Is.EqualTo(new GridPosition(2, 0)));
+            var wait = presenter.Coordinator.SubmitAsync(new WaitCommand());
+            while (!wait.IsCompleted) yield return null;
+            Assert.That(wait.Result.Status, Is.EqualTo(CommandSubmissionStatus.Presented));
+            Assert.That(wait.Result.Result.Events.OfType<EntityMovedEvent>(), Is.Empty);
+            Assert.That(listener.LockedIntent.Kind, Is.EqualTo(EnemyIntentKind.Wait));
+
+            var signal = runtime.BoardState.EmitNoise(runtime.PlayerId, new GridPosition(1, 0), 4, 3);
+            var plan = presenter.Coordinator.SubmitAsync(new WaitCommand());
+            while (!plan.IsCompleted) yield return null;
+            Assert.That(plan.Result.Status, Is.EqualTo(CommandSubmissionStatus.Presented));
+            announced = listener.LockedIntent;
+            Assert.That(announced.Kind, Is.EqualTo(EnemyIntentKind.Investigate));
+            Assert.That(announced.NoiseId, Is.EqualTo(signal.Id));
+            var investigate = presenter.Coordinator.SubmitAsync(new WaitCommand());
+            while (!investigate.IsCompleted) yield return null;
+            Assert.That(investigate.Result.Status, Is.EqualTo(CommandSubmissionStatus.Presented));
+            Assert.That(investigate.Result.Result.Events.OfType<EntityMovedEvent>().Single(movement => movement.EntityId.Equals(listener.ActorId)).To,
+                Is.EqualTo(announced.TargetPosition));
+            Assert.That(runtime.Views[listener.ActorId].transform.position.x, Is.EqualTo(2));
+            Assert.That(runtime.RunState.Health, Is.EqualTo(100));
+        }
+
+        [UnityTest]
+        public IEnumerator SharedShovelCanBePickedUpAndUsedOnAuthoredTargets()
+        {
+            var data = Newtonsoft.Json.Linq.JObject.Parse(SharedSingleExitJson());
+            var allowed = (Newtonsoft.Json.Linq.JArray)data["configuration"]["allowedContentIds"];
+            var entities = (Newtonsoft.Json.Linq.JArray)data["variants"][0]["entities"];
+            var items = (Newtonsoft.Json.Linq.JArray)data["variants"][0]["items"];
+            const string shovelId = "shovel.basic";
+            const string axeId = "axe.basic";
+            foreach (string contentId in new[] { shovelId, OrdinaryBoardContent.BuriedCacheId, OrdinaryBoardContent.DiggableTerrainId })
+                allowed.Add(contentId);
+            entities.Single(entity => (int)entity["id"] == 11)["contentId"] = OrdinaryBoardContent.DiggableTerrainId;
+            entities.Add(new Newtonsoft.Json.Linq.JObject
+            { ["id"] = 74, ["layer"] = "Item", ["contentId"] = shovelId, ["x"] = 1, ["y"] = 0 });
+            entities.Add(new Newtonsoft.Json.Linq.JObject
+            { ["id"] = 75, ["layer"] = "Item", ["contentId"] = OrdinaryBoardContent.BuriedCacheId, ["x"] = 2, ["y"] = 0 });
+            entities.Add(new Newtonsoft.Json.Linq.JObject
+            { ["id"] = 76, ["layer"] = "Item", ["contentId"] = axeId, ["x"] = 1, ["y"] = 1 });
+            items.Add(new Newtonsoft.Json.Linq.JObject
+            { ["entityId"] = 74, ["instanceId"] = "test.shovel", ["itemDefinitionId"] = shovelId, ["resourceFamilyId"] = "tools", ["initiallyObservable"] = true });
+            items.Add(new Newtonsoft.Json.Linq.JObject
+            { ["entityId"] = 75, ["instanceId"] = "test.cache", ["itemDefinitionId"] = OrdinaryBoardContent.BuriedCacheId, ["resourceFamilyId"] = "food", ["initiallyObservable"] = false });
+            items.Add(new Newtonsoft.Json.Linq.JObject
+            { ["entityId"] = 76, ["instanceId"] = "test.axe", ["itemDefinitionId"] = axeId, ["resourceFamilyId"] = "tools", ["initiallyObservable"] = true });
+            var cache = new EntityId(75);
+            var exchangeCell = new EntityId(76);
+            BoardAuthoringTestContext.PrepareLocal(data.ToString(), "base", 64, 100, 100, true, root);
+            yield return SceneManager.LoadSceneAsync("Main", LoadSceneMode.Single);
+            yield return null;
+            var manager = Manager();
+            Invoke(manager, "HideLevelImage");
+            yield return null;
+
+            var runtime = Property<BoardRuntime>(manager, "ActiveBoardRuntime");
+            Assert.That(runtime, Is.Not.Null);
+            var presenter = Property<BoardEventPresenter>(manager, "ActiveBoardPresenter");
+            presenter.AnimationsEnabled = false;
+            Assert.That(presenter.DiggingDisplay.Root.GetComponentsInChildren<TextMesh>().Select(label => label.text),
+                Does.Contain("CACHE 0/3").And.Contain("DIG"));
+            Assert.That(runtime.BoardState.TryGetGroundItem(cache, out _), Is.False);
+            var pickup = runtime.Pickups.GetOptions(runtime.BoardState, runtime.RunState, runtime.PlayerId).Single();
+            Assert.That(pickup.Tool.DefinitionId, Is.EqualTo(shovelId));
+            var equipCommand = pickup.Choices.Single();
+            int shovelSlot = equipCommand.SlotIndex;
+            var equip = presenter.Coordinator.SubmitAsync(equipCommand);
+            while (!equip.IsCompleted) yield return null;
+            Assert.That(equip.Result.Status, Is.EqualTo(CommandSubmissionStatus.Presented));
+            var pit = runtime.Tools.GetOptions(runtime.BoardState, runtime.RunState, runtime.PlayerId).Single(option => option.ActionId == "dig-pit");
+            var dig = presenter.Coordinator.SubmitAsync(pit.CreateCommand());
+            while (!dig.IsCompleted) yield return null;
+            Assert.That(dig.Result.Status, Is.EqualTo(CommandSubmissionStatus.Presented));
+            Assert.That(dig.Result.Result.Events.OfType<PitCreatedEvent>().Count(), Is.EqualTo(1));
+            Assert.That(runtime.RunState.ToolSlots[shovelSlot].Instance.Charges, Is.EqualTo(pickup.Tool.Charges - 1));
+            var move = presenter.Coordinator.SubmitAsync(new MoveCommand(Direction.East));
+            while (!move.IsCompleted) yield return null;
+            Assert.That(move.Result.Status, Is.EqualTo(CommandSubmissionStatus.Presented));
+            var unearth = runtime.Tools.GetOptions(runtime.BoardState, runtime.RunState, runtime.PlayerId).Single(option => option.ActionId == "unearth");
+            var reward = runtime.GroundPickups.GetOption(runtime.BoardState, runtime.RunState, runtime.PlayerId, unearth.CreateCommand());
+            Assert.That(reward, Is.Not.Null);
+            var uncover = presenter.Coordinator.SubmitAsync(reward.CreateCommand(GroundPickupChoice.Leave));
+            while (!uncover.IsCompleted) yield return null;
+            Assert.That(uncover.Result.Status, Is.EqualTo(CommandSubmissionStatus.Presented));
+            Assert.That(uncover.Result.Result.Events.OfType<CacheWorkedEvent>().Single().Reward.SourceEntityId, Is.EqualTo(cache));
+            Assert.That(runtime.BoardState.TryGetGroundItem(cache, out var ration), Is.True);
+            Assert.That(ration.DefinitionId, Is.EqualTo("shovel.cache-ration"));
+            Assert.That(runtime.RunState.ToolSlots[shovelSlot].Instance.Charges, Is.EqualTo(pickup.Tool.Charges - 2));
+            Assert.That(presenter.DiggingDisplay.Root.GetComponentsInChildren<TextMesh>().Select(label => label.text), Does.Contain("RATION"));
+
+            var exchangeView = runtime.Views[exchangeCell];
+            var axeSprite = exchangeView.GetComponentsInChildren<SpriteRenderer>().First(renderer => renderer.sprite != null);
+            Assert.That(axeSprite.enabled, Is.True);
+            var groundAxe = runtime.Pickups.GetOptions(runtime.BoardState, runtime.RunState, runtime.PlayerId)
+                .Single(option => option.Tool.EntityId.Equals(exchangeCell));
+            Assert.That(groundAxe.RequiresReplacement, Is.True);
+            var replace = presenter.Coordinator.SubmitAsync(groundAxe.Choices.Single(choice => choice.SlotIndex == shovelSlot));
+            while (!replace.IsCompleted) yield return null;
+            Assert.That(replace.Result.Status, Is.EqualTo(CommandSubmissionStatus.Presented));
+            Assert.That(runtime.BoardState.TryGetGroundTool(exchangeCell, out var droppedShovel), Is.True);
+            Assert.That(droppedShovel.DefinitionId, Is.EqualTo(shovelId));
+            Assert.That(droppedShovel.InstanceId, Is.EqualTo(pickup.Tool.InstanceId));
+            Assert.That(droppedShovel.Charges, Is.EqualTo(pickup.Tool.Charges - 2));
+            Assert.That(runtime.RunState.ToolSlots[shovelSlot].Instance.DefinitionId, Is.EqualTo(axeId));
+            Assert.That(axeSprite.enabled, Is.False);
+            Assert.That(presenter.GroundToolsDisplay.Root.GetComponentsInChildren<TextMesh>().Select(label => label.text),
+                Does.Contain("Shovel\n" + droppedShovel.Charges + " charges"));
+
+            var groundShovel = runtime.Pickups.GetOptions(runtime.BoardState, runtime.RunState, runtime.PlayerId)
+                .Single(option => option.Tool.EntityId.Equals(exchangeCell));
+            var replaceBack = presenter.Coordinator.SubmitAsync(groundShovel.Choices.Single(choice => choice.SlotIndex == shovelSlot));
+            while (!replaceBack.IsCompleted) yield return null;
+            Assert.That(replaceBack.Result.Status, Is.EqualTo(CommandSubmissionStatus.Presented));
+            Assert.That(runtime.BoardState.TryGetGroundTool(exchangeCell, out var droppedAxe), Is.True);
+            Assert.That(droppedAxe.InstanceId, Is.EqualTo(groundAxe.Tool.InstanceId));
+            Assert.That(runtime.RunState.ToolSlots[shovelSlot].Instance.InstanceId, Is.EqualTo(droppedShovel.InstanceId));
+            Assert.That(axeSprite.enabled, Is.True);
+            Assert.That(presenter.GroundToolsDisplay.Root.GetComponentsInChildren<TextMesh>().Select(label => label.text), Does.Contain("Axe"));
         }
 
         private static string SharedSingleExitJson()

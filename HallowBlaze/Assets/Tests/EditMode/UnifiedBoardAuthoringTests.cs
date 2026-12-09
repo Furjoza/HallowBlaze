@@ -7,6 +7,7 @@ using UnityEditor;
 using HallowBlaze.Core.Generation;
 using HallowBlaze.Core.Generation.Landmarks;
 using HallowBlaze.Core.State;
+using HallowBlaze.Core.Turns.Resolution;
 using HallowBlaze.Editor.BoardAuthoring;
 using HallowBlaze.Presentation.Runtime;
 using Newtonsoft.Json.Linq;
@@ -457,6 +458,202 @@ namespace HallowBlaze.Tests.EditMode
             Assert.That(supply.Resources.Single(resource => resource.Id == "axe.basic").Charges, Is.Null);
             Assert.That(supply.Resources, Has.Count.EqualTo(5));
             Assert.That(capture.Invoke(document, null).ToString(), Is.EqualTo(before));
+        }
+
+        /// <summary>Checks that a painted stone uses the existing shared-board content and survives the draft lifecycle.</summary>
+        [Test]
+        public void StoneBrushRoundTripsAsOneGroundItem()
+        {
+            string root = Path.Combine(Path.GetTempPath(), "HB-StoneBrush-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(root);
+            try
+            {
+                var catalog = OrdinaryBoardContent.CreateAuthoringCatalog();
+                var board = BoardTemplateDocument.ReadTemplate(Minimal().ToString(), catalog);
+                var grid = new BoardGridView();
+                var cell = new HallowBlaze.Core.Board.Primitives.GridPosition(1, 0);
+                grid.ChooseContent(StoneItemContent.DefinitionId);
+                Assert.That(BoardGridView.Palette, Does.Contain(StoneItemContent.DefinitionId));
+                Assert.That(BoardGridView.Preview(StoneItemContent.DefinitionId), Is.SameAs(BoardGridView.Preview("landmark.boulder")));
+                var landmark = BoardTemplateDocument.NewTemplate("draft.legacy", "draft.legacy.config", RadioTowerLandmark.CreateCatalog());
+                Assert.That(grid.Activate(landmark, "base", cell), Is.False);
+                string original = board.ToJson();
+                Assert.That(grid.Activate(board, "base", cell), Is.True);
+                Assert.That(board.Diagnostics, Is.Empty);
+                Assert.That(board.Undo(), Is.True);
+                Assert.That(board.ToJson(), Is.EqualTo(original));
+                Assert.That(board.Redo(), Is.True);
+                var store = new BoardDocumentStore(root, Path.GetDirectoryName(Application.dataPath));
+                string path = store.NamedBoardPath("Stone brush");
+                Assert.That(store.Save(board, path).Succeeded, Is.True);
+                var reopened = store.OpenTemplate(path, catalog);
+                var item = reopened.Snapshot()["variants"][0]["items"].Single();
+                Assert.That((string)item["itemDefinitionId"], Is.EqualTo(StoneItemContent.DefinitionId));
+                Assert.That((string)item["resourceFamilyId"], Is.EqualTo("stones"));
+                Assert.That((bool)item["initiallyObservable"], Is.True);
+                Assert.That(reopened.Diagnostics, Is.Empty);
+                var supply = BoardResourceAnalysis.Board(reopened.ToJson(), "base");
+                Assert.That(supply.Issues, Is.Empty);
+                Assert.That(supply.Resources.Single(resource => resource.Id == StoneItemContent.DefinitionId).Count, Is.EqualTo(1));
+                Assert.That(supply.Food, Is.Zero);
+                Assert.That(supply.Health, Is.Zero);
+            }
+            finally { Directory.Delete(root, true); }
+        }
+
+        /// <summary>Checks that all floor appearances save as regular traversable terrain without modifying the source sprite.</summary>
+        [Test]
+        public void ColoredFloorBrushesRoundTripAsTerrain()
+        {
+            var catalog = OrdinaryBoardContent.CreateAuthoringCatalog();
+            var board = BoardTemplateDocument.ReadTemplate(Minimal().ToString(), catalog);
+            var grid = new BoardGridView();
+            int column = 0;
+            foreach (string contentId in OrdinaryBoardContent.PaintedFloors.Keys)
+            {
+                grid.ChooseContent(contentId);
+                Assert.That(grid.Activate(board, "base", new HallowBlaze.Core.Board.Primitives.GridPosition(++column, 0)), Is.True);
+            }
+            Assert.That(column, Is.EqualTo(4));
+            Assert.That(board.Diagnostics, Is.Empty);
+            var reopened = BoardTemplateDocument.ReadTemplate(board.ToJson(), catalog);
+            Assert.That(reopened.Diagnostics, Is.Empty);
+            var entities = reopened.Snapshot()["variants"][0]["entities"];
+            Assert.That(entities.Where(entity => (string)entity["layer"] == "Terrain" &&
+                OrdinaryBoardContent.PaintedFloors.ContainsKey((string)entity["contentId"]))
+                .Select(entity => (string)entity["contentId"]), Is.EquivalentTo(OrdinaryBoardContent.PaintedFloors.Keys));
+        }
+
+        /// <summary>Legacy drafts cannot retain shared-only content even when it appears only in the configuration.</summary>
+        [TestCase(StoneItemContent.DefinitionId)]
+        [TestCase("ordinary.floor.snow")]
+        [TestCase(OrdinaryBoardContent.ListenerId)]
+        [TestCase(ShovelRules.DefinitionId)]
+        [TestCase(OrdinaryBoardContent.BuriedCacheId)]
+        [TestCase(OrdinaryBoardContent.DiggableTerrainId)]
+        public void LegacyAllowedContentRejectsSharedOnlyBrushes(string contentId)
+        {
+            var data = JObject.Parse(File.ReadAllText(Path.Combine(Application.dataPath, "GameData/Landmarks/radio-tower-template.json")));
+            var catalog = OrdinaryBoardContent.CreateAuthoringCatalog();
+            Assert.That(BoardAuthoringValidation.Template(data, catalog), Is.Empty);
+            ((JArray)data["configuration"]["allowedContentIds"]).Add(contentId);
+            Assert.That(BoardAuthoringValidation.Template(data, catalog).Single().Message, Does.Contain(contentId));
+            Assert.That(() => BoardAuthoringJson.ReadTemplate(data.ToString(), catalog), Throws.Exception.With.Message.Contains(contentId));
+            Assert.That(() => BoardAuthoringJson.WriteTemplate(data, catalog), Throws.Exception.With.Message.Contains(contentId));
+        }
+
+        /// <summary>Shovel brushes retain existing tool, cache, and terrain identities through the shared document.</summary>
+        [Test]
+        public void ShovelBrushesRoundTripWithHiddenCacheAndFiniteSupply()
+        {
+            var catalog = OrdinaryBoardContent.CreateAuthoringCatalog();
+            var document = BoardTemplateDocument.ReadTemplate(Minimal().ToString(), catalog);
+            var grid = new BoardGridView();
+            foreach (var brush in new[] { (ShovelRules.DefinitionId, 1), (OrdinaryBoardContent.BuriedCacheId, 2),
+                (OrdinaryBoardContent.DiggableTerrainId, 3) })
+            {
+                grid.ChooseContent(brush.Item1);
+                Assert.That(grid.Activate(document, "base", new HallowBlaze.Core.Board.Primitives.GridPosition(brush.Item2, 0)), Is.True);
+            }
+            string json = document.ToJson();
+            var reopened = BoardTemplateDocument.ReadTemplate(json, catalog);
+            var variant = reopened.Snapshot()["variants"][0];
+            var cache = variant["items"].Single(item => (string)item["itemDefinitionId"] == OrdinaryBoardContent.BuriedCacheId);
+            Assert.That((bool)cache["initiallyObservable"], Is.False);
+            Assert.That((string)cache["resourceFamilyId"], Is.EqualTo("food"));
+            Assert.That((string)variant["items"].Single(item => (string)item["itemDefinitionId"] == ShovelRules.DefinitionId)["resourceFamilyId"], Is.EqualTo("tools"));
+            Assert.That((string)variant["entities"].Single(entity => (string)entity["contentId"] == OrdinaryBoardContent.DiggableTerrainId)["layer"], Is.EqualTo("Terrain"));
+            Assert.That(() => BoardTemplateJson.ReadCompatible(json, OrdinaryBoardContent.CreateCatalog()), Throws.Exception);
+            foreach (string contentId in new[] { OrdinaryBoardContent.BuriedCacheId, ShovelRules.DefinitionId })
+            {
+                var invalid = JObject.Parse(json);
+                var binding = invalid["variants"][0]["items"].Single(item => (string)item["itemDefinitionId"] == contentId);
+                binding["initiallyObservable"] = !(bool)binding["initiallyObservable"];
+                Assert.That(() => BoardTemplateJson.ReadCompatible(invalid.ToString(), catalog),
+                    Throws.Exception.With.Message.Contains("Initial observability does not match " + contentId));
+            }
+            var supply = BoardResourceAnalysis.Board(json, "base");
+            Assert.That(supply.Issues, Is.Empty);
+            Assert.That(supply.Resources.Single(resource => resource.Id == ShovelRules.DefinitionId).Charges,
+                Is.EqualTo(ToolContentCatalog.Load()[ShovelRules.DefinitionId].MaximumCharges));
+            Assert.That(supply.Notes, Has.Some.Contains("Conditional cache reward").And.Some.Contains("Hidden supply"));
+            var settings = new BoardTestPlaySettings();
+            Assert.That(BoardSolverAdapter.CheckPlayable(json, "base", settings).Replayed, Is.True);
+            Assert.That(BoardSolverAdapter.Solve(json, "base", "exit.73", settings).Status, Is.EqualTo("Unsupported"));
+            reopened.Edit(data => data["variants"][0]["entities"].Where(entity => (string)entity["layer"] == "Terrain" &&
+                (int)entity["y"] == 1).ToList().ForEach(entity => entity.Remove()));
+            Assert.That(BoardSolverAdapter.CheckPlayable(reopened.ToJson(), "base", settings).Status, Is.EqualTo("ManualCheckRequired"));
+        }
+
+        /// <summary>The runtime-compatible decoder refuses a legacy allowance even if no Listener has been placed.</summary>
+        [TestCase(false)]
+        [TestCase(true)]
+        public void CompatibleDecoderRejectsLegacyListener(bool placeActor)
+        {
+            var data = JObject.Parse(File.ReadAllText(Path.Combine(Application.dataPath, "GameData/Landmarks/radio-tower-template.json")));
+            var catalog = OrdinaryBoardContent.CreateAuthoringCatalog();
+            Assert.That(BoardTemplateJson.ReadCompatible(data.ToString(), catalog).IsShared, Is.False);
+            ((JArray)data["configuration"]["allowedContentIds"]).Add(OrdinaryBoardContent.ListenerId);
+            if (placeActor)
+            {
+                var entities = (JArray)data["variants"][0]["entities"];
+                entities.Single(entity => (string)entity["layer"] == "Actor" && (string)entity["contentId"] != "legacy.player")["contentId"] = OrdinaryBoardContent.ListenerId;
+            }
+            Assert.That(() => BoardTemplateJson.ReadCompatible(data.ToString(), catalog),
+                Throws.Exception.With.Message.Contains(OrdinaryBoardContent.ListenerId).And.Message.Contains("requires the shared board schema"));
+        }
+
+        /// <summary>Verifies that painting a Listener saves and reopens its actor identity without substituting a Shambler.</summary>
+        [Test]
+        public void ListenerBrushRoundTripsAsActor()
+        {
+            var catalog = OrdinaryBoardContent.CreateAuthoringCatalog();
+            var board = BoardTemplateDocument.ReadTemplate(Minimal().ToString(), catalog);
+            var grid = new BoardGridView();
+            grid.ChooseContent(OrdinaryBoardContent.ListenerId);
+            Assert.That(grid.Activate(board, "base", new HallowBlaze.Core.Board.Primitives.GridPosition(4, 2)), Is.True);
+            Assert.That(board.Diagnostics, Is.Empty);
+            var reopened = BoardTemplateDocument.ReadTemplate(board.ToJson(), catalog);
+            var actor = reopened.Snapshot()["variants"][0]["entities"].Single(entity =>
+                (string)entity["contentId"] == OrdinaryBoardContent.ListenerId);
+            Assert.That((string)actor["layer"], Is.EqualTo("Actor"));
+            Assert.That((int)actor["x"], Is.EqualTo(4));
+            Assert.That((int)actor["y"], Is.EqualTo(2));
+            var settings = new BoardTestPlaySettings();
+            Assert.That(BoardSolverAdapter.CheckPlayable(reopened.ToJson(), "base", settings).Replayed, Is.True);
+            Assert.That(BoardSolverAdapter.Solve(reopened.ToJson(), "base", "exit.73", settings).Status, Is.EqualTo("Unsupported"));
+            reopened.Edit(data => data["variants"][0]["entities"].Single(entity => (string)entity["contentId"] ==
+                OrdinaryBoardContent.ListenerId)["y"] = 0);
+            reopened.Edit(data => data["variants"][0]["entities"].Where(entity => (string)entity["layer"] == "Terrain" &&
+                (int)entity["y"] == 1).ToList().ForEach(entity => entity.Remove()));
+            var report = BoardSolverAdapter.CheckPlayable(reopened.ToJson(), "base", settings);
+            Assert.That(report.Status, Is.EqualTo("ManualCheckRequired"));
+            Assert.That(report.Replayed, Is.False);
+        }
+
+        /// <summary>A shared Listener board uses the assigned address without invoking the generator's Shambler-only opening check.</summary>
+        [Test]
+        public void AssignedListenerBoardValidatesAtOrdinaryVersionSeven()
+        {
+            var data = Minimal();
+            var entities = (JArray)data["variants"][0]["entities"];
+            entities.Single(entity => (int)entity["id"] == 17).Remove();
+            var catalog = OrdinaryBoardContent.CreateAuthoringCatalog();
+            var document = BoardTemplateDocument.ReadTemplate(data.ToString(), catalog);
+            var grid = new BoardGridView();
+            grid.ChooseContent(OrdinaryBoardContent.ListenerId);
+            Assert.That(grid.Activate(document, "base", new HallowBlaze.Core.Board.Primitives.GridPosition(4, 2)), Is.True);
+            var template = BoardTemplateJson.ReadCompatible(document.ToJson(), catalog);
+            var world = WorldDefinitionJson.Deserialize(File.ReadAllText(Path.Combine(Application.dataPath, "GameData/World/prototype-world.json")));
+            var edge = world.Edges.Single(candidate => candidate.EdgeId == "road.shelter-warm-up");
+            var segment = edge.Segments[0];
+            Assert.That(segment.GenerationVersion, Is.EqualTo(7));
+            var assignment = new BoardAssignment(world, segment.SegmentId, template, "base");
+            var address = new BoardAddress("assigned-listener", "leg.1", edge.EdgeId, segment.SegmentId, 1,
+                segment.GenerationConfigurationId, segment.GenerationVersion, 64);
+            var board = assignment.CreateBoard(address);
+            Assert.That(board.Validate(catalog).IsValid, Is.True);
+            Assert.That(board.Blueprint.Entities.Any(entity => entity.Definition.ContentId == OrdinaryBoardContent.ListenerId), Is.True);
         }
 
         internal static JObject Minimal()

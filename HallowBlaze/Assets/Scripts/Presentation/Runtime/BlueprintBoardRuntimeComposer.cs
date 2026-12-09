@@ -49,6 +49,7 @@ namespace HallowBlaze.Presentation.Runtime
             var bindings = new Dictionary<EntityId, GameObject>();
             var uniqueViews = new HashSet<GameObject>();
             var enemies = new List<ShamblerState>();
+            var listeners = new List<ListenerState>();
             EntityId playerId = default(EntityId);
             foreach (BoardEntityState entity in blueprint.Entities)
             {
@@ -61,6 +62,8 @@ namespace HallowBlaze.Presentation.Runtime
                         "blueprint:" + entity.Id + "@" + entity.Position);
                 bindings.Add(entity.Id, view);
                 if (entity.Definition.Kind.Equals(EntityKind.Player)) playerId = entity.Id;
+                else if (landmark?.IsShared == true && entity.Definition.ContentId == OrdinaryBoardContent.ListenerId)
+                    listeners.Add(new ListenerState(entity.Id, new ListenerDefinition()));
                 else if (entity.Definition.Kind.Equals(EntityKind.Enemy))
                 {
                     if (!catalog.TryGetShambler(entity.Definition.ContentId, out ShamblerDefinition rule))
@@ -84,7 +87,7 @@ namespace HallowBlaze.Presentation.Runtime
             IReadOnlyList<string> linkErrors = PlateGateValidator.Validate(board, plateBindings, gateBindings);
             if (linkErrors.Count > 0) throw new BoardRuntimeCompositionException(BoardRuntimeDiagnosticCode.InvalidInput, string.Join("; ", linkErrors));
             board.ConfigurePlateGates(plateBindings, gateBindings);
-            return new BoardRuntime(request, run, board, playerId, bindings, enemies, tools: tools);
+            return new BoardRuntime(request, run, board, playerId, bindings, enemies, listeners: listeners, tools: tools);
         }
     }
 }

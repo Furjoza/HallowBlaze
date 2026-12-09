@@ -168,7 +168,8 @@ namespace HallowBlaze.Editor.BoardAuthoring
                     }
                     int health = group.Key == FirstAidInteractionAction.ContentId ? checked(count * FirstAidInteractionAction.HealAmount) : 0;
                     bool tool = tools.TryGetValue(group.Key, out ToolDefinition definition);
-                    if (food == 0 && health == 0 && !tool) issues.Add("Unsupported reward: " + group.Key);
+                    if (food == 0 && health == 0 && !tool && group.Key != StoneItemContent.DefinitionId)
+                        issues.Add("Unsupported reward: " + group.Key);
                     if (group.Any(entity => items.TryGetValue(entity.Id, out var item) && !item.InitiallyObservable))
                         notes.Add("Hidden supply included: " + group.Key);
                     if (health > 0) notes.Add("Health-capped restoration: " + group.Key);

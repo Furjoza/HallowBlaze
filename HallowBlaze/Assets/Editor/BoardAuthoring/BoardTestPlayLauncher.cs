@@ -200,6 +200,10 @@ namespace HallowBlaze.Editor.BoardAuthoring
             Func<bool> stopExisting, Func<bool> resolveDirtyScenes, Action enterPlay = null)
             => TryLaunchCore(window, settings, stopExisting, resolveDirtyScenes, enterPlay, null);
 
+        internal static bool TryLaunchManualCheck(BoardAuthoringWindow window, BoardTestPlaySettings settings,
+            Func<bool> stopExisting, Func<bool> resolveDirtyScenes, Func<string, bool> confirmUnverified, Action enterPlay = null)
+            => TryLaunchCore(window, settings, stopExisting, resolveDirtyScenes, enterPlay, null, confirmUnverified: confirmUnverified);
+
         /// <summary>
         /// Captures saved assignments for the selected route, previews their exact order, then launches that immutable set.
         /// Cancellation creates no context; Start uses the captured files rather than rereading the library.
@@ -222,7 +226,7 @@ namespace HallowBlaze.Editor.BoardAuthoring
 
         private static bool TryLaunchCore(BoardAuthoringWindow window, BoardTestPlaySettings settings,
             Func<bool> stopExisting, Func<bool> resolveDirtyScenes, Action enterPlay, Func<string, bool> confirmRoute, bool poolRoute = false,
-            BoardRouteTestSnapshot sketch = null)
+            BoardRouteTestSnapshot sketch = null, Func<string, bool> confirmUnverified = null)
         {
             bool preparedHere = false;
             try
@@ -239,10 +243,14 @@ namespace HallowBlaze.Editor.BoardAuthoring
                     return false;
                 }
                 string json = poolRoute || sketch != null ? null : window.Document.ToJson();
+                string variant = json == null ? null : window.SelectedVariant;
                 if (settings.Health < 1 || settings.Food < 1)
                     throw new InvalidOperationException("Starting health and food must be positive.");
                 settings = new BoardTestPlaySettings { Seed = settings.Seed, Health = settings.Health, Food = settings.Food, EquipAxe = settings.EquipAxe };
                 BoardRouteTestSnapshot route = null;
+                string beforeManualConfirmation = null;
+                string manualWorld = null;
+                string manualSegment = null;
                 if (confirmRoute != null)
                 {
                     route = sketch ?? (poolRoute ? window.CapturePoolRouteTest() : window.CaptureRouteTest());
@@ -253,12 +261,27 @@ namespace HallowBlaze.Editor.BoardAuthoring
                 }
                 if (route == null && (int)JObject.Parse(json)["schemaVersion"] == 2)
                 {
-                    BoardSolverReport playable = BoardSolverAdapter.CheckPlayable(json, window.SelectedVariant, settings);
-                    if (playable.Status != "Solved" || !playable.Replayed)
+                    BoardSolverReport playable = BoardSolverAdapter.CheckPlayable(json, variant, settings);
+                    if (playable.Status == BoardSolverReport.ManualCheckRequired && confirmUnverified != null)
+                    {
+                        if (window.Assignment.Enabled)
+                        {
+                            manualWorld = window.Assignment.WorldJson;
+                            manualSegment = window.Assignment.SegmentId;
+                        }
+                        beforeManualConfirmation = window.CaptureTestRecovery();
+                        if (!confirmUnverified(playable.Message)) { LastMessage = "Manual board test cancelled."; return false; }
+                        if (window == null || window.CaptureTestRecovery() != beforeManualConfirmation)
+                            throw new InvalidOperationException("The board or test settings changed during confirmation; check it again.");
+                    }
+                    else if (playable.Status != "Solved" || !playable.Replayed)
                         throw new InvalidOperationException("Solution not verified: " + playable.Status + ". " + playable.Message);
                 }
                 if (!SceneSetupIsClean() && (resolveDirtyScenes == null || !resolveDirtyScenes() || !SceneSetupIsClean()))
                 { LastMessage = "Scene changes were not saved; test cancelled."; return false; }
+                if (beforeManualConfirmation != null && (window == null || window.CaptureTestRecovery() != beforeManualConfirmation ||
+                    HasRecovery || EditorApplication.isPlayingOrWillChangePlaymode))
+                    throw new InvalidOperationException("The board, test settings or Editor changed while resolving scenes; check it again.");
                 SceneSetup[] scenes = EditorSceneManager.GetSceneManagerSetup();
                 for (int index = 0; index < SceneManager.sceneCount; index++)
                 {
@@ -280,10 +303,12 @@ namespace HallowBlaze.Editor.BoardAuthoring
                     ["scenes"] = new JArray(scenes.Select(scene => new JObject
                     { ["path"] = scene.path, ["loaded"] = scene.isLoaded, ["active"] = scene.isActive }))
                 }.ToString(Formatting.None);
-                var context = route != null ? route.Prepare(settings) : window.Assignment.Enabled
-                    ? BoardAuthoringTestContext.PrepareAssigned(window.Assignment.WorldJson, json, window.Assignment.SegmentId, window.SelectedVariant,
+                string world = beforeManualConfirmation != null ? manualWorld : route == null && window.Assignment.Enabled ? window.Assignment.WorldJson : null;
+                string segment = beforeManualConfirmation != null ? manualSegment : world != null ? window.Assignment.SegmentId : null;
+                var context = route != null ? route.Prepare(settings) : world != null
+                    ? BoardAuthoringTestContext.PrepareAssigned(world, json, segment, variant,
                         settings.Seed, settings.Health, settings.Food, settings.EquipAxe, BoardAuthoringTestContext.CreateSaveRootPath())
-                    : BoardAuthoringTestContext.PrepareLocal(json, window.SelectedVariant, settings.Seed,
+                    : BoardAuthoringTestContext.PrepareLocal(json, variant, settings.Seed,
                         settings.Health, settings.Food, settings.EquipAxe, BoardAuthoringTestContext.CreateSaveRootPath());
                 preparedHere = true;
                 JObject state = JObject.Parse(recovery);

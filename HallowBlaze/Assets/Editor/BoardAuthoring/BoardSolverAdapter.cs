@@ -17,9 +17,10 @@ namespace HallowBlaze.Editor.BoardAuthoring
     /// <summary>Separates bounded search evidence from independent real-controller replay and invalid/unsupported input.</summary>
     public sealed class BoardSolverReport
     {
+        internal const string ManualCheckRequired = "ManualCheckRequired";
         internal BoardSolverReport(string status, string message, LandmarkSolverResult result = null, bool replayed = false)
         { Status = status; Message = message; Result = result; Replayed = replayed; }
-        /// <summary>Gets Solved, NoSolution, StateLimit, DepthLimit, TimeLimit, Invalid, Unsupported or ReplayFailed.</summary>
+        /// <summary>Gets the proof status, including ManualCheckRequired when unsupported mechanics prevent a fuller search.</summary>
         public string Status { get; }
         /// <summary>Gets reproduction context or a controlled refusal, never a portable replay export.</summary>
         public string Message { get; }
@@ -54,6 +55,8 @@ namespace HallowBlaze.Editor.BoardAuthoring
                 var inputs = new BoardTestPlaySettings
                 { Seed = settings.Seed, Health = settings.Health, Food = settings.Food, EquipAxe = settings.EquipAxe };
                 var source = new Owners(template, variantId, inputs);
+                if (source.Listeners.Length > 0)
+                    return new BoardSolverReport("Unsupported", "The bounded solver does not search Listener behavior. Use Check board or play the variant manually.");
                 var result = new LandmarkSolver(source.Landmark, source.Board, source.Run, source.Player, source.Enemies,
                     OrdinaryBoardContent.CreateAuthoringCatalog(), AxeContent.LoadRules()).Solve(outcomeId, maxStates, maxDepth, maxMilliseconds);
                 if (result.Status != LandmarkSolverStatus.Solved)
@@ -75,7 +78,7 @@ namespace HallowBlaze.Editor.BoardAuthoring
             catch (Exception exception) { return new BoardSolverReport("Invalid", exception.Message); }
         }
 
-        /// <summary>Proves at least one shared exit with real inputs before Test; an incomplete search is reported honestly, not as NoSolution.</summary>
+        /// <summary>Attempts to replay an exit with real inputs before bounded search or manual verification.</summary>
         public static BoardSolverReport CheckPlayable(string json, string variantId, BoardTestPlaySettings settings)
         {
             LandmarkTemplate template = BoardTemplateJson.ReadCompatible(json, OrdinaryBoardContent.CreateAuthoringCatalog());
@@ -83,11 +86,24 @@ namespace HallowBlaze.Editor.BoardAuthoring
             var clock = System.Diagnostics.Stopwatch.StartNew();
             BoardSolverReport report = null;
             BoardSolverReport incomplete = null;
+            string unsupported = null;
             foreach (var outcome in outcomes)
             {
-                if (ReplayDirectPath(new Owners(template, variantId, settings), outcome.ExitEntityId))
+                var source = new Owners(template, variantId, settings);
+                if (unsupported == null && template.IsShared)
+                {
+                    if (source.Listeners.Length > 0) unsupported = "Listener behavior";
+                    else if (source.Board.GetEntities().Any(entity => entity.Definition.ContentId == ShovelRules.DefinitionId ||
+                        entity.Definition.ContentId == OrdinaryBoardContent.BuriedCacheId ||
+                        entity.Definition.ContentId == OrdinaryBoardContent.DiggableTerrainId))
+                        unsupported = "shovels, buried caches or diggable ground";
+                }
+                if (ReplayDirectPath(source, outcome.ExitEntityId))
                     return new BoardSolverReport("Solved", "Direct route replay=Passed", replayed: true);
             }
+            if (unsupported != null)
+                return new BoardSolverReport(BoardSolverReport.ManualCheckRequired,
+                    "Direct replay did not verify an exit. The bounded solver does not model " + unsupported + ". Test this variant manually.");
             foreach (var outcome in outcomes)
             {
                 int remainingMilliseconds = Math.Max(0, 10000 - (int)Math.Min(10000, clock.ElapsedMilliseconds));
@@ -151,6 +167,7 @@ namespace HallowBlaze.Editor.BoardAuthoring
             internal readonly BoardState Board;
             internal readonly EntityId Player;
             internal readonly ShamblerState[] Enemies;
+            internal readonly ListenerState[] Listeners;
             internal readonly TurnController Controller;
 
             internal Owners(LandmarkTemplate template, string variantId, BoardTestPlaySettings settings)
@@ -161,7 +178,8 @@ namespace HallowBlaze.Editor.BoardAuthoring
                     new[] { new RouteSegmentState("authoring.segment", template.Config.Id, template.Config.Version) });
                 if (settings.EquipAxe) Run.EquipTool(0, Run.CreateToolInstance(ToolContentCatalog.Load()["axe.basic"]));
                 Landmark = template.CreateBoard(BoardAddressFactory.CreateFromState(Run), variantId);
-                if (!Landmark.Validate(OrdinaryBoardContent.CreateAuthoringCatalog()).IsValid)
+                var catalog = OrdinaryBoardContent.CreateAuthoringCatalog();
+                if (!Landmark.Validate(catalog).IsValid)
                     throw new ArgumentException("The selected variant is invalid.");
                 Board = Landmark.CreateState();
                 GroundPickupContent.Bind(Board, Run);
@@ -172,13 +190,18 @@ namespace HallowBlaze.Editor.BoardAuthoring
                     if (!Board.TryBindGroundTool(new GroundToolState(spawn.EntityId, tool.InstanceId, tool.DefinitionId, tool.Charges, spawn.SourceId)))
                         throw new ArgumentException("Ground tool binding failed.");
                 }
-                Enemies = Board.GetEntities().Where(entity => entity.Definition.Kind.Equals(EntityKind.Enemy)).Select(entity =>
+                var actors = Board.GetEntities().Where(entity => entity.Definition.Kind.Equals(EntityKind.Enemy)).ToArray();
+                Listeners = actors.Where(entity => template.IsShared && entity.Definition.ContentId == OrdinaryBoardContent.ListenerId)
+                    .Select(entity => new ListenerState(entity.Id, new ListenerDefinition())).ToArray();
+                Enemies = actors.Where(entity => !template.IsShared || entity.Definition.ContentId != OrdinaryBoardContent.ListenerId).Select(entity =>
                 {
-                    if (!OrdinaryBoardContent.CreateAuthoringCatalog().TryGetShambler(entity.Definition.ContentId, out ShamblerDefinition rule))
+                    if (!catalog.TryGetShambler(entity.Definition.ContentId, out ShamblerDefinition rule))
                         throw new NotSupportedException("Unsupported enemy: " + entity.Definition.ContentId);
                     return new ShamblerState(entity.Id, rule);
                 }).ToArray();
-                var phases = new MixedEnemyTurnPhases(Enemies, Array.Empty<ListenerState>());
+                var phases = new MixedEnemyTurnPhases(Enemies, Listeners);
+                foreach (ListenerState listener in Listeners)
+                    Board.RegisterListener(listener.ActorId);
                 phases.PlanInitialIntents(Board, Player);
                 var clearing = AxeContent.LoadRules();
                 var digging = ShovelContent.LoadRules();
