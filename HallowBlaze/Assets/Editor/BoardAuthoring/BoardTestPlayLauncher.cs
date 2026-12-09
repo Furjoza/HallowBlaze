@@ -35,21 +35,41 @@ namespace HallowBlaze.Editor.BoardAuthoring
         private readonly string[] templates;
         private readonly string[] assignments;
         private readonly string preview;
+        private readonly string[] sketchPath;
         private string poolJson;
         private Dictionary<(string, int, string), string> poolLabels;
 
-        private BoardRouteTestSnapshot(string worldJson, string edgeId, string[] templates, string[] assignments, string preview)
-        { this.worldJson = worldJson; this.edgeId = edgeId; this.templates = templates; this.assignments = assignments; this.preview = preview; }
+        private BoardRouteTestSnapshot(string worldJson, string edgeId, string[] templates, string[] assignments, string preview, string[] sketchPath = null)
+        { this.worldJson = worldJson; this.edgeId = edgeId; this.templates = templates; this.assignments = assignments; this.preview = preview; this.sketchPath = sketchPath; }
 
         internal static BoardRouteTestSnapshot Capture(BoardDocumentStore store, string root, string worldJson,
             BoardAssignment selected, string selectedPath)
         {
             WorldDefinition world = WorldDefinitionJson.Deserialize(worldJson);
             WorldEdgeDefinition edge = world.Edges.Single(candidate => candidate.EdgeId == selected.EdgeId);
+            return CaptureRoads(store, root, worldJson, world, new[] { edge }, selected, selectedPath);
+        }
+
+        internal static BoardRouteTestSnapshot CaptureSketch(RouteSketch sketch, string origin, string[] path, string root)
+        {
+            if (path.Length < 2 || !sketch.MeasurePath(origin, path).ReachesGoal)
+                throw new InvalidOperationException("Select at least two consecutive roads ending at the sketch goal.");
+            string worldJson = sketch.ToBoardTargetJson();
+            var world = WorldDefinitionJson.Deserialize(worldJson);
+            var roads = path.Select(id => world.Edges.Single(edge => edge.EdgeId == id)).ToArray();
+            var store = string.IsNullOrEmpty(root) ? null : new BoardDocumentStore(root, Path.GetDirectoryName(Application.dataPath));
+            return CaptureRoads(store, root, worldJson, world, roads, null, null);
+        }
+
+        private static BoardRouteTestSnapshot CaptureRoads(BoardDocumentStore store, string root, string worldJson,
+            WorldDefinition world, WorldEdgeDefinition[] roads, BoardAssignment selected, string selectedPath)
+        {
             var catalog = OrdinaryBoardContent.CreateAuthoringCatalog();
-            var boards = store.ListBoards(world, catalog, out var diagnostics);
+            IReadOnlyList<string> diagnostics = Array.Empty<string>();
+            var boards = store == null ? Array.Empty<BoardSavedDraft>() : store.ListBoards(world, catalog, out diagnostics);
             if (diagnostics.Count > 0) throw new InvalidOperationException("Invalid board library: " + diagnostics[0]);
-            foreach (string path in Directory.GetFiles(root, "*.json", SearchOption.TopDirectoryOnly))
+            var edgeIds = new HashSet<string>(roads.Select(edge => edge.EdgeId), StringComparer.Ordinal);
+            foreach (string path in store == null ? Array.Empty<string>() : Directory.GetFiles(root, "*.json", SearchOption.TopDirectoryOnly))
             {
                 string fingerprint = store.CaptureFingerprint(path);
                 JObject data = BoardDocumentStore.ReadLibraryFile(File.ReadAllText(path));
@@ -59,14 +79,14 @@ namespace HallowBlaze.Editor.BoardAuthoring
                 if (data["segmentId"] == null || data["templateId"] == null || data["edgeId"] == null)
                     throw new InvalidOperationException("Incomplete saved assignment: " + Path.GetFileName(path));
                 if (BoardDocumentStore.IsForOtherWorld(data, world)) continue;
-                bool onRoute = (string)data["edgeId"] == edge.EdgeId ||
-                    world.TryGetSegment((string)data["segmentId"], out _, out var owner) && owner.EdgeId == edge.EdgeId;
+                bool onRoute = edgeIds.Contains((string)data["edgeId"]) ||
+                    world.TryGetSegment((string)data["segmentId"], out _, out var owner) && edgeIds.Contains(owner.EdgeId);
                 if (onRoute && !boards.Any(board => string.Equals(board.AssignmentPath, path, StringComparison.OrdinalIgnoreCase)))
                     throw new InvalidOperationException("Missing or incompatible template for route assignment: " + Path.GetFileName(path));
             }
             var captured = new Dictionary<string, (string Template, string Assignment, string Label)>(StringComparer.Ordinal);
-            bool includesSelected = false;
-            foreach (var group in boards.Where(candidate => candidate.Assignment?.EdgeId == edge.EdgeId)
+            bool includesSelected = selected == null;
+            foreach (var group in boards.Where(candidate => edgeIds.Contains(candidate.Assignment?.EdgeId))
                 .GroupBy(candidate => candidate.AssignmentPath, StringComparer.OrdinalIgnoreCase))
             {
                 var board = group.FirstOrDefault(candidate => string.Equals(candidate.Path, selectedPath, StringComparison.OrdinalIgnoreCase)) ?? group.First();
@@ -81,20 +101,29 @@ namespace HallowBlaze.Editor.BoardAuthoring
                 if (captured.ContainsKey(assignment.SegmentId))
                     throw new InvalidOperationException("More than one saved assignment targets segment: " + assignment.SegmentId);
                 captured.Add(assignment.SegmentId, (json, binding, board.Name + " | " + template.Id + "/" + template.Version + " | " + assignment.VariantId));
-                includesSelected |= string.Equals(board.Path, selectedPath, StringComparison.OrdinalIgnoreCase) && binding == selected.ToJson();
+                includesSelected |= selected != null && string.Equals(board.Path, selectedPath, StringComparison.OrdinalIgnoreCase) && binding == selected.ToJson();
             }
             if (!includesSelected) throw new InvalidOperationException("The selected saved board assignment is missing from this route library.");
-            var ordered = edge.Segments.Where(segment => captured.ContainsKey(segment.SegmentId)).Select(segment => captured[segment.SegmentId]).ToArray();
-            string preview = world.WorldDefinitionId + "/" + world.Version + "\n" + edge.EdgeId + "\n" + edge.FromNodeId + " > " + edge.ToNodeId + "\n\n" +
+            var ordered = roads.SelectMany(edge => edge.Segments).Select(segment => segment.SegmentId)
+                .Distinct(StringComparer.Ordinal).Where(captured.ContainsKey).Select(id => captured[id]).ToArray();
+            string preview = world.WorldDefinitionId + "/" + world.Version + "\n" + string.Join("\n\n", roads.Select((edge, day) =>
+                (selected == null ? "Day " + (day + 1) + " | " : "") + edge.EdgeId + "\n" + edge.FromNodeId + " > " + edge.ToNodeId + "\n\n" +
                 string.Join("\n\n", edge.Segments.Select((segment, index) => (index + 1) + "/" + edge.SegmentCount + " | " + segment.SegmentId + "\n" +
-                    (captured.TryGetValue(segment.SegmentId, out var entry) ? entry.Label : "Generated | " + segment.GenerationConfigurationId + "/" + segment.GenerationVersion)));
-            return new BoardRouteTestSnapshot(worldJson, edge.EdgeId, ordered.Select(entry => entry.Template).ToArray(), ordered.Select(entry => entry.Assignment).ToArray(), preview);
+                    (captured.TryGetValue(segment.SegmentId, out var entry) ? entry.Label + (selected == null ? " | " + GenerationLabel(segment) : "") :
+                        (selected == null && segment.GenerationConfigurationId == RadioTowerLandmark.ConfigurationId ? "Landmark | " : "Generated | ") +
+                        GenerationLabel(segment))))));
+            return new BoardRouteTestSnapshot(worldJson, roads[0].EdgeId, ordered.Select(entry => entry.Template).ToArray(),
+                ordered.Select(entry => entry.Assignment).ToArray(), preview, selected == null ? roads.Select(edge => edge.EdgeId).ToArray() : null);
         }
+
+        private static string GenerationLabel(RouteSegmentDefinition segment) => segment.GenerationConfigurationId + "/" + segment.GenerationVersion;
 
         internal string Describe(BoardTestPlaySettings settings) => preview + "\n\nSeed " + settings.Seed + " | Health " + settings.Health +
             " | Satiety " + settings.Food + " | Axe " + (settings.EquipAxe ? "Yes" : "No") + DescribePool(settings);
 
-        internal BoardAuthoringTestContext Prepare(BoardTestPlaySettings settings) => poolJson == null
+        internal BoardAuthoringTestContext Prepare(BoardTestPlaySettings settings) => sketchPath != null
+            ? BoardAuthoringTestContext.PrepareSketchPath(worldJson, sketchPath, templates, assignments, settings.Seed, settings.Health, settings.Food, settings.EquipAxe, BoardAuthoringTestContext.CreateSaveRootPath())
+            : poolJson == null
             ? BoardAuthoringTestContext.PrepareRoute(worldJson, edgeId, templates, assignments, settings.Seed, settings.Health, settings.Food, settings.EquipAxe, BoardAuthoringTestContext.CreateSaveRootPath())
             : BoardAuthoringTestContext.PreparePoolRoute(worldJson, poolJson, templates, settings.Seed, settings.Health, settings.Food, settings.EquipAxe, BoardAuthoringTestContext.CreateSaveRootPath());
 
@@ -157,6 +186,8 @@ namespace HallowBlaze.Editor.BoardAuthoring
         /// <summary>Gets whether a test or an unfinished recovery owns the launcher; another test must not replace it.</summary>
         public static bool HasRecovery => !string.IsNullOrEmpty(SessionState.GetString(RecoveryKey, string.Empty));
 
+        internal static bool HasSketchRecovery => SessionState.GetBool(RecoveryKey + ".sketch", false) && HasRecovery;
+
         /// <summary>Gets the last controlled launch/recovery refusal; recovery data is retained on failure.</summary>
         public static string LastMessage { get; private set; } = string.Empty;
 
@@ -185,13 +216,18 @@ namespace HallowBlaze.Editor.BoardAuthoring
             Func<string, bool> confirmPreview, Func<bool> stopExisting, Func<bool> resolveDirtyScenes, Action enterPlay = null)
             => TryLaunchCore(window, settings, stopExisting, resolveDirtyScenes, enterPlay, confirmPreview ?? (_ => false), true);
 
+        internal static bool TryLaunchSketch(BoardRouteTestSnapshot snapshot, BoardTestPlaySettings settings,
+            Func<string, bool> confirmPreview, Func<bool> resolveDirtyScenes, Action enterPlay = null) =>
+            TryLaunchCore(null, settings, null, resolveDirtyScenes, enterPlay, confirmPreview ?? (_ => false), sketch: snapshot);
+
         private static bool TryLaunchCore(BoardAuthoringWindow window, BoardTestPlaySettings settings,
-            Func<bool> stopExisting, Func<bool> resolveDirtyScenes, Action enterPlay, Func<string, bool> confirmRoute, bool poolRoute = false)
+            Func<bool> stopExisting, Func<bool> resolveDirtyScenes, Action enterPlay, Func<string, bool> confirmRoute, bool poolRoute = false,
+            BoardRouteTestSnapshot sketch = null)
         {
             bool preparedHere = false;
             try
             {
-                if (window == null || !poolRoute && window.Document == null || settings == null)
+                if ((sketch == null && (window == null || !poolRoute && window.Document == null)) || settings == null)
                     throw new InvalidOperationException("A board document and starting inputs are required.");
                 if (HasRecovery) throw new InvalidOperationException("A test or recovery already owns the Editor.");
                 if (EditorApplication.isCompiling || EditorApplication.isUpdating)
@@ -202,17 +238,17 @@ namespace HallowBlaze.Editor.BoardAuthoring
                     LastMessage = "Play Mode is already running.";
                     return false;
                 }
-                string json = poolRoute ? null : window.Document.ToJson();
+                string json = poolRoute || sketch != null ? null : window.Document.ToJson();
                 if (settings.Health < 1 || settings.Food < 1)
                     throw new InvalidOperationException("Starting health and food must be positive.");
                 settings = new BoardTestPlaySettings { Seed = settings.Seed, Health = settings.Health, Food = settings.Food, EquipAxe = settings.EquipAxe };
                 BoardRouteTestSnapshot route = null;
                 if (confirmRoute != null)
                 {
-                    route = poolRoute ? window.CapturePoolRouteTest() : window.CaptureRouteTest();
-                    string beforePreview = window.CaptureTestRecovery();
+                    route = sketch ?? (poolRoute ? window.CapturePoolRouteTest() : window.CaptureRouteTest());
+                    string beforePreview = window?.CaptureTestRecovery();
                     if (!confirmRoute(route.Describe(settings))) { LastMessage = "Route preview cancelled."; return false; }
-                    if (window.CaptureTestRecovery() != beforePreview)
+                    if (window?.CaptureTestRecovery() != beforePreview)
                         throw new InvalidOperationException("The open draft or route selection changed during preview; preview again.");
                 }
                 if (route == null && (int)JObject.Parse(json)["schemaVersion"] == 2)
@@ -237,7 +273,7 @@ namespace HallowBlaze.Editor.BoardAuthoring
                         ", loaded=" + SceneManager.sceneCount + ", paths=" + string.Join(",", scenes.Select(scene => scene.path)));
                 string recovery = new JObject
                 {
-                    ["window"] = window.CaptureTestRecovery(),
+                    ["window"] = window?.CaptureTestRecovery(),
                     ["startScene"] = EditorSceneManager.playModeStartScene == null ? "" : AssetDatabase.GetAssetPath(EditorSceneManager.playModeStartScene),
                     ["preserveUnnamedContents"] = SceneManager.sceneCount == 1 && string.IsNullOrEmpty(SceneManager.GetActiveScene().path) &&
                         SceneManager.GetActiveScene().rootCount > 0,
@@ -253,6 +289,7 @@ namespace HallowBlaze.Editor.BoardAuthoring
                 JObject state = JObject.Parse(recovery);
                 state["root"] = context.SaveRoot;
                 SessionState.SetString(RecoveryKey, state.ToString(Formatting.None));
+                SessionState.SetBool(RecoveryKey + ".sketch", sketch != null);
                 SessionState.SetBool(ObservedPlayKey, false);
                 EditorSceneManager.playModeStartScene = AssetDatabase.LoadAssetAtPath<SceneAsset>(MainScene);
                 if (EditorSceneManager.playModeStartScene == null) throw new InvalidOperationException("Gameplay scene is missing.");
@@ -352,9 +389,11 @@ namespace HallowBlaze.Editor.BoardAuthoring
                     }
                     else EditorSceneManager.RestoreSceneManagerSetup(scenes);
                 }
-                BoardAuthoringWindow.RestoreTestRecovery((string)state["window"]);
+                string window = (string)state["window"];
+                if (!string.IsNullOrEmpty(window)) BoardAuthoringWindow.RestoreTestRecovery(window);
                 BoardAuthoringTestContext.Cancel();
                 SessionState.EraseString(RecoveryKey);
+                SessionState.EraseBool(RecoveryKey + ".sketch");
                 SessionState.SetBool(ObservedPlayKey, false);
                 launchDeadline = 0;
                 launchObserved = false;

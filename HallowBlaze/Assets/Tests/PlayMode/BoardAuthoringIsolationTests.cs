@@ -670,6 +670,135 @@ namespace HallowBlaze.Tests.PlayMode
             finally { SceneManager.sceneLoaded -= loaded; }
         }
 
+        [Test]
+        public void SketchPathRejectsUnsupportedWorldSourceBeforePublishing()
+        {
+            var prototype = WorldDefinitionJson.Deserialize(File.ReadAllText(Path.Combine(Application.dataPath, "GameData/World/prototype-world.json")));
+            var tower = prototype.Edges.Single(edge => edge.EdgeId == RadioTowerLandmark.ArrivalEdgeId);
+            var unused = new WorldEdgeDefinition(tower.EdgeId, tower.FromNodeId, tower.ToNodeId, tower.WorldDirection, tower.ClueKey,
+                new[] { new RouteSegmentDefinition(RadioTowerLandmark.ArrivalSegmentId, RadioTowerLandmark.ConfigurationId, 2) });
+            string origin = "forest.start";
+            string middle = "forest.west-trail";
+            string goal = "forest.old-road";
+            var entry = new WorldEdgeDefinition("draft.entry", origin, middle, "northwest", "clue.unrecorded",
+                new[] { new RouteSegmentDefinition("draft.entry.board", "ordinary.board.v1", 7) });
+            var exit = new WorldEdgeDefinition("draft.exit", middle, goal, "northeast", "clue.unrecorded",
+                new[] { new RouteSegmentDefinition("draft.exit.board", "ordinary.board.v1", 7) });
+            var world = new WorldDefinition("sketch.bypass-test", 1, origin, goal, prototype.Nodes, new[] { entry, exit, unused });
+            Assert.That(() => BoardAuthoringTestContext.PrepareSketchPath(WorldDefinitionJson.Serialize(world), new[] { entry.EdgeId, exit.EdgeId },
+                Array.Empty<string>(), Array.Empty<string>(), 64, 100, 100, false, root),
+                Throws.InvalidOperationException.With.Message.EqualTo("Unsupported fixed tool source configuration."));
+            Assert.That(Directory.Exists(root), Is.False);
+            Assert.That(BoardAuthoringTestContext.IsRequested, Is.False);
+        }
+
+        [UnityTest]
+        public IEnumerator SketchPathCrossesRadioTowerAndContinuesInTheSameRun()
+        {
+            var prototype = WorldDefinitionJson.Deserialize(File.ReadAllText(Path.Combine(Application.dataPath, "GameData/World/prototype-world.json")));
+            var inbound = prototype.Edges.Single(edge => edge.EdgeId == RadioTowerLandmark.ArrivalEdgeId);
+            var tower = inbound.ToNodeId;
+            string goal = "draft.goal";
+            var entry = new WorldEdgeDefinition(inbound.EdgeId, inbound.FromNodeId, tower, inbound.WorldDirection,
+                inbound.ClueKey, new[] { inbound.Segments.Last() });
+            var exit = new WorldEdgeDefinition("draft.finish", tower, goal, "north", "clue.unrecorded",
+                new[] { new RouteSegmentDefinition("draft.finish.board", "ordinary.board.v1", 7) });
+            var world = new WorldDefinition("sketch.tower-test", 1, entry.FromNodeId, goal,
+                prototype.Nodes.Where(node => node.NodeId == entry.FromNodeId || node.NodeId == tower)
+                    .Append(new WorldNodeDefinition(goal, 0, 7, 2, "trail", "temperate-forest")), new[] { entry, exit });
+            string board = SharedSingleExitJson();
+            var template = HallowBlaze.Core.Generation.BoardTemplateJson.ReadCompatible(board, OrdinaryBoardContent.CreateAuthoringCatalog());
+            string binding = new HallowBlaze.Core.Generation.BoardAssignment(world, exit.Segments[0].SegmentId, template, "base").ToJson();
+            string worldJson = WorldDefinitionJson.Serialize(world);
+            var movedTower = new WorldEdgeDefinition("draft.moved-tower", inbound.FromNodeId, tower, "north", "clue.unrecorded", entry.Segments);
+            var wrongInbound = new WorldEdgeDefinition(entry.EdgeId, entry.FromNodeId, tower, entry.WorldDirection, entry.ClueKey,
+                new[] { new RouteSegmentDefinition("draft.approach.board", "ordinary.board.v1", 7) });
+            var invalid = new WorldDefinition(world.WorldDefinitionId, world.Version, world.StartNodeId, goal,
+                world.Nodes, new[] { wrongInbound, movedTower, exit });
+            Assert.That(() => BoardAuthoringTestContext.PrepareSketchPath(WorldDefinitionJson.Serialize(invalid), new[] { movedTower.EdgeId, exit.EdgeId },
+                new[] { board }, new[] { binding }, 64, 100, 100, true, root), Throws.ArgumentException);
+            Assert.That(() => BoardAuthoringTestContext.PrepareSketchPath(worldJson, new[] { exit.EdgeId, entry.EdgeId },
+                new[] { board }, new[] { binding }, 64, 100, 100, true, root), Throws.ArgumentException);
+            Assert.That(Directory.Exists(root), Is.False);
+            var roads = new[] { entry.EdgeId, exit.EdgeId };
+            var context = BoardAuthoringTestContext.PrepareSketchPath(worldJson, roads, new[] { board }, new[] { binding }, 64, 100, 100, true, root);
+            roads[1] = "unknown";
+
+            yield return SceneManager.LoadSceneAsync("Main", LoadSceneMode.Single);
+            yield return null;
+            var manager = Manager();
+            Invoke(manager, "HideLevelImage");
+            yield return null;
+            var first = Property<BoardRuntime>(manager, "ActiveBoardRuntime");
+            Assert.That(first, Is.Not.Null);
+            var run = first.RunState;
+            var startingAxe = run.ToolSlots[0].Instance;
+            Assert.That(first.Request.Address.SegmentId, Is.EqualTo(RadioTowerLandmark.ArrivalSegmentId));
+            Assert.That(first.Request.Address.DayNumber, Is.EqualTo(1));
+            Assert.That(run.ActiveLandmark, Is.Not.Null);
+            var landmark = context.CreateBoard(first.Request, run);
+            var solution = new LandmarkSolver(landmark, first.BoardState, run, first.PlayerId, first.Enemies,
+                RadioTowerLandmark.CreateCatalog(), first.ClearingRules).Solve(landmark.Outcomes.Single(outcome => !outcome.IsOptional).Id);
+            Assert.That(solution.Status, Is.EqualTo(LandmarkSolverStatus.Solved), solution.ToString());
+            string runPath = Path.Combine(root, "run.json");
+            string retained = Path.Combine(root, "arrived-checkpoint.json");
+            var map = (WorldMapService)managerType.GetField("worldMap", Fields).GetValue(manager);
+            void BlockNextSave(WorldDiscoveryEvent change)
+            {
+                if (change.Operation != WorldDiscoveryOperation.TraversedEdge) return;
+                map.OnDiscovery -= BlockNextSave;
+                File.Move(runPath, retained);
+                Directory.CreateDirectory(runPath);
+            }
+            map.OnDiscovery += BlockNextSave;
+            LogAssert.Expect(LogType.Error, "Route choice save failed for Run: IoError");
+            var presenter = Property<BoardEventPresenter>(manager, "ActiveBoardPresenter");
+            presenter.AnimationsEnabled = false;
+            foreach (var step in solution.SolutionPath)
+            {
+                var move = presenter.Coordinator.SubmitAsync(step.CreateCommand(first.BoardState, run, first.PlayerId));
+                while (!move.IsCompleted) yield return null;
+                if (!first.Controller.IsTerminal)
+                    Assert.That(move.Result.Status, Is.EqualTo(CommandSubmissionStatus.Presented), move.Result.Diagnostic?.Error?.ToString());
+            }
+            Assert.That((run.CompletedDayCount, run.WorldNodeId), Is.EqualTo((1, tower)));
+            Assert.That(run.ActiveLeg, Is.Null);
+            Assert.That(context.IsDisposed, Is.False);
+            Assert.That(File.Exists(retained), Is.True);
+            Directory.Delete(runPath);
+            File.Move(retained, runPath);
+            int foodAfterTower = run.Satiety;
+            Assert.That((bool)managerType.GetMethod("RetryTravelCheckpoint").Invoke(manager, null), Is.True);
+            Assert.That(run.Satiety, Is.EqualTo(foodAfterTower));
+            float deadline = Time.realtimeSinceStartup + 5;
+            while (ReferenceEquals(Property<BoardRuntime>(manager, "ActiveBoardRuntime"), first) && Time.realtimeSinceStartup < deadline) yield return null;
+            Invoke(manager, "HideLevelImage");
+            yield return null;
+            var second = Property<BoardRuntime>(manager, "ActiveBoardRuntime");
+            Assert.That(second, Is.Not.Null.And.Not.SameAs(first));
+            Assert.That(second.RunState, Is.SameAs(run));
+            Assert.That((run.CompletedDayCount, run.WorldNodeId), Is.EqualTo((1, tower)));
+            Assert.That(run.CompletedLandmarks, Has.Count.EqualTo(1));
+            Assert.That(run.ToolSlots[0].Instance.DefinitionId, Is.EqualTo("axe.basic"));
+            Assert.That(run.ToolSlots[0].Instance.InstanceId, Is.EqualTo(startingAxe.InstanceId));
+            Assert.That(run.ToolSlots[0].Instance.Charges, Is.EqualTo(startingAxe.Charges));
+            Assert.That(second.Request.Address.EdgeId, Is.EqualTo(exit.EdgeId));
+            Assert.That(context.SaveRoot, Is.EqualTo(root));
+            presenter = Property<BoardEventPresenter>(manager, "ActiveBoardPresenter");
+            presenter.AnimationsEnabled = false;
+            foreach (Direction direction in ExitPath(second))
+            {
+                var move = presenter.Coordinator.SubmitAsync(new MoveCommand(direction));
+                while (!move.IsCompleted) yield return null;
+                Assert.That(move.Result.Status, Is.EqualTo(CommandSubmissionStatus.Presented), move.Result.Diagnostic?.Error?.ToString());
+            }
+            Assert.That((run.CompletedDayCount, run.WorldNodeId), Is.EqualTo((2, goal)));
+            Assert.That(run.Satiety, Is.LessThan(foodAfterTower));
+            Assert.That(run.ActiveLeg, Is.Null);
+            Assert.That(context.IsDisposed, Is.True);
+            Assert.That(new FileSystemSaveStore(root).LoadRun().Data.CompletedDayCount, Is.EqualTo(2));
+        }
+
         /// <summary>The chosen middle segment preserves its real full address; completion does not consume a day.</summary>
         [UnityTest]
         public IEnumerator SharedAssignedIntermediateRetainsDayAndContinuesActualRoute() => ExerciseAssignment(0);

@@ -132,6 +132,113 @@ namespace HallowBlaze.Tests.EditMode
         }
 
         private static RouteSketch NewDraft() => RouteSketch.Copy(WorldDefinitionJson.Deserialize(File.ReadAllText(Prototype)));
+        private static Type SketchWindowType => typeof(RouteSketch).Assembly.GetType("HallowBlaze.Editor.BoardAuthoring.RouteSketchWindow", true);
+
+        [UnityTest]
+        public IEnumerator MultiRoadPreviewAndStopPreserveTheOpenSketchAndItsSelection()
+        {
+            const string cleanupKey = "HB.RouteSketch.MultiRoadStopTest";
+            Assembly assembly = typeof(RouteSketch).Assembly;
+            Type windowType = assembly.GetType("HallowBlaze.Editor.BoardAuthoring.RouteSketchWindow", true);
+            var window = (EditorWindow)ScriptableObject.CreateInstance(windowType);
+            window.ShowUtility();
+            var draft = (RouteSketch)windowType.GetField("sketch", Instance).GetValue(window);
+            string tower = draft.World.GoalNodeId;
+            string middle = draft.AddNode(-2, 7);
+            string goal = draft.AddNode(0, 8);
+            string first = draft.Connect(tower, middle);
+            string reverse = draft.Connect(middle, tower);
+            string last = draft.Connect(middle, goal);
+            string assignedSegment = draft.AddSegment(first);
+            draft.SetGoal(goal);
+            var selection = (System.Collections.Generic.List<string>)windowType.GetField("pathA", Instance).GetValue(window);
+            selection.AddRange(new[] { first, reverse, first, last });
+            windowType.GetField("originId", Instance).SetValue(window, tower);
+            windowType.GetField("nodeId", Instance).SetValue(window, goal);
+            windowType.GetField("roadId", Instance).SetValue(window, first);
+            windowType.GetField("segmentIndex", Instance).SetValue(window, 1);
+            windowType.GetMethod("Changed", Instance).Invoke(window, null);
+            string before = (string)windowType.GetField("serializedSketch", Instance).GetValue(window);
+            var world = WorldDefinitionJson.Deserialize(BoardTargetJson(draft));
+            var catalog = OrdinaryBoardContent.CreateAuthoringCatalog();
+            var board = BoardTemplateDocument.ReadTemplate(UnifiedBoardAuthoringTests.Minimal().ToString(), catalog);
+            Assert.That(store.Save(board, store.NamedBoardPath("Path board")).Succeeded, Is.True);
+            var template = BoardTemplateJson.ReadCompatible(board.ToJson(), catalog);
+            var binding = new BoardAssignment(world, assignedSegment, template, "base");
+            var assignment = BoardTemplateDocument.ReadAssignment(binding.ToJson(), world, template);
+            Assert.That(store.Save(assignment, store.NamedAssignmentPath("Path board", binding)).Succeeded, Is.True);
+            var capture = assembly.GetType("HallowBlaze.Editor.BoardAuthoring.BoardRouteTestSnapshot", true)
+                .GetMethod("CaptureSketch", BindingFlags.Static | BindingFlags.NonPublic);
+            var launch = typeof(BoardTestPlayLauncher).GetMethod("TryLaunchSketch", BindingFlags.Static | BindingFlags.NonPublic);
+            try
+            {
+                Assert.That(() => capture.Invoke(null, new object[] { draft, tower, new[] { first }, null }),
+                    Throws.TypeOf<TargetInvocationException>().With.InnerException.TypeOf<InvalidOperationException>());
+                var snapshot = capture.Invoke(null, new object[] { draft, tower, selection.ToArray(), root });
+                var settings = new BoardTestPlaySettings { Seed = 64, Food = 100, Health = 100 };
+                Func<string, bool> decline = preview =>
+                {
+                    var lines = preview.Split('\n');
+                    Assert.That(lines.Where(line => line.StartsWith("Day ", StringComparison.Ordinal)), Is.EqualTo(new[]
+                    { "Day 1 | " + first, "Day 2 | " + reverse, "Day 3 | " + first, "Day 4 | " + last }));
+                    Assert.That(lines.Count(line => line == "2/2 | " + assignedSegment), Is.EqualTo(2));
+                    Assert.That(lines.Count(line => line == "Path board | " + template.Id + "/" + template.Version +
+                        " | base | ordinary.board.v1/7"), Is.EqualTo(2));
+                    return false;
+                };
+                Assert.That(launch.Invoke(null, new object[] { snapshot, settings, decline, null, null }), Is.False);
+                Assert.That(BoardAuthoringTestContext.IsRequested || BoardTestPlayLauncher.HasRecovery, Is.False);
+
+                var menu = EditorSceneManager.OpenScene("Assets/Scenes/Menu.unity", OpenSceneMode.Single);
+                EditorSceneManager.OpenScene("Assets/Scenes/Main.unity", OpenSceneMode.Additive);
+                SceneManager.SetActiveScene(menu);
+                Assert.That(launch.Invoke(null, new object[] { snapshot, settings, (Func<string, bool>)(_ => true), null, (Action)(() => { }) }),
+                    Is.True, BoardTestPlayLauncher.LastMessage);
+                SessionState.SetString(cleanupKey, new JObject
+                {
+                    ["root"] = BoardAuthoringTestContext.Active.SaveRoot, ["document"] = before,
+                    ["origin"] = tower, ["path"] = new JArray(selection), ["road"] = first, ["node"] = goal, ["library"] = root
+                }.ToString());
+                yield return new EnterPlayMode();
+                yield return null;
+                Assert.That(BoardAuthoringTestContext.Active?.IsSketchPath, Is.True);
+                BoardTestPlayLauncher.Stop();
+                double deadline = EditorApplication.timeSinceStartup + 10;
+                while (BoardTestPlayLauncher.HasRecovery && EditorApplication.timeSinceStartup < deadline) yield return null;
+                Assert.That(BoardTestPlayLauncher.HasRecovery || BoardAuthoringTestContext.IsRequested || EditorApplication.isPlaying, Is.False);
+                AssertRecoveredSelection(cleanupKey);
+            }
+            finally
+            {
+                BoardTestPlayLauncher.Stop();
+                var cleanup = JObject.Parse(SessionState.GetString(cleanupKey, "{}"));
+                var cleanupType = SketchWindowType;
+                foreach (var candidate in Resources.FindObjectsOfTypeAll(cleanupType).OfType<EditorWindow>())
+                    if (!string.IsNullOrEmpty((string)cleanup["document"]) &&
+                        (string)cleanupType.GetField("serializedSketch", Instance).GetValue(candidate) == (string)cleanup["document"])
+                    { candidate.DiscardChanges(); candidate.Close(); }
+                if (window != null) { window.DiscardChanges(); window.Close(); }
+                string launchRoot = (string)cleanup["root"];
+                if (Directory.Exists(launchRoot)) Directory.Delete(launchRoot, true);
+                string library = (string)cleanup["library"];
+                if (Directory.Exists(library)) Directory.Delete(library, true);
+                SessionState.EraseString(cleanupKey);
+            }
+        }
+
+        private static void AssertRecoveredSelection(string key)
+        {
+            var expected = JObject.Parse(SessionState.GetString(key, ""));
+            var type = SketchWindowType;
+            var recovered = Resources.FindObjectsOfTypeAll(type).OfType<EditorWindow>().Single(candidate =>
+                (string)type.GetField("serializedSketch", Instance).GetValue(candidate) == (string)expected["document"]);
+            Assert.That(type.GetField("originId", Instance).GetValue(recovered), Is.EqualTo((string)expected["origin"]));
+            Assert.That(type.GetField("pathA", Instance).GetValue(recovered), Is.EqualTo(expected["path"].Values<string>()));
+            Assert.That(type.GetField("nodeId", Instance).GetValue(recovered), Is.EqualTo((string)expected["node"]));
+            Assert.That(type.GetField("roadId", Instance).GetValue(recovered), Is.EqualTo((string)expected["road"]));
+            Assert.That(type.GetField("segmentIndex", Instance).GetValue(recovered), Is.EqualTo(1));
+            Assert.That(recovered.hasUnsavedChanges, Is.True);
+        }
 
         [Test]
         public void NodeMarkerHitWinsEvenWhenAnotherCenterIsCloser()

@@ -8012,7 +8012,15 @@ review passed on 2026-11-12. No runtime change or new Unity/manual test result i
 
 ### M8.1b - Multi-road sketch sandbox
 
-**Status:** `Planned`, not authorized by M8.1a. M6.10 can test a single supported road with an exact saved assignment and stops on its arrival. Following a selected multi-road path from a sketch, including the prototype landmark when applicable, needs separate preflight and lifecycle scope. Do not expand production loading to test drafts.
+**Status:** `Done` (technical acceptance, 2026-12-07; owner usability acceptance, 2026-12-08). This Editor-only continuation of M8.1a does not change the campaign gate or the `Planned` status of M8.1.
+
+**Baseline:** `D:/Repos/HallowBlaze`, `M8/1b/MultiRoadSketchSandbox`, `d90335b293e5fe84beaea023ceefbc827e1cece6`. The project is clean; the owner-authorized sibling `Routes/` folder is external scratch data and is neither read nor changed by implementation.
+
+**Closed writes:** `Assets/Editor/BoardAuthoring/RouteSketchWindow.cs`, `Assets/Editor/BoardAuthoring/BoardTestPlayLauncher.cs`, `Assets/Scripts/Presentation/Runtime/BoardAuthoringTestContext.cs`, `Assets/Scripts/GameManager.cs` (Editor-only branches), `Assets/Tests/EditMode/RouteSketchTests.cs`, `Assets/Tests/PlayMode/BoardAuthoringIsolationTests.cs`, and this roadmap. Existing scene, asset, catalogue, production loader, and save schema files are outside scope.
+
+**Acceptance:** Launch a nonempty, contiguous, explicitly selected multi-road path to the sketch goal from its chosen origin. Preview and freeze exact edge and segment order, generation identities, and applicable saved exact assignments before Play Mode. Reject an incomplete path or unsupported board source before creating a sandbox. Reuse normal segment, arrival, and next-road checkpoint operations in one isolated run; preserve day count, resources and tools across roads. A failed next-road save must retry the same choice without committing arrival twice. Retain the prototype Radio Tower board only when its exact inbound segment supports the existing placement; arriving there must not end a test whose goal is beyond it. Finish at the sketch goal or stop the sandbox without changing the open sketch, published world, or player data. Single-road and pool test behavior is unchanged.
+
+**Verification:** Focused Unity checks and independent review passed. Coverage includes preflight rejection before sandbox creation, exact preview order and saved assignments on repeated roads, a traversal through Radio Tower to the draft goal with checkpoint retry, manual Stop and recovery, and single-road and pool regressions. No campaign, victory, or player-save changes.
 
 ---
 
