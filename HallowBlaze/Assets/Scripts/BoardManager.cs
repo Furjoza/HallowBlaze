@@ -325,6 +325,13 @@ public class BoardManager : MonoBehaviour
             boardHolder = stagingHolder;
             activeRequest = request;
             activeRuntime = runtime;
+            var counts = new Dictionary<string, int>(StringComparer.Ordinal) { ["food"] = 0, ["medical"] = 0 };
+            foreach (LegacyBoardView entry in layout)
+            {
+                if (entry.Kind == LegacyBoardContentKind.Food) counts["food"]++;
+                if (entry.Kind == LegacyBoardContentKind.Aid) counts["medical"]++;
+            }
+            initialResourceCounts = new System.Collections.ObjectModel.ReadOnlyDictionary<string, int>(counts);
             stagingHolder.gameObject.SetActive(true);
             return runtime;
         }
@@ -342,6 +349,11 @@ public class BoardManager : MonoBehaviour
 
     /// <summary>Gets the immutable accepted ordinary blueprint, or null for legacy setup and released/failed boards.</summary>
     public BoardBlueprint ActiveBlueprint => activeBlueprint;
+
+    private IReadOnlyDictionary<string, int> initialResourceCounts;
+
+    /// <summary>Gets only the observable initial supply of the active board.</summary>
+    public IReadOnlyDictionary<string, int> InitialResourceCounts => initialResourceCounts;
 
     /// <summary>Gets the accepted version-2 attempt history, or null for retained/failed/released boards.</summary>
     public BoardGenerationResult ActiveGenerationResult => activeGenerationResult;
@@ -457,6 +469,16 @@ public class BoardManager : MonoBehaviour
             activeGenerationResult = generation;
             activeLandmark = landmark;
             activeRuntime = runtime;
+            var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+            if (generation != null)
+            {
+                counts.Add("food", 0);
+                counts.Add("medical", 0);
+                if (request.Address.GenerationVersion >= 7) counts.Add("stones", 0);
+            }
+            foreach (InitialResourceManifestEntry entry in blueprint.InitialResources)
+                if (entry.ObservableItemCount > 0) counts[entry.ResourceFamilyId] = entry.ObservableItemCount;
+            initialResourceCounts = new System.Collections.ObjectModel.ReadOnlyDictionary<string, int>(counts);
             stagingHolder.gameObject.SetActive(true);
             return runtime;
         }
@@ -612,6 +634,7 @@ public class BoardManager : MonoBehaviour
         activeRuntime = null;
         activeRequest = null;
         activeBlueprint = null;
+        initialResourceCounts = null;
         activeGenerationResult = null;
         activeLandmark = null;
         if (boardHolder != null)

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 
 namespace HallowBlaze.Core.State
 {
@@ -36,7 +37,7 @@ namespace HallowBlaze.Core.State
 
     /// <summary>
     /// Detached travel snapshot. Cursor equals completed segments; destination remains unreached.
-    /// Future observation accumulation belongs to this leg, not a separate travel ledger.
+    /// Retains the first observable resource snapshot for each visited segment.
     /// </summary>
     public sealed class ActiveRouteLegState
     {
@@ -44,7 +45,8 @@ namespace HallowBlaze.Core.State
         /// <exception cref="ArgumentException">Identity, progress or intro fields contradict each other.</exception>
         public ActiveRouteLegState(string legId, string edgeId, string fromNodeId, string toNodeId,
             IEnumerable<RouteSegmentState> segments, int dayNumber, int segmentIndex = 0,
-            int completedSegmentCount = 0, DayIntroState introState = DayIntroState.Pending, RouteBoardPlan boardPlan = null)
+            int completedSegmentCount = 0, DayIntroState introState = DayIntroState.Pending, RouteBoardPlan boardPlan = null,
+            IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> resourceObservations = null)
         {
             TravelHistoryEntry.RequireId(legId, nameof(legId));
             TravelHistoryEntry.RequireId(edgeId, nameof(edgeId));
@@ -81,6 +83,29 @@ namespace HallowBlaze.Core.State
             CompletedSegmentCount = completedSegmentCount;
             IntroState = introState;
             BoardPlan = boardPlan;
+            var observations = new Dictionary<string, IReadOnlyDictionary<string, int>>(StringComparer.Ordinal);
+            var totals = new Dictionary<string, int>(StringComparer.Ordinal);
+            if (resourceObservations != null)
+            {
+                foreach (var observation in resourceObservations)
+                {
+                    int index = copy.FindIndex(segment => segment.SegmentId == observation.Key);
+                    if (index < 0 || index > segmentIndex || introState != DayIntroState.Consumed || observation.Value == null)
+                        throw new ArgumentException("Resource observations must belong to visited segments.", nameof(resourceObservations));
+                    var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+                    foreach (var count in observation.Value)
+                    {
+                        TravelHistoryEntry.RequireId(count.Key, nameof(resourceObservations));
+                        int previous = totals.GetValueOrDefault(count.Key);
+                        if (count.Value < 0 || count.Value > int.MaxValue - previous)
+                            throw new ArgumentException("Observed counts must have a nonnegative, representable total.", nameof(resourceObservations));
+                        totals[count.Key] = previous + count.Value;
+                        counts.Add(count.Key, count.Value);
+                    }
+                    observations.Add(observation.Key, new ReadOnlyDictionary<string, int>(counts));
+                }
+            }
+            ResourceObservations = new ReadOnlyDictionary<string, IReadOnlyDictionary<string, int>>(observations);
         }
         /// <summary>Gets the unique run-local traversal identity.</summary>
         public string LegId { get; }
@@ -102,14 +127,84 @@ namespace HallowBlaze.Core.State
         public DayIntroState IntroState { get; }
         /// <summary>Gets the frozen authored choices for this whole leg, or null for older/generated-only travel.</summary>
         public RouteBoardPlan BoardPlan { get; }
+        /// <summary>Gets detached first observations by segment. An empty recorded segment differs from an unobserved one.</summary>
+        public IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> ResourceObservations { get; }
         /// <summary>Gets the current stable segment.</summary>
         public RouteSegmentState CurrentSegment => Segments[SegmentIndex];
         /// <summary>Gets whether the current segment is final.</summary>
         public bool IsFinalSegment => SegmentIndex == Segments.Count - 1;
+
+        /// <summary>Returns a snapshot including the current board's observable counts, or this instance on repeat observation.</summary>
+        public ActiveRouteLegState ObserveCurrentResources(IReadOnlyDictionary<string, int> counts)
+        {
+            if (ResourceObservations.ContainsKey(CurrentSegment.SegmentId)) return this;
+            var observations = new Dictionary<string, IReadOnlyDictionary<string, int>>(ResourceObservations, StringComparer.Ordinal)
+            {
+                [CurrentSegment.SegmentId] = counts ?? throw new ArgumentNullException(nameof(counts))
+            };
+            return new ActiveRouteLegState(LegId, EdgeId, FromNodeId, ToNodeId, Segments, DayNumber,
+                SegmentIndex, CompletedSegmentCount, IntroState, BoardPlan, observations);
+        }
+
+        /// <summary>Summarizes only observed boards; a complete sample requires coverage of the entire leg.</summary>
+        public RouteResourceObservation SummarizeResources(string runId, bool completed)
+        {
+            if (ResourceObservations.Count == 0 || (completed && ResourceObservations.Count != Segments.Count)) return null;
+            var totals = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (var board in ResourceObservations.Values)
+                foreach (var count in board)
+                    totals[count.Key] = checked(totals.GetValueOrDefault(count.Key) + count.Value);
+            return new RouteResourceObservation(runId, LegId, EdgeId, ResourceObservations.Count, Segments.Count, completed, totals);
+        }
+
         internal ActiveRouteLegState WithProgress(int index, DayIntroState intro) =>
-            new ActiveRouteLegState(LegId, EdgeId, FromNodeId, ToNodeId, Segments, DayNumber, index, index, intro, BoardPlan);
+            new ActiveRouteLegState(LegId, EdgeId, FromNodeId, ToNodeId, Segments, DayNumber, index, index, intro, BoardPlan, ResourceObservations);
 
         internal ActiveRouteLegState WithBoardPlan(RouteBoardPlan plan) =>
-            new ActiveRouteLegState(LegId, EdgeId, FromNodeId, ToNodeId, Segments, DayNumber, SegmentIndex, CompletedSegmentCount, IntroState, plan);
+            new ActiveRouteLegState(LegId, EdgeId, FromNodeId, ToNodeId, Segments, DayNumber, SegmentIndex, CompletedSegmentCount, IntroState, plan, ResourceObservations);
+    }
+
+    /// <summary>Immutable observable counts for one directed traversal, not a future loot guarantee.</summary>
+    public sealed class RouteResourceObservation
+    {
+        /// <summary>Creates a detached sample; a completed sample must cover every board.</summary>
+        public RouteResourceObservation(string runId, string legId, string edgeId, int observedBoards,
+            int totalBoards, bool completed, IReadOnlyDictionary<string, int> counts)
+        {
+            TravelHistoryEntry.RequireId(runId, nameof(runId));
+            TravelHistoryEntry.RequireId(legId, nameof(legId));
+            TravelHistoryEntry.RequireId(edgeId, nameof(edgeId));
+            if (observedBoards < 1 || observedBoards > totalBoards || (completed && observedBoards != totalBoards))
+                throw new ArgumentException("Inconsistent route observation coverage.");
+            var copy = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (var entry in counts ?? throw new ArgumentNullException(nameof(counts)))
+            {
+                TravelHistoryEntry.RequireId(entry.Key, nameof(counts));
+                if (entry.Value < 0) throw new ArgumentException("Observed counts must be nonnegative.", nameof(counts));
+                copy.Add(entry.Key, entry.Value);
+            }
+            RunId = runId;
+            LegId = legId;
+            EdgeId = edgeId;
+            ObservedBoards = observedBoards;
+            TotalBoards = totalBoards;
+            Completed = completed;
+            Counts = new ReadOnlyDictionary<string, int>(copy);
+        }
+
+        /// <summary>Gets the persistent run identity.</summary>
+        public string RunId { get; }
+        /// <summary>Gets the run-local traversal identity.</summary>
+        public string LegId { get; }
+        /// <summary>Gets the directed edge that was actually visited.</summary>
+        public string EdgeId { get; }
+        /// <summary>Gets the number of boards that provided a snapshot.</summary>
+        public int ObservedBoards { get; }
+        /// <summary>Gets the length retained for this traversal.</summary>
+        public int TotalBoards { get; }
+        /// <summary>Gets whether arrival and complete coverage were both established.</summary>
+        public bool Completed { get; }
+        /// <summary>Gets observable instance counts, including confirmed zeros, not buff magnitudes.</summary>
+        public IReadOnlyDictionary<string, int> Counts { get; }
     }
 }

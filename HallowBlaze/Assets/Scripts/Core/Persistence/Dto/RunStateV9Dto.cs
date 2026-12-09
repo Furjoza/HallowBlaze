@@ -4,7 +4,7 @@ namespace HallowBlaze.Core.Persistence.Dto
 {
     /// <summary>Complete resource/travel boundary with required item quantities and committed split identity allocation.</summary>
     [JsonObject(MemberSerialization.OptIn)]
-    public sealed class RunStateV9Dto : RunStateV7Dto
+    public class RunStateV9Dto : RunStateV7Dto
     {
         /// <summary>Quantity-aware schema; older items migrate to one without a supply grant.</summary>
         public new const int CurrentSchemaVersion = 9;

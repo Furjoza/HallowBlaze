@@ -231,7 +231,7 @@ namespace HallowBlaze.Tests.PlayMode
                 Assert.That(after.Inventory.GetPocketItem(InventoryContainer.LeftPocket), Is.Null);
                 Assert.That(after.Inventory.GetPocketItem(InventoryContainer.RightPocket).InstanceId, Is.EqualTo("medicine"));
                 string json = System.IO.File.ReadAllText(System.IO.Path.Combine(root, "run.json"));
-                Assert.That(json, Does.Contain("\"schemaVersion\": 9").And.Not.Contain("QuickPocket").And.Not.Contain("expectedRevision"));
+                Assert.That(json, Does.Contain("\"schemaVersion\": 10").And.Not.Contain("QuickPocket").And.Not.Contain("expectedRevision"));
             }
             finally { if (System.IO.Directory.Exists(root)) System.IO.Directory.Delete(root, true); }
         }

@@ -7,7 +7,7 @@ namespace HallowBlaze.Core.Persistence.Dto
     /// Represents the versioned persisted form of durable profile state.
     /// </summary>
     [JsonObject(MemberSerialization.OptIn)]
-    public sealed class ProfileStateDto
+    public class ProfileStateDto
     {
         /// <summary>Identifies the only profile schema accepted by the current mapper.</summary>
         public const int CurrentSchemaVersion = 2;
@@ -43,6 +43,50 @@ namespace HallowBlaze.Core.Persistence.Dto
         [JsonProperty("runSummaries", Required = Required.Always, Order = 9)]
         public ProfileRunSummaryDto[] RunSummaries { get; set; } =
             Array.Empty<ProfileRunSummaryDto>();
+    }
+
+    [JsonObject(MemberSerialization.OptIn)]
+    internal sealed class ProfileStateV3Dto : ProfileStateDto
+    {
+        internal new const int CurrentSchemaVersion = 3;
+        [JsonProperty("routeResourceObservations", Required = Required.Always, Order = 10)]
+        public RouteResourceObservationDto[] Observations { get; set; }
+    }
+
+    [JsonObject(MemberSerialization.OptIn)]
+    internal sealed class RunStateV10Dto : RunStateV9Dto
+    {
+        internal new const int CurrentSchemaVersion = 10;
+        [JsonProperty("activeResourceObservations", Required = Required.Always, Order = 20)]
+        public SegmentResourceObservationDto[] ActiveObservations { get; set; }
+        [JsonProperty("completedResourceObservations", Required = Required.Always, Order = 21)]
+        public RouteResourceObservationDto[] CompletedObservations { get; set; }
+    }
+
+    [JsonObject(MemberSerialization.OptIn)]
+    internal sealed class SegmentResourceObservationDto
+    {
+        [JsonProperty("segmentId", Required = Required.Always)] public string SegmentId { get; set; }
+        [JsonProperty("counts", Required = Required.Always)] public ResourceCountDto[] Counts { get; set; }
+    }
+
+    [JsonObject(MemberSerialization.OptIn)]
+    internal sealed class RouteResourceObservationDto
+    {
+        [JsonProperty("runId", Required = Required.Always)] public string RunId { get; set; }
+        [JsonProperty("legId", Required = Required.Always)] public string LegId { get; set; }
+        [JsonProperty("edgeId", Required = Required.Always)] public string EdgeId { get; set; }
+        [JsonProperty("observedBoards", Required = Required.Always)] public int ObservedBoards { get; set; }
+        [JsonProperty("totalBoards", Required = Required.Always)] public int TotalBoards { get; set; }
+        [JsonProperty("completed", Required = Required.Always)] public bool Completed { get; set; }
+        [JsonProperty("counts", Required = Required.Always)] public ResourceCountDto[] Counts { get; set; }
+    }
+
+    [JsonObject(MemberSerialization.OptIn)]
+    internal sealed class ResourceCountDto
+    {
+        [JsonProperty("familyId", Required = Required.Always)] public string FamilyId { get; set; }
+        [JsonProperty("count", Required = Required.Always)] public int Count { get; set; }
     }
 
     /// <summary>

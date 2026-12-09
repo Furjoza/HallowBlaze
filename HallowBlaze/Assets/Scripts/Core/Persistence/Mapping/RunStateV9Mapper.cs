@@ -105,7 +105,7 @@ namespace HallowBlaze.Core.Persistence.Mapping
             return item;
         }
 
-        private static void CopyBoundary(RunStateV7Dto source, RunStateV7Dto destination)
+        internal static void CopyBoundary(RunStateV7Dto source, RunStateV7Dto destination)
         {
             destination.RunId = source.RunId; destination.RunSeed = source.RunSeed;
             destination.CompletedDayCount = source.CompletedDayCount; destination.ReachedCheckpointNodeId = source.ReachedCheckpointNodeId;

@@ -126,7 +126,7 @@ namespace HallowBlaze.Tests.EditMode
             Knowledge().Observe(profile, FactObservation.AxeNoisePresented);
             profile.DiscoverFact("removed.fact");
             string json = PersistenceJsonSerializer.SerializeProfile(profile);
-            Assert.That(json, Does.Contain("\"schemaVersion\": 2"));
+            Assert.That(json, Does.Contain("\"schemaVersion\": 3"));
             Assert.That(json, Does.Not.Contain("A loud shortcut").And.Not.Contain("AxeNoisePresented"));
             ProfileState restored = PersistenceJsonSerializer.DeserializeProfile(json);
             var session = new HallowBlaze.Core.Session.GameSession(restored);

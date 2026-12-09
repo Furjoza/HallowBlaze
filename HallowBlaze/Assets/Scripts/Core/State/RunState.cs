@@ -114,6 +114,7 @@ namespace HallowBlaze.Core.State
             Satiety = configuration.InitialSatiety;
             Status = RunStatus.Active;
             travelHistory.Clear();
+            completedResourceObservations.Clear();
             ActiveLandmark = null;
             completedLandmarks.Clear();
             Array.Clear(toolSlots, 0, toolSlots.Length);
@@ -269,6 +270,38 @@ namespace HallowBlaze.Core.State
             return true;
         }
 
+        /// <summary>Records the first observable supply of the matching active board without spending a turn.</summary>
+        public bool TryObserveRouteResources(string legId, string segmentId, IReadOnlyDictionary<string, int> counts)
+        {
+            if (!MatchesSegment(legId, segmentId)) return false;
+            ActiveRouteLegState observed = ActiveLeg.ObserveCurrentResources(counts);
+            if (ReferenceEquals(observed, ActiveLeg)) return false;
+            ActiveLeg = observed;
+            return true;
+        }
+
+        private readonly List<RouteResourceObservation> completedResourceObservations = new List<RouteResourceObservation>();
+
+        /// <summary>Enumerates completed samples retained for idempotent profile reconciliation after a checkpoint.</summary>
+        public IReadOnlyList<RouteResourceObservation> CompletedResourceObservations => completedResourceObservations.AsReadOnly();
+
+        /// <summary>Restores only unique completed evidence matching this run's retained travel history.</summary>
+        public void RestoreCompletedResourceObservations(IEnumerable<RouteResourceObservation> observations)
+        {
+            var copy = new List<RouteResourceObservation>();
+            var ids = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var observation in observations ?? throw new ArgumentNullException(nameof(observations)))
+            {
+                if (observation == null || !observation.Completed || observation.RunId != RunId || !ids.Add(observation.LegId) ||
+                    !travelHistory.Exists(entry => entry.LegId == observation.LegId && entry.EdgeId == observation.EdgeId &&
+                        entry.CompletedSegmentCount == observation.TotalBoards))
+                    throw new ArgumentException("Resource observation does not match completed travel.", nameof(observations));
+                copy.Add(observation);
+            }
+            completedResourceObservations.Clear();
+            completedResourceObservations.AddRange(copy);
+        }
+
         /// <summary>Records final arrival once after any selected landmark outcome; Session still owns discovery and persistence.</summary>
         /// <returns>False unless the matching consumed final segment belongs to an active run and no selected outcome remains unresolved.</returns>
         public bool TryCompleteLeg(string legId, string segmentId)
@@ -277,6 +310,8 @@ namespace HallowBlaze.Core.State
                 return false;
             TravelHistoryEntry entry = TravelHistoryEntry.Completed(ActiveLeg.LegId, ActiveLeg.EdgeId,
                 ActiveLeg.FromNodeId, ActiveLeg.ToNodeId, ActiveLeg.DayNumber, ActiveLeg.Segments.Count);
+            RouteResourceObservation observation = ActiveLeg.SummarizeResources(RunId, true);
+            if (observation != null) completedResourceObservations.Add(observation);
             travelHistory.Add(entry);
             WorldNodeId = ActiveLeg.ToNodeId;
             CompletedDayCount = ActiveLeg.DayNumber;
@@ -328,6 +363,8 @@ namespace HallowBlaze.Core.State
             TraversalSequence = traversalSequence;
             travelHistory.Clear();
             travelHistory.AddRange(copy);
+            completedResourceObservations.RemoveAll(observation => !copy.Exists(entry => entry.LegId == observation.LegId &&
+                entry.EdgeId == observation.EdgeId && entry.CompletedSegmentCount == observation.TotalBoards));
             ActiveLeg = activeLeg;
         }
 

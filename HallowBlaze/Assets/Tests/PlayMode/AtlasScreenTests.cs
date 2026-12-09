@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -79,6 +80,23 @@ namespace HallowBlaze.Tests.PlayMode
                 .And.Contain("Fixed sources: Unknown").And.Contain("Satiety 1/200").And.Contain("Bag: 8/9 free cells")
                 .And.Contain("Left: Raspberries").And.Contain("Tool 1: Shovel / 3 charges").And.Contain("WARNING:"));
             Assert.That(HallowBlaze.Core.Persistence.PersistenceJsonSerializer.SerializeRun(run), Is.EqualTo(before));
+
+            int boards = GetField<WorldMapSnapshot>(atlas, "snapshot").Edges.Single(edge => edge.EdgeId == edgeId).SegmentCount;
+            session.Profile.RecordResourceObservation(new RouteResourceObservation("first", "leg.1", edgeId, boards, boards,
+                true, new Dictionary<string, int> { ["food"] = 10, ["stones"] = 0, ["tools"] = 1 }));
+            Invoke(atlas, "RefreshAtlas");
+            Assert.That((bool)Invoke(atlas, "InspectEdge", edgeId), Is.True);
+            Assert.That(GetProperty<string>(atlas, "InspectedDetails"), Does.Contain("Observed: 10"));
+            Assert.That(GetProperty<string>(atlas, "InspectedDetails"), Does.Contain("Tools - Observed: 1"));
+            session.Profile.RecordResourceObservation(new RouteResourceObservation("second", "leg.1", edgeId, boards, boards,
+                true, new Dictionary<string, int> { ["food"] = 9, ["stones"] = 2 }));
+            session.Profile.RecordResourceObservation(new RouteResourceObservation("partial", "leg.1", edgeId, 1, boards,
+                false, new Dictionary<string, int> { ["food"] = 6, ["missing.family"] = 1, ["medical"] = 0 }));
+            Invoke(atlas, "RefreshAtlas");
+            Assert.That((bool)Invoke(atlas, "InspectEdge", edgeId), Is.True);
+            Assert.That(GetProperty<string>(atlas, "InspectedDetails"), Does.Contain("Observed so far: 9\u201310 \u00b7 2 visits")
+                .And.Contain("Stones - Observed so far: 0\u20132 \u00b7 2 visits")
+                .And.Contain("At least 6 \u00b7 observed 1/" + boards).And.Contain("Unknown resource").And.Not.Contain("Medicine"));
         }
 
         /// <summary>Checks atlas presentation and retained discovery using compatible pre-opening checkpoint runs.</summary>

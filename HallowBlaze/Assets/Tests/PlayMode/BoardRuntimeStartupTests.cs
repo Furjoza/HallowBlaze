@@ -1384,7 +1384,10 @@ namespace HallowBlaze.Tests.PlayMode
                 InvokeManager(manager, "InitGame");
                 BoardRuntime first = GetProperty<BoardRuntime>(manager, "ActiveBoardRuntime");
                 Assert.That(first, Is.Not.Null);
-                Assert.That(store.RunSaves, Is.EqualTo(before + 1));
+                Assert.That(store.RunSaves, Is.EqualTo(before + 2), "Selection and the first visible-supply observation are checkpointed.");
+                var persisted = store.LoadRun().Data;
+                Assert.That(persisted.ActiveLeg.ResourceObservations[request.Address.SegmentId]["tools"], Is.EqualTo(1));
+                Assert.That(persisted.ToolInstanceSequence, Is.LessThan(session.ActiveRun.ToolInstanceSequence));
                 LandmarkRecord selected = store.LoadRun().Data.ActiveLandmark;
                 Assert.That(selected.VariantId, Is.EqualTo(expected.VariantId));
                 Assert.That(selected.Address, Is.EqualTo(expected.Address));

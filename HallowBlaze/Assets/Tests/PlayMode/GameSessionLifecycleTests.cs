@@ -450,6 +450,11 @@ namespace HallowBlaze.Tests.PlayMode
             Assert.That(run, Is.Not.Null);
             Assert.That(run.CurrentDay, Is.EqualTo(2));
             Assert.That(run.CompletedDayCount, Is.EqualTo(1));
+            var checkpointStore = new FileSystemSaveStore(persistenceRoot, inventoryContent: GroundPickupContent.Load());
+            var firstObservation = run.ActiveLeg.ResourceObservations[run.ActiveLeg.CurrentSegment.SegmentId];
+            Assert.That(firstObservation, Is.Not.Empty);
+            Assert.That(checkpointStore.LoadRun().Data.ActiveLeg.ResourceObservations[run.ActiveLeg.CurrentSegment.SegmentId],
+                Is.EqualTo(firstObservation));
 
             int expectedFood = run.Satiety - 14;
             session.ConsumeSatiety(14);
@@ -476,6 +481,8 @@ namespace HallowBlaze.Tests.PlayMode
             Assert.That(run.CurrentDay, Is.EqualTo(2));
             Assert.That(run.Satiety, Is.EqualTo(expectedFood));
             Assert.That(run.Health, Is.EqualTo(89));
+            Assert.That(checkpointStore.LoadRun().Data.ActiveLeg.ResourceObservations[run.ActiveLeg.CurrentSegment.SegmentId],
+                Is.EqualTo(firstObservation));
             Assert.That(replacementPlayer, Is.Not.Null);
             Assert.That(replacementPlayer.GetInstanceID(), Is.Not.EqualTo(firstPlayerInstanceId));
             Assert.That(oldRuntime.IsDisposed, Is.True);

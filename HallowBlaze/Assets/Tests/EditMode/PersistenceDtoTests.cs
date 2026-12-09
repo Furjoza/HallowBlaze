@@ -161,7 +161,7 @@ namespace HallowBlaze.Tests.EditMode
                 Is.EquivalentTo(run.Inventory.Placements.Select(value => value.Item.InstanceId)));
             Assert.That(restored.Inventory.Placements.All(value => value.Item.Quantity == 1), Is.True);
             Assert.That(restored.Inventory.Placements.All(value => value.Item.DefinitionId != StoneItemContent.DefinitionId), Is.True);
-            Assert.That(JObject.Parse(PersistenceJsonSerializer.SerializeRun(restored))["schemaVersion"].Value<int>(), Is.EqualTo(9));
+            Assert.That(JObject.Parse(PersistenceJsonSerializer.SerializeRun(restored))["schemaVersion"].Value<int>(), Is.EqualTo(10));
         }
 
         [TestCase("0")]
@@ -238,7 +238,7 @@ namespace HallowBlaze.Tests.EditMode
                 new InventoryPlacement(new ItemInstanceState("right-1", "test.drink"), InventoryContainer.RightPocket)
             });
             string json = PersistenceJsonSerializer.SerializeRun(run);
-            Assert.That(JObject.Parse(json)["schemaVersion"].Value<int>(), Is.EqualTo(9));
+            Assert.That(JObject.Parse(json)["schemaVersion"].Value<int>(), Is.EqualTo(10));
             RunState restored = PersistenceJsonSerializer.DeserializeRun(json, content);
             AssertTravelEquals(run, restored);
             Assert.That(restored.InventoryRevision, Is.EqualTo(103));
@@ -367,7 +367,7 @@ namespace HallowBlaze.Tests.EditMode
                 case "whitespace-id": items[0]["instanceId"] = " bad "; break;
                 case "unknown-effect": content = InventoryTestContent(false); break;
                 case "unknown-inventory-field": inventory["draft"] = true; break;
-                case "future-schema": document["schemaVersion"] = 10; break;
+                case "future-schema": document["schemaVersion"] = 11; break;
             }
             PersistenceDataException error = Assert.Throws<PersistenceDataException>(() =>
                 PersistenceJsonSerializer.DeserializeRun(document.ToString(), content));
@@ -431,7 +431,7 @@ namespace HallowBlaze.Tests.EditMode
             run.EquipTool(0, run.CreateToolInstance(new ToolDefinition("test.tool", "Tool", 3)));
             string json = PersistenceJsonSerializer.SerializeRun(run);
             JObject document = JObject.Parse(json);
-            Assert.That((int)document["schemaVersion"], Is.EqualTo(9));
+            Assert.That((int)document["schemaVersion"], Is.EqualTo(10));
             Assert.That(document["food"], Is.Null);
             Assert.That((int)document["satiety"], Is.EqualTo(140));
             RunState restored = PersistenceJsonSerializer.DeserializeRun(json);
@@ -585,7 +585,7 @@ namespace HallowBlaze.Tests.EditMode
         public void TravelRunWriter_EmitsCompleteV4StableState()
         {
             string json = PersistenceJsonSerializer.SerializeTravelRun(TravelBoundary("pending"));
-            Assert.That(json, Does.Contain("\"schemaVersion\": 9").And.Contain("\"introState\": \"pending\""));
+            Assert.That(json, Does.Contain("\"schemaVersion\": 10").And.Contain("\"introState\": \"pending\""));
             Assert.That(json, Does.Not.Contain("\"route\":").And.Not.Contain("\"boardSeed\":").And.Not.Contain("\"currentDay\":"));
             AssertTravelEquals(TravelBoundary("pending"), PersistenceJsonSerializer.DeserializeTravelRun(json));
             Assert.That(RunStateDto.CurrentSchemaVersion, Is.EqualTo(1));
@@ -635,7 +635,7 @@ namespace HallowBlaze.Tests.EditMode
             string profileJson = PersistenceJsonSerializer.SerializeProfile(profile);
             RunState run = TravelBoundary("intermediate");
             string runJson = PersistenceJsonSerializer.SerializeRun(run);
-            Assert.That(runJson, Does.Contain("\"schemaVersion\": 9"));
+            Assert.That(runJson, Does.Contain("\"schemaVersion\": 10"));
             AssertTravelEquals(run, PersistenceJsonSerializer.DeserializeRun(runJson));
             Assert.That(PersistenceJsonSerializer.SerializeProfile(profile), Is.EqualTo(profileJson));
             Assert.That(ProfileStateDto.CurrentSchemaVersion, Is.EqualTo(2));
@@ -1133,8 +1133,8 @@ namespace HallowBlaze.Tests.EditMode
         public void FutureSchemaIsRejectedBeforeInterpretingVersionOneFields(bool profile)
         {
             string futureDocument = profile
-                ? "{\"schemaVersion\":3}"
-                : "{\"schemaVersion\":10}";
+                ? "{\"schemaVersion\":4}"
+                : "{\"schemaVersion\":11}";
 
             PersistenceDataException exception = Assert.Throws<PersistenceDataException>(() =>
             {

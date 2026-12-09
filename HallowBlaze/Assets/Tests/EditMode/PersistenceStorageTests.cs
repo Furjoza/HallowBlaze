@@ -278,7 +278,7 @@ namespace HallowBlaze.Tests.EditMode
             Assert.That(restored.ToolSlots[0].Instance.InstanceId, Is.EqualTo(tool.InstanceId));
             Assert.That(restored.ToolSlots[0].Instance.Charges, Is.EqualTo(2));
             Assert.That(restored.Satiety, Is.EqualTo(run.Satiety));
-            Assert.That(File.ReadAllText(Path.Combine(testRootPath, "run.json")), Does.Contain("\"schemaVersion\": 9"));
+            Assert.That(File.ReadAllText(Path.Combine(testRootPath, "run.json")), Does.Contain("\"schemaVersion\": 10"));
             Assert.That(controller.Resolve(command).Accepted, Is.False);
             Assert.That(run.ToolSlots[0].Instance.Charges, Is.EqualTo(2));
         }
@@ -329,7 +329,7 @@ namespace HallowBlaze.Tests.EditMode
             Assert.That(migrated.TravelHistory.All(entry => entry.EdgeId == null && entry.LegId == null), Is.True);
             Assert.That(File.ReadAllText(runPath), Is.EqualTo(legacy), "Reading must not rewrite an old file.");
             Assert.That(store.SaveRun(migrated).IsSuccess, Is.True);
-            Assert.That(File.ReadAllText(runPath), Does.Contain("\"schemaVersion\": 9")
+            Assert.That(File.ReadAllText(runPath), Does.Contain("\"schemaVersion\": 10")
                 .And.Contain(RunState.LegacyRandomAlgorithmId));
             Assert.That(File.ReadAllText(Path.Combine(testRootPath, "run.backup.json")), Is.EqualTo(legacy));
             Assert.That(File.ReadAllBytes(profilePath), Is.EqualTo(profileBytes));
@@ -575,7 +575,7 @@ namespace HallowBlaze.Tests.EditMode
             string backupPath = Path.Combine(testRootPath, "run.backup.json");
             string backup = File.ReadAllText(backupPath);
             var document = Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(currentPath));
-            document["schemaVersion"] = 10;
+            document["schemaVersion"] = 11;
             string future = document.ToString();
             File.WriteAllText(currentPath, future);
             Assert.That(store.LoadRun().Type, Is.EqualTo(SaveStoreResultType.UnsupportedFutureSchema));
@@ -591,7 +591,7 @@ namespace HallowBlaze.Tests.EditMode
             store.SaveProfile(CreateProfile("profile-current"));
             string currentPath = Path.Combine(testRootPath, "profile.json");
             string futureJson = File.ReadAllText(currentPath)
-                .Replace("\"schemaVersion\": 2", "\"schemaVersion\": 3");
+                .Replace("\"schemaVersion\": 3", "\"schemaVersion\": 4");
             File.WriteAllText(currentPath, futureJson);
 
             SaveStoreResult<ProfileState> result = store.LoadProfile();

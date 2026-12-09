@@ -245,8 +245,8 @@ namespace HallowBlaze.Tests.EditMode
             SchemaEnvelope runEnvelope = JsonUtility.FromJson<SchemaEnvelope>(
                 File.ReadAllText(Path.Combine(testRoot, "run.json")));
 
-            Assert.That(profileEnvelope.schemaVersion, Is.EqualTo(2));
-            Assert.That(runEnvelope.schemaVersion, Is.EqualTo(8));
+            Assert.That(profileEnvelope.schemaVersion, Is.EqualTo(3));
+            Assert.That(runEnvelope.schemaVersion, Is.EqualTo(10));
             RunState restored = store.LoadRun().Data;
             Assert.That(restored.RandomAlgorithmId, Is.EqualTo(HallowBlaze.Core.Random.RandomStreamProvider.AlgorithmId));
             Assert.That(restored.RandomAlgorithmVersion, Is.EqualTo(HallowBlaze.Core.Random.RandomStreamProvider.AlgorithmVersion));

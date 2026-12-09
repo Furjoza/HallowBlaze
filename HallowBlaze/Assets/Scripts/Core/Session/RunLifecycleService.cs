@@ -9,6 +9,7 @@ namespace HallowBlaze.Core.Session
     {
         private readonly GameSession session;
         private readonly ISaveStore saveStore;
+        private bool pendingAbandonEvidence;
 
         public RunLifecycleService(GameSession session, ISaveStore saveStore)
         {
@@ -86,6 +87,14 @@ namespace HallowBlaze.Core.Session
 
         public SaveStoreResult DeleteRunAndAbandon()
         {
+            if (session.ActiveRun != null)
+                pendingAbandonEvidence |= RecordResourceEvidence(session.ActiveRun);
+            if (pendingAbandonEvidence)
+            {
+                SaveStoreResult saved = saveStore.SaveProfile(session.Profile);
+                if (saved.IsFailure) return saved;
+                pendingAbandonEvidence = false;
+            }
             SaveStoreResult deleteResult = saveStore.DeleteRun();
             if (deleteResult.IsSuccess)
                 session.AbandonRun();
@@ -128,6 +137,7 @@ namespace HallowBlaze.Core.Session
 
             session.Profile.RecordRunSummary(
                 new ProfileRunSummary(run.RunId, run.CompletedDayCount, outcome));
+            RecordResourceEvidence(run);
 
             SaveStoreResult profileResult = saveStore.SaveProfile(session.Profile);
             if (profileResult.IsFailure)
@@ -138,6 +148,16 @@ namespace HallowBlaze.Core.Session
                 session.AbandonRun();
 
             return deleteResult;
+        }
+
+        private bool RecordResourceEvidence(RunState run)
+        {
+            bool changed = false;
+            foreach (RouteResourceObservation sample in run.CompletedResourceObservations)
+                changed |= session.Profile.RecordResourceObservation(sample);
+            RouteResourceObservation partial = run.ActiveLeg?.SummarizeResources(run.RunId, false);
+            if (partial != null) changed |= session.Profile.RecordResourceObservation(partial);
+            return changed;
         }
 
         private RunState RequireActiveRun()

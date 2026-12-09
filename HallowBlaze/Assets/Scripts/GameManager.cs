@@ -636,8 +636,29 @@ public class GameManager : MonoBehaviour, IBoardOutcomeSink
             GameObject playerView = GameObject.FindGameObjectWithTag("Player");
             if (request.Address != null && playerView != null)
                 playerView.transform.position = new Vector3(0, 0, playerView.transform.position.z);
+            int checkpointToolSequence = run.ToolInstanceSequence;
             BoardRuntime runtime = boardScript.SetupScene(request, run, playerView);
 
+            if (request.Address != null && boardScript.InitialResourceCounts != null)
+            {
+                ActiveRouteLegState previousLeg = run.ActiveLeg;
+                if (run.TryObserveRouteResources(request.Address.LegId, request.Address.SegmentId, boardScript.InitialResourceCounts))
+                {
+                    int boardToolSequence = run.ToolInstanceSequence;
+                    ToolInstanceState[] equipped = { run.ToolSlots[0].Instance, run.ToolSlots[1].Instance };
+                    if (boardToolSequence != checkpointToolSequence)
+                        run.RestoreToolState(checkpointToolSequence, equipped);
+                    SaveStoreResult observed = lifecycle.SaveBoardBoundary();
+                    if (observed.IsFailure)
+                    {
+                        run.RestoreTravelState(run.CompletedDayCount, run.ReachedCheckpointNodeId, run.TraversalSequence,
+                            run.TravelHistory, previousLeg);
+                        throw new InvalidOperationException("Resource observation checkpoint failed: " + observed.Type);
+                    }
+                    if (boardToolSequence != checkpointToolSequence)
+                        run.RestoreToolState(boardToolSequence, equipped);
+                }
+            }
             PublishBoardRuntime(runtime);
             boardStartupInProgress = false;
             SetGameplayInputBlocked(false);

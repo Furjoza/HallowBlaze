@@ -94,6 +94,8 @@ namespace HallowBlaze.Core.State
         private readonly ReadOnlyCollection<string> persistentNoteIdsView;
         private readonly List<ProfileRunSummary> runSummaries = new List<ProfileRunSummary>();
         private readonly ReadOnlyCollection<ProfileRunSummary> runSummariesView;
+        private readonly Dictionary<(string RunId, string LegId), RouteResourceObservation> resourceObservations =
+            new Dictionary<(string RunId, string LegId), RouteResourceObservation>();
 
         /// <summary>
         /// Creates an empty durable profile bound to one versioned world definition.
@@ -145,6 +147,27 @@ namespace HallowBlaze.Core.State
 
         /// <summary>Gets terminal run summaries in completion order.</summary>
         public IReadOnlyList<ProfileRunSummary> RunSummaries => runSummariesView;
+
+        /// <summary>Enumerates durable resource samples, including separate incomplete lower bounds.</summary>
+        public IEnumerable<RouteResourceObservation> ResourceObservations => resourceObservations.Values;
+
+        /// <summary>Merges a traversal once; better partial evidence or a completed arrival can supersede an earlier partial.</summary>
+        public bool RecordResourceObservation(RouteResourceObservation observation)
+        {
+            if (observation == null) throw new ArgumentNullException(nameof(observation));
+            var key = (observation.RunId, observation.LegId);
+            if (resourceObservations.TryGetValue(key, out var previous))
+            {
+                if (previous.EdgeId != observation.EdgeId || previous.TotalBoards != observation.TotalBoards || previous.Completed ||
+                    (!observation.Completed && observation.ObservedBoards <= previous.ObservedBoards) ||
+                    observation.ObservedBoards < previous.ObservedBoards)
+                    return false;
+                foreach (var count in previous.Counts)
+                    if (!observation.Counts.TryGetValue(count.Key, out int updated) || updated < count.Value) return false;
+            }
+            resourceObservations[key] = observation;
+            return true;
+        }
 
         /// <summary>Gets the number of uniquely recorded terminal runs.</summary>
         public int CompletedRunCount { get; private set; }

@@ -91,6 +91,8 @@ namespace HallowBlaze.Tests.EditMode
             RunState run = session.ActiveRun;
             run.StartLeg("edge", "forest.start", "destination", RouteLegTests.Segments(5));
             run.TryConsumeIntro(run.ActiveLeg.LegId);
+            Assert.That(run.TryObserveRouteResources(run.ActiveLeg.LegId, "segment.1",
+                new System.Collections.Generic.Dictionary<string, int> { ["food"] = 6 }), Is.True);
             run.TryAdvanceSegment(run.ActiveLeg.LegId, "segment.1");
             Assert.That(run.CurrentDay, Is.EqualTo(3));
             Assert.That(lifecycle.MarkDead().IsSuccess, Is.True);
@@ -99,6 +101,15 @@ namespace HallowBlaze.Tests.EditMode
             Assert.That(run.TravelHistory, Is.Empty);
             Assert.That(session.Profile.GetNodeDiscoveryState("destination"), Is.EqualTo(NodeDiscoveryState.Unknown));
             Assert.That(session.ActiveRun, Is.Null);
+            Assert.That(run.CompletedResourceObservations, Is.Empty);
+            foreach (RouteResourceObservation observation in session.Profile.ResourceObservations)
+            {
+                Assert.That(observation.Completed, Is.False);
+                Assert.That(observation.ObservedBoards, Is.EqualTo(1));
+                Assert.That(observation.TotalBoards, Is.EqualTo(5));
+                Assert.That(observation.Counts["food"], Is.EqualTo(6));
+            }
+            Assert.That(session.Profile.ResourceObservations, Is.Not.Empty);
         }
 
         [Test]
