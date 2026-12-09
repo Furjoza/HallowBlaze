@@ -78,6 +78,31 @@ namespace HallowBlaze.Core.Session
             return saveStore.SaveRun(RequireActiveRun());
         }
 
+        /// <summary>Commits only a fixed-source transfer into the existing board checkpoint, not local board turns.</summary>
+        public SaveStoreResult SaveToolSourceTransfer(BoardRequest request, string sourceId, int slotIndex,
+            ToolInstanceState incoming, ToolInstanceState displaced)
+        {
+            var stored = saveStore.LoadRun();
+            if (stored.IsFailure) return new SaveStoreResult(stored.Type, stored.ErrorMessage);
+            RunState checkpoint = stored.Data;
+            if (sourceId == null || incoming == null || slotIndex < 0 || slotIndex >= RunState.ToolSlotCount ||
+                request?.Address == null || !BoardOutcomeIdentityGuard.ValidateRequest(request, checkpoint, out _))
+                return SaveStoreResult.Corrupt("Fixed source transfer does not match the saved board.");
+            if (checkpoint.IsToolSourceTaken(sourceId)) return SaveStoreResult.Success();
+            var equipped = checkpoint.ToolSlots.Select(slot => slot.Instance).ToArray();
+            if (equipped[slotIndex]?.InstanceId != displaced?.InstanceId)
+                return SaveStoreResult.Corrupt("Fixed source transfer disagrees with saved equipment ownership.");
+            equipped[slotIndex] = incoming;
+            checkpoint.RestoreToolState(Math.Max(checkpoint.ToolInstanceSequence, RequireActiveRun().ToolInstanceSequence), equipped);
+            checkpoint.MarkToolSourceTaken(sourceId);
+            if (displaced != null)
+            {
+                if (!checkpoint.RecordToolSourceExchange(new ToolSourceExchange(sourceId, request.Address.LegId, displaced)))
+                    return SaveStoreResult.Corrupt("Displaced tool could not be retained at its source board.");
+            }
+            return saveStore.SaveRun(checkpoint);
+        }
+
         public SaveStoreResult ExitToMenu()
         {
             RequireActiveRun();

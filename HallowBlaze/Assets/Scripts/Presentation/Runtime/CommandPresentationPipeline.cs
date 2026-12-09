@@ -271,15 +271,20 @@ namespace HallowBlaze.Presentation.Runtime
         /// Receives the exact original result. Rejected/admission/pre-resolution canceled paths and disposed owners do not notify.
         /// Callback failure diagnoses and recovers without resolving again; the gate is still released in finally.
         /// </param>
+        /// <param name="accepted">Optional synchronous lifecycle checkpoint before any accepted event is presented.</param>
         public CommandPresentationCoordinator(BoardRuntime runtime, PresentationGate gate,
-            OrderedEventDispatcher dispatcher, Action<CommandRejectionCode> rejected, Action<TurnResult> completed = null)
+            OrderedEventDispatcher dispatcher, Action<CommandRejectionCode> rejected, Action<TurnResult> completed = null,
+            Action<TurnResult> accepted = null)
         {
             this.runtime = runtime ?? throw new ArgumentNullException(nameof(runtime));
             Gate = gate ?? throw new ArgumentNullException(nameof(gate));
             this.dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
             this.rejected = rejected ?? throw new ArgumentNullException(nameof(rejected));
             this.completed = completed;
+            this.accepted = accepted;
         }
+
+        private readonly Action<TurnResult> accepted;
 
         /// <summary>Gets this path's presentation and external-input ownership.</summary>
         public PresentationGate Gate { get; }
@@ -343,6 +348,13 @@ namespace HallowBlaze.Presentation.Runtime
                 }
 
                 Gate.BeginPresentation();
+                try { accepted?.Invoke(result); }
+                catch (Exception error)
+                {
+                    var diagnostic = dispatcher.Recover(new PresentationDiagnostic(
+                        PresentationDiagnosticCode.HandlerFailed, -1, null, error));
+                    return new CommandSubmission(CommandSubmissionStatus.PresentationFailed, result, diagnostic);
+                }
                 using (var replayCancellation = CancellationTokenSource.CreateLinkedTokenSource(token, lifetime.Token))
                 {
                     PresentationDiagnostic diagnostic = await dispatcher.ReplayAsync(result.Events, replayCancellation.Token);

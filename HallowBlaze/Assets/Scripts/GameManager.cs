@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using HallowBlaze.Core.Persistence;
 using HallowBlaze.Core.Persistence.Storage;
@@ -172,7 +173,7 @@ public class GameManager : MonoBehaviour, IBoardOutcomeSink
     /// <summary>Gets lifecycle blocking independently of transient presentation ownership.</summary>
     public bool IsGameplayInputBlocked
     {
-        get { return !enabled || doingSetup || boardStartupInProgress || gameplayInputBlocked
+        get { return !enabled || doingSetup || boardStartupInProgress || gameplayInputBlocked || pendingToolSourceCheckpoint
             || fieldNotesInputBlocked || IsRouteChoiceActive || boardOutcomeHandled || terminalActionRequested; }
     }
 
@@ -202,6 +203,7 @@ public class GameManager : MonoBehaviour, IBoardOutcomeSink
             return enabled
                 && !doingSetup
                 && !gameplayInputBlocked
+                && !pendingToolSourceCheckpoint
                 && session != null
                 && session.ActiveRun != null
                 && session.ActiveRun.Status == RunStatus.Active
@@ -343,6 +345,13 @@ public class GameManager : MonoBehaviour, IBoardOutcomeSink
     /// <returns>Whether the pending boundary is ready to continue.</returns>
     public bool RetryTravelCheckpoint()
     {
+        if (pendingToolSourceCheckpoint) return TrySaveTakenToolSources();
+        if (retrySourceSight)
+        {
+            retrySourceSight = false;
+            InitGame();
+            return activeBoardRuntime != null;
+        }
         if (pendingBoardOutcome != null)
             return HandleBoardOutcome(pendingBoardOutcome);
         if (worldMap?.ChoiceState == RouteChoiceState.RunSavePending)
@@ -659,7 +668,24 @@ public class GameManager : MonoBehaviour, IBoardOutcomeSink
                         run.RestoreToolState(boardToolSequence, equipped);
                 }
             }
+            if (request.Address != null && boardScript.ActiveBlueprint != null)
+            {
+                foreach (var spawn in boardScript.ActiveBlueprint.Items)
+                {
+                    if (spawn.ResourceFamilyId != "tools" || !spawn.InitiallyObservable || spawn.SourceId == null ||
+                        !runtime.BoardState.TryGetGroundTool(spawn.EntityId, out _)) continue;
+                    WorldMapCommandResult sighted = worldMap.ObserveToolSource(request, spawn.SourceId, spawn.ItemDefinitionId);
+                    if (sighted.Status == WorldMapCommandStatus.PersistenceFailed)
+                    {
+                        run.RestoreToolState(checkpointToolSequence, run.ToolSlots.Select(slot => slot.Instance));
+                        retrySourceSight = true;
+                        ShowSourceSaveRetry();
+                        throw new InvalidOperationException("Tool source profile checkpoint failed: " + sighted.PersistenceResultType);
+                    }
+                }
+            }
             PublishBoardRuntime(runtime);
+            ClearSourceSaveRetry();
             boardStartupInProgress = false;
             SetGameplayInputBlocked(false);
             if (showIntro)
@@ -685,6 +711,88 @@ public class GameManager : MonoBehaviour, IBoardOutcomeSink
             SetGameplayInputBlocked(true);
             Debug.LogError("Board startup failed: " + exception.Message);
         }
+    }
+
+    private bool pendingToolSourceCheckpoint;
+    private bool retrySourceSight;
+    private ToolPickedUpEvent pendingSourceTransfer;
+    private GameObject sourceSaveRetry;
+
+    private void CheckpointToolPickup(TurnResult result)
+    {
+        if (session.ActiveRun?.Status != RunStatus.Active) return;
+        pendingSourceTransfer = result.Events.OfType<ToolPickedUpEvent>().FirstOrDefault(pickup =>
+            RadioTowerLandmark.MatchesAxeSource(activeBoardRequest?.Address, pickup.Command.Tool.SourceId, pickup.Command.Tool.DefinitionId));
+        if (pendingSourceTransfer == null) return;
+        session.ActiveRun.SetPendingToolSource(pendingSourceTransfer.Command.Tool.SourceId);
+        pendingToolSourceCheckpoint = true;
+        TrySaveTakenToolSources();
+    }
+
+    private bool TrySaveTakenToolSources()
+    {
+        var pickup = pendingSourceTransfer;
+        var command = pickup.Command;
+        var tool = command.Tool;
+        var drop = pickup.DisplacedTool;
+        SaveStoreResult result = lifecycle.SaveToolSourceTransfer(activeBoardRequest, tool.SourceId, command.SlotIndex,
+            new ToolInstanceState(tool.InstanceId, tool.DefinitionId, tool.Charges),
+            drop == null ? null : new ToolInstanceState(drop.InstanceId, drop.DefinitionId, drop.Charges));
+        pendingToolSourceCheckpoint = result.IsFailure;
+        UpdatePresentationBlocks();
+        if (result.IsFailure)
+        {
+            ShowSourceSaveRetry();
+            Debug.LogError("Tool source pickup checkpoint failed: " + result.Type);
+        }
+        else
+        {
+            session.ActiveRun.SetPendingToolSource(null);
+            if (drop != null)
+                session.ActiveRun.RecordToolSourceExchange(new ToolSourceExchange(tool.SourceId, activeBoardRequest.Address.LegId,
+                    new ToolInstanceState(drop.InstanceId, drop.DefinitionId, drop.Charges)));
+            pendingSourceTransfer = null;
+            ClearSourceSaveRetry();
+        }
+        return result.IsSuccess;
+    }
+
+    private void ShowSourceSaveRetry()
+    {
+        if (sourceSaveRetry != null) return;
+        sourceSaveRetry = new GameObject("Tool source save recovery", typeof(RectTransform), typeof(Canvas), typeof(GraphicRaycaster));
+        sourceSaveRetry.transform.SetParent(transform, false);
+        Canvas canvas = sourceSaveRetry.GetComponent<Canvas>();
+        canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+        canvas.sortingOrder = 160;
+        var button = new GameObject("Retry source save", typeof(RectTransform), typeof(Image), typeof(Button));
+        var rect = (RectTransform)button.transform;
+        rect.SetParent(sourceSaveRetry.transform, false);
+        rect.anchorMin = new Vector2(0.5f, 0.5f);
+        rect.anchorMax = rect.anchorMin;
+        rect.anchoredPosition = Vector2.zero;
+        rect.sizeDelta = new Vector2(240f, 52f);
+        button.GetComponent<Image>().color = new Color(0.08f, 0.1f, 0.08f, 0.98f);
+        var label = new GameObject("Label", typeof(RectTransform), typeof(Text)).GetComponent<Text>();
+        label.rectTransform.SetParent(rect, false);
+        label.rectTransform.anchorMin = Vector2.zero;
+        label.rectTransform.anchorMax = Vector2.one;
+        label.rectTransform.offsetMin = Vector2.zero;
+        label.rectTransform.offsetMax = Vector2.zero;
+        label.font = levelText != null && levelText.font != null ? levelText.font : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        label.fontSize = 17;
+        label.alignment = TextAnchor.MiddleCenter;
+        label.text = "Save failed - Retry";
+        label.raycastTarget = false;
+        button.GetComponent<Button>().onClick.AddListener(() => RetryTravelCheckpoint());
+    }
+
+    private void ClearSourceSaveRetry()
+    {
+        if (sourceSaveRetry == null) return;
+        sourceSaveRetry.SetActive(false);
+        Destroy(sourceSaveRetry);
+        sourceSaveRetry = null;
     }
 
     private void PrepareSceneUi()
@@ -739,7 +847,8 @@ public class GameManager : MonoBehaviour, IBoardOutcomeSink
             this, ReportPresentationDiagnostic, activePlayerView.moveTime, activeIntents,
             () => !IsGameplayInputBlocked && Time.frameCount > gameplayInputResumeFrame &&
                 activePlayerView != null && activePlayerView.isActiveAndEnabled,
-            observeObservation: ObservePresentedObservation, itemSprite: InventorySprite);
+            observeObservation: ObservePresentedObservation, itemSprite: InventorySprite, checkpointTurn: CheckpointToolPickup,
+            refreshToolArt: boardScript.RefreshSourceToolArt);
         activeBoardPresenter.AnimationsEnabled = activePlayerView.animationsEnabled;
         activeBoardPresenter.SynchronizeFromState();
         intentViewport = new Vector2(Screen.width, Screen.height);
@@ -829,6 +938,8 @@ public class GameManager : MonoBehaviour, IBoardOutcomeSink
 
     private void Update()
     {
+        if ((pendingToolSourceCheckpoint || retrySourceSight) && Input.GetKeyDown(KeyCode.Return))
+            RetryTravelCheckpoint();
         activeIntentLegend?.SampleInput(Input.GetKeyDown, Time.frameCount, IsGameplayInputEnabled);
         if (activeToolHud != null) activeToolHud.Root.SetActive(!fieldNotesInputBlocked && activeIntentLegend?.IsVisible != true);
     }
@@ -1028,7 +1139,7 @@ public class GameManager : MonoBehaviour, IBoardOutcomeSink
             return;
         PresentationGate gate = activeBoardPresenter.Coordinator.Gate;
         gate.SetBlocked(PresentationInputBlock.Setup, doingSetup || boardStartupInProgress);
-        gate.SetBlocked(PresentationInputBlock.Modal, gameplayInputBlocked || IsRouteChoiceActive);
+        gate.SetBlocked(PresentationInputBlock.Modal, gameplayInputBlocked || pendingToolSourceCheckpoint || IsRouteChoiceActive);
         gate.SetBlocked(PresentationInputBlock.FieldNotes, fieldNotesInputBlocked);
         gate.SetBlocked(PresentationInputBlock.Disabled, !enabled || boardOutcomeHandled ||
             terminalActionRequested || Time.frameCount <= gameplayInputResumeFrame);
@@ -1308,6 +1419,10 @@ public class GameManager : MonoBehaviour, IBoardOutcomeSink
         DisposeActiveBoardRuntime();
         worldMap = null;
         boardOutcomeHandled = false;
+        pendingToolSourceCheckpoint = false;
+        retrySourceSight = false;
+        pendingSourceTransfer = null;
+        ClearSourceSaveRetry();
         pendingBoardOutcome = null;
         arrivalCheckpointCommitted = false;
         arrivalDiscoveryCommitted = false;
@@ -1397,6 +1512,7 @@ public class GameManager : MonoBehaviour, IBoardOutcomeSink
     public bool ExitToMenu()
     {
         EnsurePersistence();
+        if (pendingToolSourceCheckpoint && !TrySaveTakenToolSources()) return false;
         SaveStoreResult result = lifecycle.ExitToMenu();
         if (result.IsFailure)
             Debug.LogError("Exit save failed: " + result.Type);
@@ -1669,7 +1785,8 @@ public class GameManager : MonoBehaviour, IBoardOutcomeSink
             worldMap = new WorldMapService(
                 worldDefinition,
                 session,
-                saveStore);
+                saveStore,
+                RadioTowerLandmark.CreateToolSources(worldDefinition));
             return true;
         }
         catch (Exception exception)

@@ -256,6 +256,7 @@ namespace HallowBlaze.Core.Turns.Resolution
             var incoming = new ToolInstanceState(ground.InstanceId, ground.DefinitionId, ground.Charges);
             if (old == null) run.EquipTool(command.SlotIndex, incoming);
             else run.ReplaceTool(command.SlotIndex, incoming);
+            if (ground.SourceId != null) run.MarkToolSourceTaken(ground.SourceId);
             events.Add(new ToolPickedUpEvent(player.Id, command, displaced));
             if (old == null) events.Add(new ItemCollectedEvent(player.Id, ground.EntityId));
             ApplyCost(run, player.Id, events, selectedCost, satietyAtStart);

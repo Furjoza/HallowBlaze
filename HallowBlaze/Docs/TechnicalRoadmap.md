@@ -8041,7 +8041,7 @@ review passed on 2026-11-12. No runtime change or new Unity/manual test result i
 
 **Zakres:** Definitions/tags, per-resource-family qualitative thresholds, generator constraints proving the authored band, route-length presentation, truthful hint generation, localization, and examples per biome. Historical numeric samples belong to M8.4.
 
-**Non-goals:** Bez proceduralnej narracji LLM, ukrytego procentu prawdy, perfekcyjnej informacji i dziesiątek archetypów.
+**Non-goals:** Bez proceduralnej naaarracji LLM, ukrytego procentu prawdy, perfekcyjnej informacji i dziesiątek archetypów.
 
 **Zależności:** `M8.2` i `M2.4`.
 
@@ -8109,7 +8109,7 @@ review passed on 2026-11-12. No runtime change or new Unity/manual test result i
 
 ## `M8.5` — Fixed tool sources and persistent atlas icons
 
-**Status:** `Planned`
+**Status:** `Done` (2026-12-03, scoped technical acceptance)
 **Owner smoke evidence (2026-11-05):** After completing the game, the owner found no atlas
 marker at the axe source. Radio Tower already authors `source.radio-tower.axe`, but profile
 source discovery and atlas icons are not implemented. This blocks evaluating that particular
@@ -8149,6 +8149,10 @@ dependencies; do not advance it before the M7 owner retest.
 **Save and compatibility impact:** New additive profile list of discovered source IDs and run state for taken source IDs; missing definitions use controlled placeholders/diagnostics. World-definition version changes when published source bindings change.
 
 **Required handoff:** Source registry with exact stable bindings, owner/ID table, atlas screenshots before sight/after sight/after pickup/new run, and generator proof for each fixed source.
+
+**Delivered:** The existing `source.radio-tower.axe` (`axe.basic`) is bound to `road.ridge-radio-tower` / `segment.ridge-radio-tower.arrival` in every published Radio Tower variant. The atlas shows the marker only after a saved sighting and distinguishes available from taken on that inbound road. Profile v4 retains sightings across runs. Run v11 retains taken IDs and the exact displaced tool from a source exchange. The transfer checkpoint preserves equipment and depletion without persisting unrelated local turns; failed writes can retry without replaying the turn. Earlier saves migrate with no inferred sights or taken sources. No published board or world layout changed; additional axe and shovel sources are exercised in fixtures, not added to the production route.
+
+**Acceptance evidence:** Independent review passed. Scoped Unity validation covered all retained Radio Tower variants, the mandatory tool-free exit, simultaneous independent sources, the atlas marker, save retry during playback, Continue, death and a new run. Two legacy route-cost and two tool-exchange raster failures reproduced on the unchanged `fd2129c` baseline. Manual atlas screenshots and player readability sign-off were not performed.
 
 ---
 

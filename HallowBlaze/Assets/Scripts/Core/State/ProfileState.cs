@@ -151,6 +151,18 @@ namespace HallowBlaze.Core.State
         /// <summary>Enumerates durable resource samples, including separate incomplete lower bounds.</summary>
         public IEnumerable<RouteResourceObservation> ResourceObservations => resourceObservations.Values;
 
+        private readonly SortedSet<string> discoveredToolSources = new SortedSet<string>(StringComparer.Ordinal);
+
+        /// <summary>Gets detached, ordinally ordered fixed source IDs seen in any run.</summary>
+        public IReadOnlyList<string> DiscoveredToolSourceIds => new List<string>(discoveredToolSources).AsReadOnly();
+
+        /// <summary>Remembers a recognized source without granting its tool or recording a mechanical fact.</summary>
+        public bool DiscoverToolSource(string sourceId)
+        {
+            TravelHistoryEntry.RequireId(sourceId, nameof(sourceId));
+            return discoveredToolSources.Add(sourceId);
+        }
+
         /// <summary>Merges a traversal once; better partial evidence or a completed arrival can supersede an earlier partial.</summary>
         public bool RecordResourceObservation(RouteResourceObservation observation)
         {

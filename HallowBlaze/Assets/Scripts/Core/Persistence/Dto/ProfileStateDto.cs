@@ -46,7 +46,7 @@ namespace HallowBlaze.Core.Persistence.Dto
     }
 
     [JsonObject(MemberSerialization.OptIn)]
-    internal sealed class ProfileStateV3Dto : ProfileStateDto
+    internal class ProfileStateV3Dto : ProfileStateDto
     {
         internal new const int CurrentSchemaVersion = 3;
         [JsonProperty("routeResourceObservations", Required = Required.Always, Order = 10)]
@@ -54,13 +54,41 @@ namespace HallowBlaze.Core.Persistence.Dto
     }
 
     [JsonObject(MemberSerialization.OptIn)]
-    internal sealed class RunStateV10Dto : RunStateV9Dto
+    internal class RunStateV10Dto : RunStateV9Dto
     {
         internal new const int CurrentSchemaVersion = 10;
         [JsonProperty("activeResourceObservations", Required = Required.Always, Order = 20)]
         public SegmentResourceObservationDto[] ActiveObservations { get; set; }
         [JsonProperty("completedResourceObservations", Required = Required.Always, Order = 21)]
         public RouteResourceObservationDto[] CompletedObservations { get; set; }
+    }
+
+    [JsonObject(MemberSerialization.OptIn)]
+    internal sealed class ProfileStateV4Dto : ProfileStateV3Dto
+    {
+        internal new const int CurrentSchemaVersion = 4;
+        [JsonProperty("discoveredToolSourceIds", Required = Required.Always, Order = 11)]
+        public string[] DiscoveredToolSourceIds { get; set; }
+    }
+
+    [JsonObject(MemberSerialization.OptIn)]
+    internal sealed class RunStateV11Dto : RunStateV10Dto
+    {
+        internal new const int CurrentSchemaVersion = 11;
+        [JsonProperty("takenToolSourceIds", Required = Required.Always, Order = 22)]
+        public string[] TakenToolSourceIds { get; set; }
+        [JsonProperty("toolSourceExchanges", Required = Required.Always, Order = 23)]
+        public ToolSourceExchangeDto[] ToolSourceExchanges { get; set; }
+    }
+
+    [JsonObject(MemberSerialization.OptIn)]
+    internal sealed class ToolSourceExchangeDto
+    {
+        [JsonProperty("sourceId", Required = Required.Always)] public string SourceId { get; set; }
+        [JsonProperty("legId", Required = Required.Always)] public string LegId { get; set; }
+        [JsonProperty("instanceId", Required = Required.Always)] public string InstanceId { get; set; }
+        [JsonProperty("definitionId", Required = Required.Always)] public string DefinitionId { get; set; }
+        [JsonProperty("charges", Required = Required.Always)] public int Charges { get; set; }
     }
 
     [JsonObject(MemberSerialization.OptIn)]

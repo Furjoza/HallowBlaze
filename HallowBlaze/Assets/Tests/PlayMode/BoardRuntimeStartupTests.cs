@@ -1685,7 +1685,6 @@ namespace HallowBlaze.Tests.PlayMode
             Component manager = CreateTravelManager(5, out session, out store, out _, out _);
             WorldDefinition world = WorldDefinitionJson.Deserialize(File.ReadAllText(Path.Combine(Application.dataPath, "GameData/World/prototype-world.json")));
             SetField(manager, "worldDefinition", world);
-            SetField(manager, "worldMap", new WorldMapService(world, session, store));
             var run = new RunState("radio-tower-production", rootSeed, new RunStateConfiguration(100, 100, 4, "forest.ridge"));
             world.TryGetEdge("road.ridge-radio-tower", out WorldEdgeDefinition edge);
             run.StartLeg(edge.EdgeId, edge.FromNodeId, edge.ToNodeId, edge.Segments.Select(segment =>
@@ -1695,6 +1694,7 @@ namespace HallowBlaze.Tests.PlayMode
             if (pinnedVariant != null)
                 Assert.That(run.TrySelectLandmark(new LandmarkRecord(BoardAddressFactory.Create(run, world), "landmark.radio-tower", 1, pinnedVariant)), Is.True);
             session.ContinueRun(run);
+            SetField(manager, "worldMap", new WorldMapService(world, session, store, RadioTowerLandmark.CreateToolSources(world)));
             Assert.That(store.SaveRun(run).IsSuccess, Is.True);
             Assert.That(store.SaveProfile(session.Profile).IsSuccess, Is.True);
             Component board = GetManagerField<Component>(manager, "boardScript");
@@ -1716,6 +1716,112 @@ namespace HallowBlaze.Tests.PlayMode
             animator.Rebind();
             animator.Update(0);
             return manager;
+        }
+
+        [UnityTest]
+        public IEnumerator FixedAxeIsKnownAfterSightAndDoesNotRespawnAfterPickup()
+        {
+            Component manager = CreateLandmarkManager(out GameSession session, out TravelFaultStore store);
+            var lifecycle = GetManagerField<RunLifecycleService>(manager, "lifecycle");
+            var map = GetManagerField<WorldMapService>(manager, "worldMap");
+            const string edgeId = "road.ridge-radio-tower";
+            const string sourceId = RadioTowerLandmark.AxeSourceId;
+            session.Profile.AdvanceNodeDiscovery("forest.ridge", NodeDiscoveryState.Visited);
+            session.Profile.AdvanceNodeDiscovery("landmark.radio-tower", NodeDiscoveryState.Sighted);
+            session.Profile.AdvanceEdgeDiscovery(edgeId, EdgeDiscoveryState.Sighted);
+            Assert.That(map.GetAtlasSnapshot().Edges.Single(edge => edge.EdgeId == edgeId).ToolSources, Is.Empty);
+            var beforeSight = store.LoadProfile();
+            Assert.That(beforeSight.IsSuccess, Is.True, beforeSight.Type.ToString());
+            Assert.That(beforeSight.Data.DiscoveredToolSourceIds, Is.Empty);
+            var oldTool = session.ActiveRun.CreateToolInstance(ToolContentCatalog.Load()["shovel.basic"]);
+            session.ActiveRun.EquipTool(0, oldTool);
+            session.ActiveRun.EquipTool(1, session.ActiveRun.CreateToolInstance(ToolContentCatalog.Load()["shovel.basic"]));
+            session.ActiveRun.ConsumeSatiety(20);
+            Assert.That(store.SaveRun(session.ActiveRun).IsSuccess, Is.True);
+            store.FailProfile = true;
+            LogAssert.Expect(LogType.Error, "Board startup failed: Tool source profile checkpoint failed: IoError");
+            InvokeManager(manager, "InitGame");
+            Assert.That(map.GetAtlasSnapshot().Edges.Single(edge => edge.EdgeId == edgeId).ToolSources, Is.Empty);
+            Assert.That(GetProperty<BoardRuntime>(manager, "ActiveBoardRuntime"), Is.Null);
+            store.FailProfile = false;
+            ClickSourceSaveRetry();
+            InvokeManager(manager, "HideLevelImage");
+            yield return null;
+            Assert.That(store.LoadProfile().Data.DiscoveredToolSourceIds, Is.EqualTo(new[] { sourceId }));
+            Assert.That(map.GetAtlasSnapshot().Edges.Single(edge => edge.EdgeId == edgeId).ToolSources.Single().Taken, Is.False);
+            var runtime = GetProperty<BoardRuntime>(manager, "ActiveBoardRuntime");
+            var ration = runtime.BoardState.GetEntities().Single(entity => entity.Definition.ContentId == RadioTowerLandmark.RationsId);
+            Assert.That(runtime.BoardState.TryRemove(ration.Id), Is.True);
+            session.ActiveRun.RestoreSatiety(OrdinaryBoardContent.RaspberryFoodReward);
+            Assert.That(session.ActiveRun.Satiety, Is.EqualTo(80 + OrdinaryBoardContent.RaspberryFoodReward));
+            var axeId = new EntityId(20);
+            Assert.That(runtime.BoardState.TryGetEntity(axeId, out BoardEntityState axe), Is.True);
+            Assert.That(runtime.BoardState.TryMove(runtime.PlayerId, axe.Position), Is.True);
+            var pickup = new ToolPickupQuery().GetOptions(runtime.BoardState, runtime.RunState, runtime.PlayerId)
+                .Single(option => option.Tool.SourceId == sourceId).Choices.Single(choice => choice.SlotIndex == 0);
+            var enemy = runtime.Enemies.Single();
+            enemy.ResetForBoard();
+            enemy.LockIntent(new EnemyIntent(enemy.ActorId, EnemyIntentKind.Move, new GridPosition(6, 4),
+                runtime.PlayerId, attackOnPlayerEntry: true));
+            GetProperty<BoardEventPresenter>(manager, "ActiveBoardPresenter").AnimationsEnabled = true;
+            store.FailRun = true;
+            LogAssert.Expect(LogType.Error, "Tool source pickup checkpoint failed: IoError");
+            Assert.That(TrySubmit(manager, pickup, out Task<CommandSubmission> pending), Is.True);
+            Assert.That(pending.IsCompleted, Is.False, "The enemy move must still be presenting.");
+            LogAssert.Expect(LogType.Error, "Tool source pickup checkpoint failed: IoError");
+            Assert.That((bool)InvokeManager(manager, "ExitToMenu"), Is.False);
+            Assert.That(session.ActiveRun, Is.SameAs(runtime.RunState));
+            while (!pending.IsCompleted) yield return null;
+            Assert.That(pending.Result.Status, Is.EqualTo(CommandSubmissionStatus.Presented));
+            Assert.That(store.LoadRun().Data.TakenToolSourceIds, Is.Empty);
+            Assert.That(map.GetAtlasSnapshot().Edges.Single(edge => edge.EdgeId == edgeId).ToolSources.Single().Taken, Is.False);
+            Assert.That(TrySubmit(manager, new WaitCommand(), out _), Is.False);
+            int satiety = session.ActiveRun.Satiety;
+            store.FailRun = false;
+            ClickSourceSaveRetry();
+            Assert.That(session.ActiveRun.Satiety, Is.EqualTo(satiety));
+            Assert.That(store.LoadRun().Data.TakenToolSourceIds, Is.EqualTo(new[] { sourceId }));
+            Assert.That(store.LoadRun().Data.Satiety, Is.EqualTo(80), "Earlier local ration effects must not leak into the source checkpoint.");
+            Assert.That(map.GetAtlasSnapshot().Edges.Single(edge => edge.EdgeId == edgeId).ToolSources.Single().Taken, Is.True);
+            Assert.That(lifecycle.ExitToMenu().IsSuccess, Is.True);
+            Assert.That(lifecycle.ContinueRun().IsSuccess, Is.True);
+            InvokeManager(manager, "InitGame");
+            runtime = GetProperty<BoardRuntime>(manager, "ActiveBoardRuntime");
+            Assert.That(runtime.BoardState.TryGetGroundTool(axeId, out GroundToolState restoredDrop), Is.True);
+            Assert.That(restoredDrop.InstanceId, Is.EqualTo(oldTool.InstanceId));
+            Assert.That(restoredDrop.Charges, Is.EqualTo(oldTool.Charges));
+            Assert.That(restoredDrop.SourceId, Is.Null);
+            Assert.That(runtime.Views[axeId].GetComponentsInChildren<SpriteRenderer>(true).All(sprite => !sprite.enabled), Is.True);
+            Assert.That(GetProperty<BoardEventPresenter>(manager, "ActiveBoardPresenter").GroundToolsDisplay.Root
+                .GetComponentsInChildren<TextMesh>().Any(label => label.text.StartsWith("Shovel", StringComparison.Ordinal)), Is.True);
+            Assert.That(runtime.BoardState.TryGetEntity(ration.Id, out _), Is.True);
+            Assert.That(runtime.RunState.ToolSlots[0].Instance.InstanceId, Is.EqualTo(pickup.Tool.InstanceId));
+            Assert.That(lifecycle.MarkDead().IsSuccess, Is.True);
+            Assert.That(store.LoadProfile().Data.DiscoveredToolSourceIds, Is.EqualTo(new[] { sourceId }));
+
+            WorldDefinition world = GetManagerField<WorldDefinition>(manager, "worldDefinition");
+            Assert.That(lifecycle.StartNewRun("new-source-run", 64, new RunStateConfiguration(100, 100, 4, "forest.ridge")).IsSuccess, Is.True);
+            RunState newRun = session.ActiveRun;
+            Assert.That(world.TryGetEdge(edgeId, out WorldEdgeDefinition owner), Is.True);
+            newRun.StartLeg(edgeId, owner.FromNodeId, owner.ToNodeId, owner.Segments.Select(segment =>
+                new RouteSegmentState(segment.SegmentId, segment.GenerationConfigurationId, segment.GenerationVersion)));
+            newRun.TryConsumeIntro(newRun.ActiveLeg.LegId);
+            for (int index = 0; index < owner.SegmentCount - 1; index++)
+                newRun.TryAdvanceSegment(newRun.ActiveLeg.LegId, newRun.ActiveLeg.CurrentSegment.SegmentId);
+            InvokeManager(manager, "InitGame");
+            runtime = GetProperty<BoardRuntime>(manager, "ActiveBoardRuntime");
+            Assert.That(runtime.BoardState.TryGetGroundTool(axeId, out GroundToolState fresh), Is.True);
+            Assert.That(fresh.SourceId, Is.EqualTo(sourceId));
+            Assert.That(newRun.TakenToolSourceIds, Is.Empty);
+            Assert.That(map.GetAtlasSnapshot().Edges.Single(edge => edge.EdgeId == edgeId).ToolSources.Single().Taken, Is.False);
+        }
+
+        private static void ClickSourceSaveRetry()
+        {
+            GameObject retry = GameObject.Find("Retry source save");
+            Assert.That(retry, Is.Not.Null);
+            retry.GetComponent<UnityEngine.UI.Button>().onClick.Invoke();
+            Assert.That(GameObject.Find("Retry source save"), Is.Null);
         }
 
         private static LandmarkSolverResult SolveLandmark(BoardRuntime runtime, string outcomeId)

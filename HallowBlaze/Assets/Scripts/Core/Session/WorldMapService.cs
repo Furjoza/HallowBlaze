@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Collections.ObjectModel;
 using HallowBlaze.Core.Persistence.Storage;
+using HallowBlaze.Core.Persistence;
 using HallowBlaze.Core.State;
 using HallowBlaze.Core.World;
 
@@ -20,7 +21,10 @@ namespace HallowBlaze.Core.Session
         ObservedExits,
 
         /// <summary>The active run completed travel over one directed edge.</summary>
-        TraversedEdge
+        TraversedEdge,
+
+        /// <summary>The active board presented a recognized fixed tool source.</summary>
+        ToolSourceSighted
     }
 
     /// <summary>
@@ -238,7 +242,8 @@ namespace HallowBlaze.Core.Session
     {
         internal WorldMapEdgeView(
             WorldEdgeDefinition edge,
-            EdgeDiscoveryState discoveryState, IEnumerable<RouteResourceObservation> observations)
+            EdgeDiscoveryState discoveryState, IEnumerable<RouteResourceObservation> observations,
+            IReadOnlyList<WorldMapToolSourceView> toolSources)
         {
             EdgeId = edge.EdgeId;
             FromNodeId = edge.FromNodeId;
@@ -247,6 +252,7 @@ namespace HallowBlaze.Core.Session
             ClueKey = edge.ClueKey;
             DiscoveryState = discoveryState;
             SegmentCount = edge.SegmentCount;
+            ToolSources = toolSources;
             Resources = observations.SelectMany(sample => sample.Counts.Select(count => (Sample: sample, count.Key, count.Value)))
                 .Where(entry => entry.Sample.Completed || entry.Value > 0)
                 .GroupBy(entry => entry.Key, StringComparer.Ordinal).OrderBy(group => group.Key, StringComparer.Ordinal)
@@ -282,6 +288,26 @@ namespace HallowBlaze.Core.Session
         public int SegmentCount { get; }
         /// <summary>Gets only resource families supported by actual historical evidence.</summary>
         public IReadOnlyList<WorldMapResourceView> Resources { get; }
+        /// <summary>Gets discovered fixed sources on this road only.</summary>
+        public IReadOnlyList<WorldMapToolSourceView> ToolSources { get; }
+    }
+
+    /// <summary>Represents a persistent marker with independent current-run availability.</summary>
+    public sealed class WorldMapToolSourceView
+    {
+        internal WorldMapToolSourceView(ToolSourceDefinition definition, bool taken, int boardNumber)
+        {
+            Definition = definition;
+            Taken = taken;
+            BoardNumber = boardNumber;
+        }
+
+        /// <summary>Gets the exact physical source behind the marker.</summary>
+        public ToolSourceDefinition Definition { get; }
+        /// <summary>Gets whether this run has already taken the tool.</summary>
+        public bool Taken { get; }
+        /// <summary>Gets the one-based board position on the physical road.</summary>
+        public int BoardNumber { get; }
     }
 
     /// <summary>Read-only historical range and separate lower bound for one resource family.</summary>
@@ -574,16 +600,27 @@ namespace HallowBlaze.Core.Session
         /// <exception cref="InvalidOperationException">
         /// The profile targets another world or already contains discovery IDs absent from the catalogue.
         /// </exception>
+        private readonly SortedDictionary<string, ToolSourceDefinition> toolSources =
+            new SortedDictionary<string, ToolSourceDefinition>(StringComparer.Ordinal);
+
+        /// <param name="fixedToolSources">Optional published sources, each bound to exactly one physical segment.</param>
         public WorldMapService(
             WorldDefinition world,
             GameSession session,
-            ISaveStore saveStore)
+            ISaveStore saveStore,
+            IEnumerable<ToolSourceDefinition> fixedToolSources = null)
         {
             this.world = world ?? throw new ArgumentNullException(nameof(world));
             this.session = session ?? throw new ArgumentNullException(nameof(session));
             this.saveStore = saveStore ?? throw new ArgumentNullException(nameof(saveStore));
 
             ValidateWorldBinding();
+            foreach (ToolSourceDefinition source in fixedToolSources ?? Array.Empty<ToolSourceDefinition>())
+            {
+                if (source == null || !world.TryGetSegment(source.SegmentId, out _, out WorldEdgeDefinition edge) ||
+                    edge.EdgeId != source.EdgeId || !toolSources.TryAdd(source.SourceId, source))
+                    throw new ArgumentException("Fixed tool sources must have unique IDs and exact world bindings.", nameof(fixedToolSources));
+            }
             travel = new RouteTravelService(session, world, saveStore);
         }
 
@@ -602,6 +639,30 @@ namespace HallowBlaze.Core.Session
 
         /// <summary>Gets the sole durable route-transition owner used by selection and board flow.</summary>
         public RouteTravelService Travel => travel;
+
+        /// <summary>Persists recognized visible sources on the exact active board, without equipping tools or advancing travel.</summary>
+        public WorldMapCommandResult ObserveToolSource(BoardRequest request, string sourceId, string toolDefinitionId)
+        {
+            RunState run = session.ActiveRun;
+            if (request?.Address == null || run == null || !BoardOutcomeIdentityGuard.ValidateRequest(request, run, out _) ||
+                sourceId == null || !toolSources.TryGetValue(sourceId, out ToolSourceDefinition source) ||
+                source.EdgeId != request.Address.EdgeId || source.SegmentId != request.Address.SegmentId ||
+                source.ToolDefinitionId != toolDefinitionId || run.IsToolSourceTaken(sourceId))
+                return WorldMapCommandResult.Rejected("The source does not match the visible active board.");
+
+            if (pendingDiscovery != null)
+                return WorldMapCommandResult.Rejected("Another discovery operation is waiting for its profile save retry.");
+            if (session.Profile.DiscoveredToolSourceIds.Contains(sourceId)) return WorldMapCommandResult.NoChange();
+            ProfileState snapshot = PersistenceJsonSerializer.DeserializeProfile(PersistenceJsonSerializer.SerializeProfile(session.Profile));
+            snapshot.DiscoverToolSource(sourceId);
+            SaveStoreResult saved = saveStore.SaveProfile(snapshot);
+            if (saved.IsFailure) return WorldMapCommandResult.PersistenceFailed(saved);
+            session.Profile.DiscoverToolSource(sourceId);
+            WorldDiscoveryEvent discovery = CreateEvent(WorldDiscoveryOperation.ToolSourceSighted, sourceId,
+                Array.Empty<WorldDiscoveryChange>());
+            OnDiscovery?.Invoke(discovery);
+            return WorldMapCommandResult.Applied(discovery);
+        }
 
         /// <summary>
         /// Gets a read-only snapshot that omits every unknown node and edge.
@@ -634,6 +695,10 @@ namespace HallowBlaze.Core.Session
 
             List<WorldMapEdgeView> edges = new List<WorldMapEdgeView>();
             var observationsByEdge = profile.ResourceObservations.ToLookup(sample => sample.EdgeId, StringComparer.Ordinal);
+            var sourcesByEdge = profile.DiscoveredToolSourceIds
+                .Where(id => toolSources.ContainsKey(id))
+                .Select(id => toolSources[id])
+                .ToLookup(source => source.EdgeId, StringComparer.Ordinal);
             foreach (WorldEdgeDefinition edge in world.Edges)
             {
                 EdgeDiscoveryState state = profile.GetEdgeDiscoveryState(edge.EdgeId);
@@ -644,7 +709,10 @@ namespace HallowBlaze.Core.Session
                     continue;
                 }
 
-                edges.Add(new WorldMapEdgeView(edge, state, observationsByEdge[edge.EdgeId]));
+                edges.Add(new WorldMapEdgeView(edge, state, observationsByEdge[edge.EdgeId], sourcesByEdge[edge.EdgeId]
+                    .Select(source => new WorldMapToolSourceView(source, session.ActiveRun?.IsToolSourceTakenInCheckpoint(source.SourceId) == true,
+                        edge.Segments.ToList().FindIndex(segment => segment.SegmentId == source.SegmentId) + 1))
+                    .ToList().AsReadOnly()));
             }
 
             return new WorldMapSnapshot(
