@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using HallowBlaze.Core.Board.Primitives;
 using HallowBlaze.Core.Board.State;
@@ -9,6 +10,7 @@ using HallowBlaze.Core.Generation.Pipeline;
 using HallowBlaze.Core.Generation.Validation;
 using HallowBlaze.Core.Turns.Resolution;
 using HallowBlaze.Core.State;
+using HallowBlaze.Core.World;
 using HallowBlaze.Presentation.Runtime;
 using NUnit.Framework;
 
@@ -17,6 +19,54 @@ namespace HallowBlaze.Tests.EditMode
     /// <summary>Verifies bounded orchestration using explicit candidate/fallback outcomes rather than chance.</summary>
     public sealed class BoardGenerationPipelineTests
     {
+        /// <summary>Published bands cover candidate and fallback supply without exposing unsupported roads.</summary>
+        [Test]
+        public void PublishedRouteHintsCoverSeededAndFallbackVisibleSupply()
+        {
+            var world = WorldDefinitionJson.Deserialize(File.ReadAllText(Path.Combine(UnityEngine.Application.dataPath,
+                "GameData/World/prototype-world.json")));
+            var catalog = OrdinaryBoardContent.CreateCatalog();
+            var fallbacks = OrdinaryBoardFallbacks.CreateLibrary();
+            foreach (WorldEdgeDefinition edge in world.Edges)
+            {
+                var hints = OrdinaryBoardContent.GetRouteResourceHints(edge);
+                if (edge.Segments.Any(segment => segment.GenerationConfigurationId == RadioTowerLandmark.ConfigurationId))
+                {
+                    Assert.That(hints, Is.Null, edge.EdgeId);
+                    continue;
+                }
+                Assert.That(hints, Is.Not.Null.And.Not.Empty, edge.EdgeId);
+                Assert.That(hints["food"], Is.EqualTo("Medium"), edge.EdgeId);
+                Assert.That(hints["medical"], Is.EqualTo("Low"), edge.EdgeId);
+                Assert.That(hints["stones"], Is.EqualTo("Low"), edge.EdgeId);
+                foreach (int day in new[] { 1, 6 })
+                for (int sample = 0; sample < 5; sample++)
+                {
+                    var totals = new Dictionary<string, int>(StringComparer.Ordinal);
+                    foreach (RouteSegmentDefinition segment in edge.Segments)
+                    {
+                        var address = new BoardAddress("hint-test", "leg", edge.EdgeId, segment.SegmentId, day,
+                            segment.GenerationConfigurationId, segment.GenerationVersion, sample);
+                        var request = new BoardGenerationRequest(address, OrdinaryBoardContent.CreateConfiguration(address), catalog, sample);
+                        var result = sample < 3 ? BoardGenerationPipeline.GenerateOrdinary(request) :
+                            BoardGenerationPipeline.Generate(request, (_, __) => null, new[] { fallbacks[sample - 3] }, 1);
+                        Assert.That(result.IsSuccess, Is.True, address + " " + result);
+                        foreach (InitialResourceManifestEntry item in result.Blueprint.InitialResources)
+                        {
+                            totals.TryGetValue(item.ResourceFamilyId, out int total);
+                            totals[item.ResourceFamilyId] = total + item.ObservableItemCount;
+                        }
+                    }
+                    string context = $"{edge.EdgeId}, day {day}, sample {sample}";
+                    Assert.That(totals["food"], Is.InRange(edge.SegmentCount + 1, edge.SegmentCount * 5), context);
+                    Assert.That(totals.GetValueOrDefault("medical"), Is.InRange(0, edge.SegmentCount), context);
+                    Assert.That(totals.GetValueOrDefault("stones"), Is.InRange(0, edge.SegmentCount * 2), context);
+                }
+            }
+            var legacy = new WorldEdgeDefinition("legacy-road", "from", "to", "north", "clue");
+            Assert.That(OrdinaryBoardContent.GetRouteResourceHints(legacy), Is.Null);
+        }
+
         /// <summary>Both retained fallback topologies honor exact positive stone budgets without replacing food or medicine.</summary>
         [TestCase(1)]
         [TestCase(4)]

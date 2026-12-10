@@ -20,15 +20,21 @@ namespace HallowBlaze.Presentation.Runtime
         private EventSystem events;
         private int openedFrame;
         private Action cancel;
+        private ScrollRect pageScroll;
 
         /// <summary>Installs transient navigation on an existing menu without changing its authored actions.</summary>
-        public static KeyboardMenuFocus Attach(GameObject root, GameObject initial = null, Action cancel = null)
+        /// <param name="root">The menu that owns the focus.</param>
+        /// <param name="initial">The preferred initial control, if any.</param>
+        /// <param name="cancel">The menu-owned escape action, if any.</param>
+        /// <param name="pageScroll">Optional vertical reading area for page keys, independent of the selected button.</param>
+        public static KeyboardMenuFocus Attach(GameObject root, GameObject initial = null, Action cancel = null, ScrollRect pageScroll = null)
         {
             if (root == null) throw new ArgumentNullException(nameof(root));
             KeyboardMenuFocus owner = root.GetComponent<KeyboardMenuFocus>();
             if (owner == null) owner = root.AddComponent<KeyboardMenuFocus>();
             owner.preferred = initial;
             owner.cancel = cancel;
+            owner.pageScroll = pageScroll;
             owner.enabled = true;
             if (owner.isActiveAndEnabled) owner.RecoverFocus();
             return owner;
@@ -97,10 +103,22 @@ namespace HallowBlaze.Presentation.Runtime
                 ExecuteEvents.Execute(selected, new BaseEventData(events), ExecuteEvents.submitHandler);
             else if (key == KeyCode.PageDown || key == KeyCode.PageUp || key == KeyCode.Home || key == KeyCode.End)
             {
-                ScrollRect area = selected.GetComponentInParent<ScrollRect>();
+                bool usesReadingArea = pageScroll != null && pageScroll.isActiveAndEnabled;
+                ScrollRect area = usesReadingArea ? pageScroll : selected.GetComponentInParent<ScrollRect>();
                 if (area == null) area = GetComponentInChildren<ScrollRect>();
-                if (area != null) area.verticalNormalizedPosition = key == KeyCode.Home ? 1 : key == KeyCode.End ? 0 :
-                    Mathf.Clamp01(area.verticalNormalizedPosition + (key == KeyCode.PageUp ? 0.25f : -0.25f));
+                if (area == null) return;
+                float page = 0.25f;
+                if (usesReadingArea)
+                {
+                    if (area.content == null || area.viewport == null) return;
+                    float height = area.viewport.rect.height;
+                    float range = area.content.rect.height - height;
+                    if (range <= 0f || height <= 0f) return;
+                    page = (height - Mathf.Min(24f, height * 0.5f)) / range;
+                    area.StopMovement();
+                }
+                area.verticalNormalizedPosition = key == KeyCode.Home ? 1 : key == KeyCode.End ? 0 :
+                    Mathf.Clamp01(area.verticalNormalizedPosition + (key == KeyCode.PageUp ? page : -page));
             }
         }
 

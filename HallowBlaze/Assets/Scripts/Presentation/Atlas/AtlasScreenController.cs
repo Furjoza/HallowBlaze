@@ -244,7 +244,7 @@ namespace HallowBlaze.Presentation.Atlas
                     "\n\nKnowledge: " + edge.DiscoveryState +
                     "\nFrom: " + KnownPlaceName(edge.FromNodeId) + "\nTo: " + KnownPlaceName(edge.ToNodeId) +
                     "\nLength: " + edge.SegmentCount + " boards" +
-                    ResourceDetails(edge.Resources) + ToolSourceDetails(edge.ToolSources) + CurrentRunContext();
+                    ResourceHintDetails(edge.ResourceHints) + ResourceDetails(edge.Resources) + ToolSourceDetails(edge.ToolSources) + CurrentRunContext();
                 HighlightInspection(edgeButtons, edgeId);
                 if (!reading && gameManager != null && gameManager.IsRouteChoiceActive &&
                     routeButtons.Exists(button => button.IsInteractable() && routeButtonEdges[button] == edgeId))
@@ -255,17 +255,30 @@ namespace HallowBlaze.Presentation.Atlas
             return false;
         }
 
+        private static string ResourceHintDetails(IReadOnlyDictionary<string, string> hints)
+        {
+            if (hints.Count == 0) return string.Empty;
+            var text = new StringBuilder("\n\nSupply hints (published route)");
+            foreach (var hint in hints)
+            {
+                text.Append('\n').Append(ResourceLabel(hint.Key));
+                if (hint.Value != null) text.Append(" - ").Append(hint.Value);
+            }
+            return text.ToString();
+        }
+
+        private static string ResourceLabel(string familyId) => familyId switch
+        {
+            "food" => "Food", "medical" => "Medicine", "stones" => "Stones", "tools" => "Tools", _ => "Unknown resource"
+        };
+
         private static string ResourceDetails(IReadOnlyList<WorldMapResourceView> resources)
         {
             if (resources.Count == 0) return "\n\nResource observations: Unrecorded";
             var text = new StringBuilder("\n\nHistorical resource observations");
             foreach (WorldMapResourceView resource in resources)
             {
-                string label = resource.FamilyId switch
-                {
-                    "food" => "Food", "medical" => "Medicine", "stones" => "Stones", "tools" => "Tools", _ => "Unknown resource"
-                };
-                text.Append('\n').Append(label).Append(" - ");
+                text.Append('\n').Append(ResourceLabel(resource.FamilyId)).Append(" - ");
                 if (resource.Visits == 1) text.Append("Observed: ").Append(resource.Minimum);
                 else if (resource.Visits > 1)
                 {
@@ -437,10 +450,14 @@ namespace HallowBlaze.Presentation.Atlas
                     gameManager.IsAuthoringSession ? gameManager.AuthoringWorld :
 #endif
                     WorldDefinitionJson.Deserialize(worldDefinitionJson.text);
+                Func<WorldEdgeDefinition, IReadOnlyDictionary<string, string>> resourceHints = OrdinaryBoardContent.GetRouteResourceHints;
+#if UNITY_EDITOR
+                if (gameManager.IsAuthoringSession) resourceHints = null;
+#endif
                 worldMapService = new WorldMapService(atlasWorld,
                     boundSession,
                     new FileSystemSaveStore(GameManager.GetPersistenceRoot()),
-                    RadioTowerLandmark.CreateToolSources(atlasWorld));
+                    RadioTowerLandmark.CreateToolSources(atlasWorld), resourceHints);
                 return true;
             }
             catch (Exception exception)
@@ -1276,7 +1293,8 @@ namespace HallowBlaze.Presentation.Atlas
             if (!open) ClearRouteDestination();
             if (open)
             {
-                if (keyboardFocus == null) keyboardFocus = KeyboardMenuFocus.Attach(gameObject, null, () => { if (reading) gameManager?.FieldNotes?.Close(); });
+                if (keyboardFocus == null) keyboardFocus = KeyboardMenuFocus.Attach(gameObject,
+                    cancel: () => { if (reading) gameManager?.FieldNotes?.Close(); }, pageScroll: inspectorScroll);
                 keyboardFocus.enabled = true;
                 keyboardFocus.RecoverFocus();
             }
