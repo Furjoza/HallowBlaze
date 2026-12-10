@@ -1298,8 +1298,9 @@ unsupported Listener or shovel interactions is not a failed board or an exit gua
 inspect the unchanged variant in isolated play after confirming the warning. Keep gross
 painted supply separate from costs, optional pickups, and unknown generated supply.
 
-The sketch's `Road Biome` is set per direction. Forest and `Not selected` keep the default
-floor. Cold zone snow in the Board Editor and in isolated play is cosmetic and still awaits
+The sketch's `Road Biome` is set per direction. The A/B path comparison shows each road's
+biome both when choosing the next road and beside the destination it reaches. Forest and
+`Not selected` keep the default floor. Cold zone snow in the Board Editor and in isolated play is cosmetic and still awaits
 final Unity validation. Ordinary floor takes on the snow appearance even when painted by hand.
 Tiles painted with Snow, Desert, Swamp, or Asphalt keep their own appearance. The four brushes
 do not establish four route biomes, generation rules, or resource expectations. Legacy

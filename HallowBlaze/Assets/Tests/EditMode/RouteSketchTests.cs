@@ -238,6 +238,10 @@ namespace HallowBlaze.Tests.EditMode
             string reverse = draft.Connect(middle, tower);
             string last = draft.Connect(middle, goal);
             draft.SetRoadBiome(first, "cold-zone");
+            draft.SetRoadBiome(last, "temperate-forest");
+            draft.Rename(tower, "Tower");
+            draft.Rename(middle, "Middle");
+            draft.Rename(goal, "Goal");
             string assignedSegment = draft.AddSegment(first);
             draft.SetGoal(goal);
             var selection = (System.Collections.Generic.List<string>)windowType.GetField("pathA", Instance).GetValue(window);
@@ -261,6 +265,9 @@ namespace HallowBlaze.Tests.EditMode
             var launch = typeof(BoardTestPlayLauncher).GetMethod("TryLaunchSketch", BindingFlags.Static | BindingFlags.NonPublic);
             try
             {
+                var pathLabel = windowType.GetMethod("PathLabel", Instance);
+                Assert.That(pathLabel.Invoke(window, new object[] { selection }),
+                    Is.EqualTo("Middle (Cold zone) > Tower (Not selected) > Middle (Cold zone) > Goal (Forest)"));
                 Assert.That(() => capture.Invoke(null, new object[] { draft, tower, new[] { first }, null }),
                     Throws.TypeOf<TargetInvocationException>().With.InnerException.TypeOf<InvalidOperationException>());
                 const string noLibraryNotice = "No board library selected. Saved assignments are not included.";
@@ -281,6 +288,8 @@ namespace HallowBlaze.Tests.EditMode
                 var snapshot = capture.Invoke(null, new object[] { draft, tower, selection.ToArray(), root });
                 draft.SetRoadBiome(first, null);
                 draft.SetRoadBiome(reverse, "cold-zone");
+                Assert.That(pathLabel.Invoke(window, new object[] { selection }),
+                    Is.EqualTo("Middle (Not selected) > Tower (Cold zone) > Middle (Not selected) > Goal (Forest)"));
                 string previewWithLibrary = null;
                 Func<string, bool> decline = preview =>
                 {
