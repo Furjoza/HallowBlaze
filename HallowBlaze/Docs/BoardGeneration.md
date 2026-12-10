@@ -1318,6 +1318,84 @@ or modifies player saves.
 See the [content-preparation roadmap](TechnicalRoadmap.md#content-preparation-before-owner-authoring---2026-12-09)
 for the status of the current preparation and its separate campaign gates.
 
+### Manual Checks For Content Preparation
+
+These checks cover the changes through `97dd032` on `M8/ContentPreparation`. Use a
+graphics-enabled Unity Editor in Edit Mode with the Console open. Set aside about 30 minutes.
+Run the checks on detached test drafts; do not edit the prototype publication, rebuild the
+accepted prototype trial, or use these drafts as the final expedition.
+
+**One fixture.** Create a new external test folder for the sketch and a separate board
+library. In `HallowBlaze > Authoring > Route Sketch`, use `Copy Prototype`. Add two
+temporary nodes, B and C; use an existing node as A. Set C as the goal. Create A to B with two
+boards (`Cold zone`), B to C with one board (`Forest`), and B to A with one board (`Not selected`).
+Set A as the path origin. In the first board of A to B, use `Target in Board Editor` and prepare
+a shared board with a short, clear route to an exit. Put ordinary floor and at least one tile
+painted with `Desert` next to that route so both are visible in Play Mode. Set the Board Editor's
+external draft folder to the test library, save the template, and use `Save exact assignment`
+for its selected variant. Leave this saved variant open in Board Editor for checks 1 and 2.
+Leave the other segments unassigned.
+Use the same starting settings throughout (for example seed 64, Health 100, Food/Satiety 100,
+no axe). If you reuse an existing fixture, adjust the expected counts to its actual board visits.
+
+**Unsaved Draft prompt.** In checks 1 and 2, both `Target in Board Editor` and opening a
+saved entry can prompt about an unsaved assignment. Choose `Discard` only if the template
+still shows `Saved` and the only pending change is the test target. This discards the pending
+selection, not the saved template or assignment. If the template shows `Modified`, cancel
+and resolve the board edits before continuing.
+
+1. **Directed biomes and reopening.** In `Compare Paths`, build Path A as A to B to C and
+  Path B as A to B to A to B to C. Check the biome on each choice in the next-road picker
+  and on each step in both summaries. Expect `Cold zone` in both forward visits, `Forest`
+  into C, and `Not selected` on the return to A, not the biome of that destination. Save
+  and reopen the external sketch. Set `Origin` back to A first, then rebuild both paths
+  and check each road's biome as you add it. Target the first segment of A to B in Board
+  Editor and check `Road Biome: Cold zone`.
+2. **Board canvas only.** On the saved variant already open in Board Editor, with the cold
+  segment targeted from check 1, expect `Snow` on the canvas toolbar, white ordinary floor,
+  and the same orange Desert tile.
+  The inspector and cell tooltip must still identify the ordinary tile as `legacy.floor`.
+  Turn off `Assign To World Segment`: the `Snow` label and white preview should disappear.
+  Target the cold segment again: they should return. None of these target changes should
+  mark the saved template `Modified` or change the brush selected in the palette. With the
+  cold segment still targeted, open its saved assignment from `Saved Boards` in the same
+  test library. Handle any `Unsaved Draft` prompt as above, including when retargeting the
+  cold segment. Verify that `Play route` is enabled without saving a new assignment.
+3. **Assigned variant and one road.** With the exact saved assignment open, use
+  `Play selected variant`. Expect the ordinary floor to be snowy and the Desert tile to
+  remain orange. Walk on both: they are still ordinary walkable terrain and do not impose an
+  extra action or movement penalty. Use `Stop local test`, then use `Play route` from the saved
+  assigned board. Check that the preview names the exact template/version and variant for
+  the first board and `Generated` for the second. Start, exit the first board, and check
+  that the generated second board is also snowy. Stop before starting a different test.
+4. **Library, counts, and Cancel.** Clear the Route
+  Sketch board library and choose `Play Path B`. Expect a missing-library notice,
+  `Boards with saved assignments: 0/6`, and `Generated` at both visits to the first board of
+  A to B. Cancel: Unity should stay in Edit Mode with the sketch and path unchanged. Use
+  `Choose Board Library` to select the test library and open the same preview. Expect no
+  missing-library notice, `2/6`, and the same exact template/version and variant at both
+  visits. Check the ordered road/board list, then cancel.
+5. **Transition and recovery.** With the library still selected, start Path A (three boards,
+  `1/3`). Exit the two cold boards: both should be snowy. On arrival on the generated Forest
+  board, ordinary floor should return to its default appearance and the run should continue
+  with the resources left over from the previous road. Use `Stop Test` in Route Sketch before the
+  final exit. Unity should return to Edit Mode with the same sketch, selections, and library;
+  the next preview should be available without a leftover sandbox warning.
+
+**Ordinary game control.** If isolated test player storage is already available, after
+stopping the sandbox launch the existing game normally from `Menu`, without an authoring
+launch command. Enter an ordinary prototype board and confirm that the cold sketch has not
+changed its default floor. Otherwise mark this `Not run`; do not overwrite or reset a real
+player profile. The legacy Radio Tower regression belongs to the focused team checks; it does
+not require repeating the full prototype trial.
+
+**Report.** For checks 1-5 and the ordinary game control, provide `PASS`, `FAIL`, or `Not run`.
+For a failure, include the step, what actually appeared, and the sketch road/board or seed;
+attach a screenshot for a visual difference or the first relevant Console error if available.
+Checks 1-5 are the manual authoring gate for this package, not acceptance of biome mechanics,
+the world publication, or the expedition. Compilation, focused automated regressions, and
+any deferred ordinary-game control remain separate team checks.
+
 ### Editor Reference Walkthrough And Delivery Gates
 
 The read-only M6.7 audit uses the existing

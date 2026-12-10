@@ -8016,6 +8016,7 @@ The Route Sketch Editor can select Forest or Cold zone for each directed road. T
 **Board canvas preview (implementation candidate, 2026-12-10).** The Board Editor shows the same snow appearance for ordinary floor while targeting a Cold zone road. The canvas marks the preview as Snow; the palette, tile inspector, and saved template retain their actual content IDs. Validation is deferred: compare the cold preview with an unassigned board and check that switching or clearing the target does not edit the template.
 
 The [expedition authoring quick reference](BoardGeneration.md#expedition-authoring-quick-reference) lists the available building blocks, draft boundaries, and which editor checks can support layout decisions.
+The [manual content-preparation checks](BoardGeneration.md#manual-checks-for-content-preparation) cover the directed biome choices, canvas and play previews, assignment counts, and isolated recovery without repeating the prototype trial.
 
 ### First pacing sketch - 2026-12-09
 
