@@ -1309,7 +1309,9 @@ Use isolated one-road play for a single route, or run a complete contiguous path
 multiple roads to check cumulative costs and transitions. Before `Play Path`, use
 `Choose Board Library` to select the library containing the saved assignments. In the preview,
 verify that every intended authored segment names the expected template and exact variant,
-not a generated board. Neither check publishes the world or modifies player saves.
+not a generated board. With no library selected, the preview states that saved assignments
+are not included. An intentional run without assignments is still allowed. Neither check
+publishes the world or modifies player saves.
 See the [content-preparation roadmap](TechnicalRoadmap.md#content-preparation-before-owner-authoring---2026-12-09)
 for the status of the current preparation and its separate campaign gates.
 

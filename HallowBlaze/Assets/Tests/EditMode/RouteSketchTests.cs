@@ -263,22 +263,40 @@ namespace HallowBlaze.Tests.EditMode
             {
                 Assert.That(() => capture.Invoke(null, new object[] { draft, tower, new[] { first }, null }),
                     Throws.TypeOf<TargetInvocationException>().With.InnerException.TypeOf<InvalidOperationException>());
+                const string noLibraryNotice = "No board library selected. Saved assignments are not included.";
+                var settings = new BoardTestPlaySettings { Seed = 64, Food = 100, Health = 100 };
+                var noLibrarySnapshot = capture.Invoke(null, new object[] { draft, tower, selection.ToArray(), null });
+                string previewWithoutLibrary = null;
+                Func<string, bool> declineWithoutLibrary = preview =>
+                {
+                    previewWithoutLibrary = preview;
+                    return false;
+                };
+                Assert.That(launch.Invoke(null, new object[] { noLibrarySnapshot, settings, declineWithoutLibrary, null, null }), Is.False);
+                Assert.That(previewWithoutLibrary, Is.Not.Null);
+                Assert.That(previewWithoutLibrary, Does.StartWith(noLibraryNotice));
+                Assert.That(previewWithoutLibrary, Does.Contain("2/2 | " + assignedSegment + "\nGenerated | "));
+                Assert.That(previewWithoutLibrary, Does.Not.Contain("Path board | "));
+                Assert.That(BoardAuthoringTestContext.IsRequested || BoardTestPlayLauncher.HasRecovery, Is.False);
                 var snapshot = capture.Invoke(null, new object[] { draft, tower, selection.ToArray(), root });
                 draft.SetRoadBiome(first, null);
                 draft.SetRoadBiome(reverse, "cold-zone");
-                var settings = new BoardTestPlaySettings { Seed = 64, Food = 100, Health = 100 };
+                string previewWithLibrary = null;
                 Func<string, bool> decline = preview =>
                 {
-                    var lines = preview.Split('\n');
-                    Assert.That(lines.Where(line => line.StartsWith("Day ", StringComparison.Ordinal)), Is.EqualTo(new[]
-                    { "Day 1 | " + first, "Day 2 | " + reverse, "Day 3 | " + first, "Day 4 | " + last }));
-                    Assert.That(lines.Count(line => line == "2/2 | " + assignedSegment), Is.EqualTo(2));
-                    Assert.That(lines.Count(line => line == "Path board | " + template.Id + "/" + template.Version +
-                        " | base | ordinary.board.v1/7"), Is.EqualTo(2));
-                    Assert.That(lines.Count(line => line == "Floor appearance: Snow"), Is.EqualTo(2));
+                    previewWithLibrary = preview;
                     return false;
                 };
                 Assert.That(launch.Invoke(null, new object[] { snapshot, settings, decline, null, null }), Is.False);
+                Assert.That(previewWithLibrary, Is.Not.Null);
+                Assert.That(previewWithLibrary, Does.Not.Contain(noLibraryNotice));
+                var lines = previewWithLibrary.Split('\n');
+                Assert.That(lines.Where(line => line.StartsWith("Day ", StringComparison.Ordinal)), Is.EqualTo(new[]
+                { "Day 1 | " + first, "Day 2 | " + reverse, "Day 3 | " + first, "Day 4 | " + last }));
+                Assert.That(lines.Count(line => line == "2/2 | " + assignedSegment), Is.EqualTo(2));
+                Assert.That(lines.Count(line => line == "Path board | " + template.Id + "/" + template.Version +
+                    " | base | ordinary.board.v1/7"), Is.EqualTo(2));
+                Assert.That(lines.Count(line => line == "Floor appearance: Snow"), Is.EqualTo(2));
                 Assert.That(BoardAuthoringTestContext.IsRequested || BoardTestPlayLauncher.HasRecovery, Is.False);
 
                 var menu = EditorSceneManager.OpenScene("Assets/Scenes/Menu.unity", OpenSceneMode.Single);
