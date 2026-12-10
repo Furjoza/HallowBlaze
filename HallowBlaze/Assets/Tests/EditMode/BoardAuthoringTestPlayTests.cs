@@ -159,6 +159,12 @@ namespace HallowBlaze.Tests.EditMode
                         variants.Add(variant);
                     }
                 });
+                var grid = new BoardGridView();
+                grid.ChooseContent(OrdinaryBoardContent.BuriedCacheId);
+                Assert.That(grid.Activate(first, "base", new GridPosition(1, 0)), Is.True);
+                grid.ChooseContent("legacy.food");
+                for (int index = 0; index < 12; index++)
+                    Assert.That(grid.Activate(second, "base", new GridPosition(index % 6 + 1, index / 6 + 1)), Is.True);
                 Assert.That(store.Save(first, store.NamedBoardPath("First clearing")).Succeeded, Is.True);
                 Assert.That(store.Save(second, store.NamedBoardPath("Second clearing")).Succeeded, Is.True);
                 window.Pools.Create(store, window.Assignment.WorldJson, "road.shelter-warm-up", "preview.pool-route");
@@ -171,9 +177,10 @@ namespace HallowBlaze.Tests.EditMode
                 Assert.That(window.Pools.Save(store, Path.Combine(root, "opening.pool.json")).Succeeded, Is.True);
                 var capture = typeof(BoardAuthoringWindow).GetMethod("CaptureTestRecovery", BindingFlags.Instance | BindingFlags.NonPublic);
                 string before = (string)capture.Invoke(window, null);
-                var settings = new BoardTestPlaySettings { Seed = 7, Food = 999, Health = 88, EquipAxe = true };
+                var settings = new BoardTestPlaySettings { Seed = 7, Food = 199, Health = 88, EquipAxe = true };
                 Assert.That(BoardTestPlayLauncher.TryLaunchPoolRoute(window, settings, preview =>
                 {
+                    Assert.That(preview, Does.Contain("Atlas supply preview: Possible food | Medicine - Low | Stones - Low"));
                     Assert.That(preview, Does.Contain("20% each").And.Contain("First clearing | v1 | base [draft.shared/1 | base]")
                         .And.Contain("Second clearing | v1 | base [draft.alternative/1 | base]"));
                     foreach (string variant in separatedVariants)

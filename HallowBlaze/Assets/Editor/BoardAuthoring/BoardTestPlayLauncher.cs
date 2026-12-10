@@ -53,7 +53,7 @@ namespace HallowBlaze.Editor.BoardAuthoring
             WorldDefinition world = WorldDefinitionJson.Deserialize(worldJson);
             WorldEdgeDefinition edge = world.Edges.Single(candidate => candidate.EdgeId == selected.EdgeId);
             return CaptureRoads(store, root, worldJson, world, new[] { edge }, selected, selectedPath,
-                snowFloor ? new[] { edge.EdgeId } : Array.Empty<string>());
+                snowFloor ? new[] { edge.EdgeId } : Array.Empty<string>(), out _);
         }
 
         internal static BoardRouteTestSnapshot CaptureSketch(RouteSketch sketch, string origin, string[] path, string root)
@@ -65,11 +65,23 @@ namespace HallowBlaze.Editor.BoardAuthoring
             var roads = path.Select(id => world.Edges.Single(edge => edge.EdgeId == id)).ToArray();
             var store = string.IsNullOrEmpty(root) ? null : new BoardDocumentStore(root, Path.GetDirectoryName(Application.dataPath));
             var coldRoads = path.Where(id => sketch.RoadBiome(id) == RouteSketch.ColdBiome).Distinct(StringComparer.Ordinal).ToArray();
-            return CaptureRoads(store, root, worldJson, world, roads, null, null, coldRoads);
+            return CaptureRoads(store, root, worldJson, world, roads, null, null, coldRoads, out _);
+        }
+
+        internal static string PreviewSketchRoadSupply(RouteSketch sketch, string edgeId, string root)
+        {
+            string worldJson = sketch.ToBoardTargetJson();
+            var world = WorldDefinitionJson.Deserialize(worldJson);
+            var edge = world.Edges.Single(road => road.EdgeId == edgeId);
+            var store = string.IsNullOrEmpty(root) ? null : new BoardDocumentStore(root, Path.GetDirectoryName(Application.dataPath));
+            CaptureRoads(store, root, worldJson, world, new[] { edge }, null, null, Array.Empty<string>(), out var hints);
+            string source = store == null ? "No board library selected. Saved assignments are not included." : "Saved assignments from: " + Path.GetFileName(root);
+            return "Length: " + edge.SegmentCount + (edge.SegmentCount == 1 ? " board" : " boards") + "\n" + hints[0] + "\n\n" + source;
         }
 
         private static BoardRouteTestSnapshot CaptureRoads(BoardDocumentStore store, string root, string worldJson,
-            WorldDefinition world, WorldEdgeDefinition[] roads, BoardAssignment selected, string selectedPath, string[] coldRoads)
+            WorldDefinition world, WorldEdgeDefinition[] roads, BoardAssignment selected, string selectedPath, string[] coldRoads,
+            out string[] atlasHints)
         {
             var catalog = OrdinaryBoardContent.CreateAuthoringCatalog();
             IReadOnlyList<string> diagnostics = Array.Empty<string>();
@@ -83,9 +95,9 @@ namespace HallowBlaze.Editor.BoardAuthoring
                 if (store.CaptureFingerprint(path) != fingerprint) throw new IOException("Library changed during capture: " + path);
                 if (data["variants"] != null) continue;
                 if (data["segmentId"] == null && data["templateId"] == null && !path.EndsWith(".assignment.json", StringComparison.OrdinalIgnoreCase)) continue;
+                if (BoardDocumentStore.IsForOtherWorld(data, world)) continue;
                 if (data["segmentId"] == null || data["templateId"] == null || data["edgeId"] == null)
                     throw new InvalidOperationException("Incomplete saved assignment: " + Path.GetFileName(path));
-                if (BoardDocumentStore.IsForOtherWorld(data, world)) continue;
                 bool onRoute = edgeIds.Contains((string)data["edgeId"]) ||
                     world.TryGetSegment((string)data["segmentId"], out _, out var owner) && edgeIds.Contains(owner.EdgeId);
                 if (onRoute && !boards.Any(board => string.Equals(board.AssignmentPath, path, StringComparison.OrdinalIgnoreCase)))
@@ -93,6 +105,7 @@ namespace HallowBlaze.Editor.BoardAuthoring
             }
             var captured = new Dictionary<string, (string Template, string Assignment, string Label)>(StringComparer.Ordinal);
             var supplies = new Dictionary<string, BoardResourceAnalysis.Supply>(StringComparer.Ordinal);
+            var authored = new Dictionary<string, IReadOnlyDictionary<string, (long Minimum, long Maximum)>>(StringComparer.Ordinal);
             bool includesSelected = selected == null;
             foreach (var group in boards.Where(candidate => edgeIds.Contains(candidate.Assignment?.EdgeId))
                 .GroupBy(candidate => candidate.AssignmentPath, StringComparer.OrdinalIgnoreCase))
@@ -104,14 +117,18 @@ namespace HallowBlaze.Editor.BoardAuthoring
                     if (!JToken.DeepEquals(JObject.Parse(store.OpenTemplate(copy.Path, catalog).ToJson()), JObject.Parse(json)))
                         throw new InvalidOperationException("Conflicting saved template/version: " + board.TemplateId + "/" + board.TemplateVersion);
                 var template = BoardTemplateJson.ReadCompatible(json, catalog);
+                if (!template.IsShared)
+                    throw new InvalidOperationException("Route snapshots must use the shared board format; legacy single-board testing is unchanged.");
                 string binding = store.OpenAssignment(board.AssignmentPath, world, template).ToJson();
                 var assignment = BoardAssignment.Read(binding, world, template);
                 if (captured.ContainsKey(assignment.SegmentId))
                     throw new InvalidOperationException("More than one saved assignment targets segment: " + assignment.SegmentId);
                 captured.Add(assignment.SegmentId, (json, binding, board.Name + " | " + template.Id + "/" + template.Version + " | " + assignment.VariantId));
+                var blueprint = BoardResourceAnalysis.CreateVariantBlueprint(template, assignment.VariantId);
+                authored.Add(assignment.SegmentId, BoardResourceAnalysis.VisibleChoiceBounds(new[] { blueprint }));
                 if (selected == null)
                 {
-                    var supply = AnalyzeSavedSupply(json, assignment.VariantId);
+                    var supply = AnalyzeSavedSupply(blueprint);
                     if (supply != null && supply.Issues.Count == 0) supplies.Add(assignment.SegmentId, supply);
                 }
                 includesSelected |= selected != null && string.Equals(board.Path, selectedPath, StringComparison.OrdinalIgnoreCase) && binding == selected.ToJson();
@@ -128,8 +145,11 @@ namespace HallowBlaze.Editor.BoardAuthoring
                 sourceSummary += "Boards with saved assignments: " + assignedBoards + "/" + totalBoards + "\n" +
                     DescribeSavedSupply(roads, supplies, totalBoards) + "\n\n";
             }
+            var roadHints = roads.Select(edge => BoardResourceAnalysis.DescribeAtlasHints(edge, authored)).ToArray();
+            atlasHints = roadHints;
             string preview = sourceSummary + world.WorldDefinitionId + "/" + world.Version + "\n" + string.Join("\n\n", roads.Select((edge, day) =>
                 (selected == null ? "Day " + (day + 1) + " | " : "") + edge.EdgeId + "\n" + edge.FromNodeId + " > " + edge.ToNodeId + "\n" +
+                roadHints[day] + "\n" +
                 (coldRoads.Contains(edge.EdgeId, StringComparer.Ordinal) ? "Floor appearance: Snow\n" : "") + "\n" +
                 string.Join("\n\n", edge.Segments.Select((segment, index) => (index + 1) + "/" + edge.SegmentCount + " | " + segment.SegmentId + "\n" +
                     (captured.TryGetValue(segment.SegmentId, out var entry) ? entry.Label + (selected == null ? " | " + GenerationLabel(segment) : "") :
@@ -139,9 +159,9 @@ namespace HallowBlaze.Editor.BoardAuthoring
                 ordered.Select(entry => entry.Assignment).ToArray(), preview, selected == null ? roads.Select(edge => edge.EdgeId).ToArray() : null, coldRoads);
         }
 
-        private static BoardResourceAnalysis.Supply AnalyzeSavedSupply(string template, string variantId)
+        private static BoardResourceAnalysis.Supply AnalyzeSavedSupply(BoardBlueprint blueprint)
         {
-            try { return BoardResourceAnalysis.Board(template, variantId); }
+            try { return BoardResourceAnalysis.Blueprint(blueprint); }
             catch (Exception exception) when (exception is ArgumentException || exception is InvalidOperationException ||
                 exception is Newtonsoft.Json.JsonException || exception is OverflowException) { return null; }
         }
@@ -183,7 +203,9 @@ namespace HallowBlaze.Editor.BoardAuthoring
                 labels[(id, version, variant)] = authoring.DescribeEntry(id, version, variant).text + " [" + id + "/" + version + " | " + variant + "]";
             }
             return new BoardRouteTestSnapshot(authoring.WorldJson, (string)data["edgeId"], templates, Array.Empty<string>(),
-                publication.Id + "/" + publication.Version + "\n" + publication.ContentHash) { poolJson = publication.ToJson(), poolLabels = labels };
+                publication.Id + "/" + publication.Version + "\n" + publication.ContentHash + "\n" +
+                BoardResourceAnalysis.DescribePoolAtlasHints(authoring.WorldJson, data, templates))
+            { poolJson = publication.ToJson(), poolLabels = labels };
         }
 
         private string DescribePool(BoardTestPlaySettings settings)

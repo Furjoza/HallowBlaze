@@ -390,6 +390,9 @@ namespace HallowBlaze.Editor.BoardAuthoring
                 if (Icon("scrolldown", "Move board later", segmentIndex < road.SegmentCount - 1)) MoveBoard(1);
             }
             if (!sketch.World.TryGetEdge(roadId, out road)) return;
+            if (GUILayout.Button("Preview Atlas Supply"))
+                Run(() => EditorUtility.DisplayDialog(RoadLabel(roadId),
+                    BoardRouteTestSnapshot.PreviewSketchRoadSupply(sketch, roadId, boardLibrary), "OK"));
             var segment = road.Segments[segmentIndex];
             DrawLabel(segment.SegmentId);
             EditorGUILayout.LabelField(segment.GenerationConfigurationId + " / " + segment.GenerationVersion, EditorStyles.miniLabel);
