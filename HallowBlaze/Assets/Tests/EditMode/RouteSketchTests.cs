@@ -282,6 +282,7 @@ namespace HallowBlaze.Tests.EditMode
                 Assert.That(launch.Invoke(null, new object[] { noLibrarySnapshot, settings, declineWithoutLibrary, null, null }), Is.False);
                 Assert.That(previewWithoutLibrary, Is.Not.Null);
                 Assert.That(previewWithoutLibrary, Does.StartWith(noLibraryNotice));
+                Assert.That(previewWithoutLibrary, Does.Contain("Boards with saved assignments: 0/6\n"));
                 Assert.That(previewWithoutLibrary, Does.Contain("2/2 | " + assignedSegment + "\nGenerated | "));
                 Assert.That(previewWithoutLibrary, Does.Not.Contain("Path board | "));
                 Assert.That(BoardAuthoringTestContext.IsRequested || BoardTestPlayLauncher.HasRecovery, Is.False);
@@ -299,6 +300,7 @@ namespace HallowBlaze.Tests.EditMode
                 Assert.That(launch.Invoke(null, new object[] { snapshot, settings, decline, null, null }), Is.False);
                 Assert.That(previewWithLibrary, Is.Not.Null);
                 Assert.That(previewWithLibrary, Does.Not.Contain(noLibraryNotice));
+                Assert.That(previewWithLibrary, Does.StartWith("Boards with saved assignments: 2/6\n"));
                 var lines = previewWithLibrary.Split('\n');
                 Assert.That(lines.Where(line => line.StartsWith("Day ", StringComparison.Ordinal)), Is.EqualTo(new[]
                 { "Day 1 | " + first, "Day 2 | " + reverse, "Day 3 | " + first, "Day 4 | " + last }));

@@ -1309,10 +1309,12 @@ landmark templates retain their own palette and validation rules.
 Use isolated one-road play for a single route, or run a complete contiguous path across
 multiple roads to check cumulative costs and transitions. Before `Play Path`, use
 `Choose Board Library` to select the library containing the saved assignments. In the preview,
-verify that every intended authored segment names the expected template and exact variant,
-not a generated board. With no library selected, the preview states that saved assignments
-are not included. An intentional run without assignments is still allowed. Neither check
-publishes the world or modifies player saves.
+check how many board visits use saved assignments, then verify the expected template and
+exact variant on each intended authored segment. Repeated visits count separately. A
+generated board or a built-in landmark without an assignment does not count as assigned.
+With no library selected, the preview states that saved assignments are not included.
+An intentional run without assignments is still allowed. Neither check publishes the world
+or modifies player saves.
 See the [content-preparation roadmap](TechnicalRoadmap.md#content-preparation-before-owner-authoring---2026-12-09)
 for the status of the current preparation and its separate campaign gates.
 

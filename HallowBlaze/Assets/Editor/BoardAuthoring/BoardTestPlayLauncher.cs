@@ -113,8 +113,15 @@ namespace HallowBlaze.Editor.BoardAuthoring
             if (!includesSelected) throw new InvalidOperationException("The selected saved board assignment is missing from this route library.");
             var ordered = roads.SelectMany(edge => edge.Segments).Select(segment => segment.SegmentId)
                 .Distinct(StringComparer.Ordinal).Where(captured.ContainsKey).Select(id => captured[id]).ToArray();
-            string libraryNotice = selected == null && store == null ? "No board library selected. Saved assignments are not included.\n\n" : "";
-            string preview = libraryNotice + world.WorldDefinitionId + "/" + world.Version + "\n" + string.Join("\n\n", roads.Select((edge, day) =>
+            string sourceSummary = "";
+            if (selected == null)
+            {
+                int assignedBoards = roads.Sum(edge => edge.Segments.Count(segment => captured.ContainsKey(segment.SegmentId)));
+                int totalBoards = roads.Sum(edge => edge.SegmentCount);
+                if (store == null) sourceSummary = "No board library selected. Saved assignments are not included.\n\n";
+                sourceSummary += "Boards with saved assignments: " + assignedBoards + "/" + totalBoards + "\n\n";
+            }
+            string preview = sourceSummary + world.WorldDefinitionId + "/" + world.Version + "\n" + string.Join("\n\n", roads.Select((edge, day) =>
                 (selected == null ? "Day " + (day + 1) + " | " : "") + edge.EdgeId + "\n" + edge.FromNodeId + " > " + edge.ToNodeId + "\n" +
                 (coldRoads.Contains(edge.EdgeId, StringComparer.Ordinal) ? "Floor appearance: Snow\n" : "") + "\n" +
                 string.Join("\n\n", edge.Segments.Select((segment, index) => (index + 1) + "/" + edge.SegmentCount + " | " + segment.SegmentId + "\n" +
