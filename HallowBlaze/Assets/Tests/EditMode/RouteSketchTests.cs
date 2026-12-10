@@ -255,9 +255,18 @@ namespace HallowBlaze.Tests.EditMode
             var world = WorldDefinitionJson.Deserialize(BoardTargetJson(draft));
             var catalog = OrdinaryBoardContent.CreateAuthoringCatalog();
             var board = BoardTemplateDocument.ReadTemplate(UnifiedBoardAuthoringTests.Minimal().ToString(), catalog);
+            board.Edit(data =>
+            {
+                var variant = data["variants"][0].DeepClone();
+                variant["id"] = "supplies";
+                ((JArray)data["variants"]).Add(variant);
+            });
+            var grid = new BoardGridView();
+            grid.ChooseContent(OrdinaryBoardContent.BerryFoodId);
+            grid.Activate(board, "supplies", new GridPosition(1, 1));
             Assert.That(store.Save(board, store.NamedBoardPath("Path board")).Succeeded, Is.True);
             var template = BoardTemplateJson.ReadCompatible(board.ToJson(), catalog);
-            var binding = new BoardAssignment(world, assignedSegment, template, "base");
+            var binding = new BoardAssignment(world, assignedSegment, template, "supplies");
             var assignment = BoardTemplateDocument.ReadAssignment(binding.ToJson(), world, template);
             Assert.That(store.Save(assignment, store.NamedAssignmentPath("Path board", binding)).Succeeded, Is.True);
             var capture = assembly.GetType("HallowBlaze.Editor.BoardAuthoring.BoardRouteTestSnapshot", true)
@@ -283,6 +292,7 @@ namespace HallowBlaze.Tests.EditMode
                 Assert.That(previewWithoutLibrary, Is.Not.Null);
                 Assert.That(previewWithoutLibrary, Does.StartWith(noLibraryNotice));
                 Assert.That(previewWithoutLibrary, Does.Contain("Boards with saved assignments: 0/6\n"));
+                Assert.That(previewWithoutLibrary, Does.Contain("Saved-board supply: none known | Unknown board visits: 6\n"));
                 Assert.That(previewWithoutLibrary, Does.Contain("2/2 | " + assignedSegment + "\nGenerated | "));
                 Assert.That(previewWithoutLibrary, Does.Not.Contain("Path board | "));
                 Assert.That(BoardAuthoringTestContext.IsRequested || BoardTestPlayLauncher.HasRecovery, Is.False);
@@ -301,12 +311,13 @@ namespace HallowBlaze.Tests.EditMode
                 Assert.That(previewWithLibrary, Is.Not.Null);
                 Assert.That(previewWithLibrary, Does.Not.Contain(noLibraryNotice));
                 Assert.That(previewWithLibrary, Does.StartWith("Boards with saved assignments: 2/6\n"));
+                Assert.That(previewWithLibrary, Does.Contain("Saved-board supply: Food 20 | Health (nominal) 0 | Unknown board visits: 4\n"));
                 var lines = previewWithLibrary.Split('\n');
                 Assert.That(lines.Where(line => line.StartsWith("Day ", StringComparison.Ordinal)), Is.EqualTo(new[]
                 { "Day 1 | " + first, "Day 2 | " + reverse, "Day 3 | " + first, "Day 4 | " + last }));
                 Assert.That(lines.Count(line => line == "2/2 | " + assignedSegment), Is.EqualTo(2));
                 Assert.That(lines.Count(line => line == "Path board | " + template.Id + "/" + template.Version +
-                    " | base | ordinary.board.v1/7"), Is.EqualTo(2));
+                    " | supplies | ordinary.board.v1/7"), Is.EqualTo(2));
                 Assert.That(lines.Count(line => line == "Floor appearance: Snow"), Is.EqualTo(2));
                 Assert.That(BoardAuthoringTestContext.IsRequested || BoardTestPlayLauncher.HasRecovery, Is.False);
 

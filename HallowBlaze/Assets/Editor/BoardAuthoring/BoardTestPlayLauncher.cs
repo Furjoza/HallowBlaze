@@ -92,6 +92,7 @@ namespace HallowBlaze.Editor.BoardAuthoring
                     throw new InvalidOperationException("Missing or incompatible template for route assignment: " + Path.GetFileName(path));
             }
             var captured = new Dictionary<string, (string Template, string Assignment, string Label)>(StringComparer.Ordinal);
+            var supplies = new Dictionary<string, BoardResourceAnalysis.Supply>(StringComparer.Ordinal);
             bool includesSelected = selected == null;
             foreach (var group in boards.Where(candidate => edgeIds.Contains(candidate.Assignment?.EdgeId))
                 .GroupBy(candidate => candidate.AssignmentPath, StringComparer.OrdinalIgnoreCase))
@@ -108,6 +109,11 @@ namespace HallowBlaze.Editor.BoardAuthoring
                 if (captured.ContainsKey(assignment.SegmentId))
                     throw new InvalidOperationException("More than one saved assignment targets segment: " + assignment.SegmentId);
                 captured.Add(assignment.SegmentId, (json, binding, board.Name + " | " + template.Id + "/" + template.Version + " | " + assignment.VariantId));
+                if (selected == null)
+                {
+                    var supply = AnalyzeSavedSupply(json, assignment.VariantId);
+                    if (supply != null && supply.Issues.Count == 0) supplies.Add(assignment.SegmentId, supply);
+                }
                 includesSelected |= selected != null && string.Equals(board.Path, selectedPath, StringComparison.OrdinalIgnoreCase) && binding == selected.ToJson();
             }
             if (!includesSelected) throw new InvalidOperationException("The selected saved board assignment is missing from this route library.");
@@ -119,7 +125,8 @@ namespace HallowBlaze.Editor.BoardAuthoring
                 int assignedBoards = roads.Sum(edge => edge.Segments.Count(segment => captured.ContainsKey(segment.SegmentId)));
                 int totalBoards = roads.Sum(edge => edge.SegmentCount);
                 if (store == null) sourceSummary = "No board library selected. Saved assignments are not included.\n\n";
-                sourceSummary += "Boards with saved assignments: " + assignedBoards + "/" + totalBoards + "\n\n";
+                sourceSummary += "Boards with saved assignments: " + assignedBoards + "/" + totalBoards + "\n" +
+                    DescribeSavedSupply(roads, supplies, totalBoards) + "\n\n";
             }
             string preview = sourceSummary + world.WorldDefinitionId + "/" + world.Version + "\n" + string.Join("\n\n", roads.Select((edge, day) =>
                 (selected == null ? "Day " + (day + 1) + " | " : "") + edge.EdgeId + "\n" + edge.FromNodeId + " > " + edge.ToNodeId + "\n" +
@@ -130,6 +137,26 @@ namespace HallowBlaze.Editor.BoardAuthoring
                         GenerationLabel(segment))))));
             return new BoardRouteTestSnapshot(worldJson, roads[0].EdgeId, ordered.Select(entry => entry.Template).ToArray(),
                 ordered.Select(entry => entry.Assignment).ToArray(), preview, selected == null ? roads.Select(edge => edge.EdgeId).ToArray() : null, coldRoads);
+        }
+
+        private static BoardResourceAnalysis.Supply AnalyzeSavedSupply(string template, string variantId)
+        {
+            try { return BoardResourceAnalysis.Board(template, variantId); }
+            catch (Exception exception) when (exception is ArgumentException || exception is InvalidOperationException ||
+                exception is Newtonsoft.Json.JsonException || exception is OverflowException) { return null; }
+        }
+
+        private static string DescribeSavedSupply(WorldEdgeDefinition[] roads, IReadOnlyDictionary<string, BoardResourceAnalysis.Supply> supplies,
+            int totalBoards)
+        {
+            var known = roads.SelectMany(edge => edge.Segments).Where(segment => supplies.ContainsKey(segment.SegmentId))
+                .Select(segment => supplies[segment.SegmentId]).ToArray();
+            string subtotal = known.Length == 0 ? "none known" :
+                "Food " + known.Sum(supply => (long)supply.Food) + " | Health (nominal) " + known.Sum(supply => (long)supply.Health);
+            if (known.Any(supply => supply.Notes.Any(note => note.StartsWith("Conditional cache reward", StringComparison.Ordinal))))
+                subtotal += " | Includes conditional cache rewards";
+            int unknown = totalBoards - known.Length;
+            return "Saved-board supply: " + subtotal + (unknown == 0 ? "" : " | Unknown board visits: " + unknown);
         }
 
         private static string GenerationLabel(RouteSegmentDefinition segment) => segment.GenerationConfigurationId + "/" + segment.GenerationVersion;

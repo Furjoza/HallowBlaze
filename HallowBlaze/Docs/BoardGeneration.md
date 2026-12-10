@@ -1312,6 +1312,10 @@ multiple roads to check cumulative costs and transitions. Before `Play Path`, us
 check how many board visits use saved assignments, then verify the expected template and
 exact variant on each intended authored segment. Repeated visits count separately. A
 generated board or a built-in landmark without an assignment does not count as assigned.
+The saved-board supply line counts gross Food and nominal Health from those exact variants.
+Repeated visits count again. Conditional cache rewards are included and flagged; generated,
+unassigned landmark, or unsupported supply is unknown, not zero. This is not a forecast of
+collected supplies, effective healing, or net gain after actions.
 With no library selected, the preview states that saved assignments are not included.
 An intentional run without assignments is still allowed. Neither check publishes the world
 or modifies player saves.
