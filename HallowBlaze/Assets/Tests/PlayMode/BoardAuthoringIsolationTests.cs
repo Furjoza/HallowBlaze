@@ -928,7 +928,11 @@ namespace HallowBlaze.Tests.PlayMode
             var world = new WorldDefinition("sketch.tower-test", 1, entry.FromNodeId, goal,
                 prototype.Nodes.Where(node => node.NodeId == entry.FromNodeId || node.NodeId == tower)
                     .Append(new WorldNodeDefinition(goal, 0, 7, 2, "trail", "temperate-forest")), new[] { entry, exit });
-            string board = SharedSingleExitJson();
+            var data = Newtonsoft.Json.Linq.JObject.Parse(SharedSingleExitJson());
+            const string sandId = "ordinary.floor.sand";
+            ((Newtonsoft.Json.Linq.JArray)data["configuration"]["allowedContentIds"]).Add(sandId);
+            data["variants"][0]["entities"].Single(entity => (int)entity["id"] == 18)["contentId"] = sandId;
+            string board = data.ToString();
             var template = HallowBlaze.Core.Generation.BoardTemplateJson.ReadCompatible(board, OrdinaryBoardContent.CreateAuthoringCatalog());
             string binding = new HallowBlaze.Core.Generation.BoardAssignment(world, exit.Segments[0].SegmentId, template, "base").ToJson();
             string worldJson = WorldDefinitionJson.Serialize(world);
@@ -941,10 +945,16 @@ namespace HallowBlaze.Tests.PlayMode
                 new[] { board }, new[] { binding }, 64, 100, 100, true, root), Throws.ArgumentException);
             Assert.That(() => BoardAuthoringTestContext.PrepareSketchPath(worldJson, new[] { exit.EdgeId, entry.EdgeId },
                 new[] { board }, new[] { binding }, 64, 100, 100, true, root), Throws.ArgumentException);
+            Assert.That(() => BoardAuthoringTestContext.PrepareSketchPath(worldJson, new[] { entry.EdgeId, exit.EdgeId },
+                new[] { board }, new[] { binding }, 64, 100, 100, true, root, new[] { "unknown" }), Throws.ArgumentException);
             Assert.That(Directory.Exists(root), Is.False);
             var roads = new[] { entry.EdgeId, exit.EdgeId };
-            var context = BoardAuthoringTestContext.PrepareSketchPath(worldJson, roads, new[] { board }, new[] { binding }, 64, 100, 100, true, root);
+            var coldRoads = new[] { exit.EdgeId };
+            var context = BoardAuthoringTestContext.PrepareSketchPath(worldJson, roads, new[] { board }, new[] { binding }, 64, 100, 100, true, root, coldRoads);
             roads[1] = "unknown";
+            coldRoads[0] = entry.EdgeId;
+            Assert.That(context.UsesSnowFloor(entry.EdgeId), Is.False);
+            Assert.That(context.UsesSnowFloor(exit.EdgeId), Is.True);
 
             yield return SceneManager.LoadSceneAsync("Main", LoadSceneMode.Single);
             yield return null;
@@ -1006,6 +1016,21 @@ namespace HallowBlaze.Tests.PlayMode
             Assert.That(run.ToolSlots[0].Instance.Charges, Is.EqualTo(startingAxe.Charges));
             Assert.That(second.Request.Address.EdgeId, Is.EqualTo(exit.EdgeId));
             Assert.That(context.SaveRoot, Is.EqualTo(root));
+            Assert.That(second.BoardState.TryGetEntity(new EntityId(10), out var ordinaryFloor), Is.True);
+            Assert.That(ordinaryFloor.Definition.ContentId, Is.EqualTo("legacy.floor"));
+            Assert.That(second.BoardState.TryGetEntity(new EntityId(18), out var paintedFloor), Is.True);
+            Assert.That(paintedFloor.Definition.ContentId, Is.EqualTo(sandId));
+            if (SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Null)
+            {
+                var boardManager = (Component)managerType.GetField("boardScript").GetValue(manager);
+                var floorPrefabs = (GameObject[])boardManager.GetType().GetField("floorTiles").GetValue(boardManager);
+                var sourceSprites = floorPrefabs.Select(prefab => prefab.GetComponentInChildren<SpriteRenderer>(true).sprite)
+                    .Where(sprite => sprite != null).ToArray();
+                Assert.That(sourceSprites.Select(sprite => OrdinaryBoardContent.ApplyPaintedFloor("ordinary.floor.snow", sprite)),
+                    Does.Contain(second.Views[ordinaryFloor.Id].GetComponentInChildren<SpriteRenderer>().sprite));
+                Assert.That(sourceSprites.Select(sprite => OrdinaryBoardContent.ApplyPaintedFloor(sandId, sprite)),
+                    Does.Contain(second.Views[paintedFloor.Id].GetComponentInChildren<SpriteRenderer>().sprite));
+            }
             presenter = Property<BoardEventPresenter>(manager, "ActiveBoardPresenter");
             presenter.AnimationsEnabled = false;
             foreach (Direction direction in ExitPath(second))

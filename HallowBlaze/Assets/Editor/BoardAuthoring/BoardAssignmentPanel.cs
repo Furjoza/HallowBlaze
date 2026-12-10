@@ -101,9 +101,13 @@ namespace HallowBlaze.Editor.BoardAuthoring
             segmentId = candidate.Edges[0].Segments[0].SegmentId;
         }
 
+        internal bool UsesSnowFloor(string edgeId) => sketchTarget && SketchBiome(edgeId) == RouteSketch.ColdBiome;
+
         internal string BiomeLabel(WorldEdgeDefinition route) => sketchTarget
-            ? RouteSketch.BiomeName(Array.Find(roadBiomes, biome => biome.EdgeId == route.EdgeId).BiomeId)
+            ? RouteSketch.BiomeName(SketchBiome(route.EdgeId))
             : World.TryGetNode(route.ToNodeId, out var node) ? node.BiomeFamily : "Not selected";
+
+        private string SketchBiome(string edgeId) => roadBiomes == null ? null : Array.Find(roadBiomes, biome => biome.EdgeId == edgeId).BiomeId;
 
         internal void SelectSketchTarget(RouteSketch sketch, string targetSegment)
         {

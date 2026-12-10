@@ -787,8 +787,9 @@ namespace HallowBlaze.Editor.BoardAuthoring
                 savedAssignmentFingerprint != store.CaptureFingerprint(savedAssignmentPath))
                 throw new InvalidOperationException("The saved board or assignment changed outside the Editor; reopen it before playing the route.");
             var template = BoardTemplateJson.ReadCompatible(document.ToJson(), OrdinaryBoardContent.CreateAuthoringCatalog());
+            var selected = assignmentPanel.Create(template, variantId);
             return BoardRouteTestSnapshot.Capture(store, draftRoot, assignmentPanel.WorldJson,
-                assignmentPanel.Create(template, variantId), document.SourcePath);
+                selected, document.SourcePath, assignmentPanel.UsesSnowFloor(selected.EdgeId));
         }
 
         internal BoardRouteTestSnapshot CapturePoolRouteTest() => BoardRouteTestSnapshot.CapturePool(poolAuthoring, store);

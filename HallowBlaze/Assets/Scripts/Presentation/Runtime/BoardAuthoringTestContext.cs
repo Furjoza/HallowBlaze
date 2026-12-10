@@ -57,6 +57,7 @@ namespace HallowBlaze.Presentation.Runtime
             public bool Assigned;
             public string RouteEdgeId;
             public string[] SketchPath;
+            public string[] ColdFloorRoadIds;
             public RouteEntry[] RouteEntries;
             public string PoolJson;
             public string[] PoolTemplates;
@@ -125,6 +126,14 @@ namespace HallowBlaze.Presentation.Runtime
             this.readRun = readRun;
             if (!data.Local && readRun == null) throw new ArgumentNullException(nameof(readRun));
             World = WorldDefinitionJson.Deserialize(data.WorldJson);
+            if (data.ColdFloorRoadIds?.Length > 0)
+            {
+                string targetRoad = World.TryGetSegment(data.SegmentId, out _, out var edge) ? edge.EdgeId : null;
+                string[] allowedRoads = data.SketchPath?.Length > 0 ? data.SketchPath : new[] { data.RouteEdgeId ?? targetRoad };
+                if (!data.Local || !World.WorldDefinitionId.StartsWith("sketch.", StringComparison.Ordinal) ||
+                    data.ColdFloorRoadIds.Any(id => !World.TryGetEdge(id, out _) || !allowedRoads.Contains(id, StringComparer.Ordinal)))
+                    throw new ArgumentException("Cold floor appearance must target a road in this sketch launch.");
+            }
             if (!string.IsNullOrEmpty(data.PoolJson))
             {
                 poolPublication = BoardPoolPublication.Read(data.WorldJson, data.PoolJson, data.PoolTemplates, OrdinaryBoardContent.CreateAuthoringCatalog());
@@ -215,6 +224,10 @@ namespace HallowBlaze.Presentation.Runtime
         /// <summary>Gets whether this publication was revoked; a retained reference cannot resume normal storage.</summary>
         public bool IsDisposed => disposed;
 
+        /// <summary>Reports whether the frozen sketch launch requests a snow appearance for the given road, without changing board content.</summary>
+        public bool UsesSnowFloor(string edgeId) => !disposed && data.ColdFloorRoadIds != null &&
+            data.ColdFloorRoadIds.Contains(edgeId, StringComparer.Ordinal);
+
         /// <summary>Gets or sets the sandbox-only high score, never the player's local record.</summary>
         public int HighScore { get; set; }
 
@@ -272,15 +285,17 @@ namespace HallowBlaze.Presentation.Runtime
         }
 
         /// <summary>Starts at the chosen real segment in an isolated copy of the published world, never rewriting campaign configuration.</summary>
+        /// <param name="coldFloorRoadIds">Optional detached sketch road IDs for snow visuals only; must match the launch target.</param>
         public static BoardAuthoringTestContext PrepareAssigned(string worldJson, string templateJson, string segmentId, string variantId,
-            int seed, int health, int food, bool equipAxe, string saveRoot)
+            int seed, int health, int food, bool equipAxe, string saveRoot, string[] coldFloorRoadIds = null)
         {
             if (IsRequested) throw new InvalidOperationException("An authoring launch already owns the Editor context.");
             ValidateRoot(saveRoot, false, null);
             if (health < 1 || food < 1) throw new ArgumentException("Starting resources must be positive.");
             var data = new LaunchData { Local = true, Assigned = true, WorldJson = worldJson, TemplateJson = templateJson,
                 SegmentId = segmentId, VariantId = variantId, Root = Path.GetFullPath(saveRoot), Token = Guid.NewGuid().ToString("N"),
-                RunId = "authoring-" + Guid.NewGuid().ToString("N"), Seed = seed, Health = health, Food = food, EquipAxe = equipAxe };
+                RunId = "authoring-" + Guid.NewGuid().ToString("N"), Seed = seed, Health = health, Food = food, EquipAxe = equipAxe,
+                ColdFloorRoadIds = coldFloorRoadIds?.ToArray() };
             return Publish(new BoardAuthoringTestContext(data, null));
         }
 
@@ -297,8 +312,9 @@ namespace HallowBlaze.Presentation.Runtime
         /// <param name="food">Positive starting Food.</param>
         /// <param name="equipAxe">Whether the isolated run begins with the existing basic axe.</param>
         /// <param name="saveRoot">A new marked root directly under the system temporary directory, never player storage.</param>
+        /// <param name="coldFloorRoadIds">Optional detached sketch road IDs for snow visuals only; must match the launch target.</param>
         public static BoardAuthoringTestContext PrepareRoute(string worldJson, string edgeId, string[] templateJsons, string[] assignmentJsons,
-            int seed, int health, int food, bool equipAxe, string saveRoot)
+            int seed, int health, int food, bool equipAxe, string saveRoot, string[] coldFloorRoadIds = null)
         {
             if (IsRequested) throw new InvalidOperationException("An authoring launch already owns the Editor context.");
             ValidateRoot(saveRoot, false, null);
@@ -308,7 +324,7 @@ namespace HallowBlaze.Presentation.Runtime
             var entries = templateJsons.Select((json, index) => new RouteEntry { TemplateJson = json, AssignmentJson = assignmentJsons[index] }).ToArray();
             var data = new LaunchData { Local = true, WorldJson = worldJson, RouteEdgeId = edgeId, RouteEntries = entries,
                 Root = Path.GetFullPath(saveRoot), Token = Guid.NewGuid().ToString("N"), RunId = "authoring-" + Guid.NewGuid().ToString("N"),
-                Seed = seed, Health = health, Food = food, EquipAxe = equipAxe };
+                Seed = seed, Health = health, Food = food, EquipAxe = equipAxe, ColdFloorRoadIds = coldFloorRoadIds?.ToArray() };
             return Publish(new BoardAuthoringTestContext(data, null));
         }
 
@@ -322,8 +338,9 @@ namespace HallowBlaze.Presentation.Runtime
         /// <param name="food">Positive initial Food.</param>
         /// <param name="equipAxe">Whether the sandbox starts with a basic axe.</param>
         /// <param name="saveRoot">A new isolated temporary directory created only after validation succeeds.</param>
+        /// <param name="coldFloorRoadIds">Optional detached sketch road IDs for snow visuals only; must belong to the selected path.</param>
         public static BoardAuthoringTestContext PrepareSketchPath(string worldJson, string[] edgeIds, string[] templateJsons, string[] assignmentJsons,
-            int seed, int health, int food, bool equipAxe, string saveRoot)
+            int seed, int health, int food, bool equipAxe, string saveRoot, string[] coldFloorRoadIds = null)
         {
             if (IsRequested) throw new InvalidOperationException("An authoring launch already owns the Editor context.");
             ValidateRoot(saveRoot, false, null);
@@ -332,7 +349,7 @@ namespace HallowBlaze.Presentation.Runtime
                 throw new ArgumentException("A multi-road path and parallel assignment inputs are required.");
             var data = new LaunchData
             {
-                Local = true, WorldJson = worldJson, RouteEdgeId = edgeIds[0], SketchPath = edgeIds.ToArray(),
+                Local = true, WorldJson = worldJson, RouteEdgeId = edgeIds[0], SketchPath = edgeIds.ToArray(), ColdFloorRoadIds = coldFloorRoadIds?.ToArray(),
                 RouteEntries = templateJsons.Select((json, index) => new RouteEntry { TemplateJson = json, AssignmentJson = assignmentJsons[index] }).ToArray(),
                 Root = Path.GetFullPath(saveRoot), Token = Guid.NewGuid().ToString("N"), RunId = "authoring-" + Guid.NewGuid().ToString("N"),
                 Seed = seed, Health = health, Food = food, EquipAxe = equipAxe

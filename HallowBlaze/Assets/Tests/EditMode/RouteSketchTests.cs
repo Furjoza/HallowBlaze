@@ -220,6 +220,7 @@ namespace HallowBlaze.Tests.EditMode
             string first = draft.Connect(tower, middle);
             string reverse = draft.Connect(middle, tower);
             string last = draft.Connect(middle, goal);
+            draft.SetRoadBiome(first, "cold-zone");
             string assignedSegment = draft.AddSegment(first);
             draft.SetGoal(goal);
             var selection = (System.Collections.Generic.List<string>)windowType.GetField("pathA", Instance).GetValue(window);
@@ -246,6 +247,8 @@ namespace HallowBlaze.Tests.EditMode
                 Assert.That(() => capture.Invoke(null, new object[] { draft, tower, new[] { first }, null }),
                     Throws.TypeOf<TargetInvocationException>().With.InnerException.TypeOf<InvalidOperationException>());
                 var snapshot = capture.Invoke(null, new object[] { draft, tower, selection.ToArray(), root });
+                draft.SetRoadBiome(first, null);
+                draft.SetRoadBiome(reverse, "cold-zone");
                 var settings = new BoardTestPlaySettings { Seed = 64, Food = 100, Health = 100 };
                 Func<string, bool> decline = preview =>
                 {
@@ -255,6 +258,7 @@ namespace HallowBlaze.Tests.EditMode
                     Assert.That(lines.Count(line => line == "2/2 | " + assignedSegment), Is.EqualTo(2));
                     Assert.That(lines.Count(line => line == "Path board | " + template.Id + "/" + template.Version +
                         " | base | ordinary.board.v1/7"), Is.EqualTo(2));
+                    Assert.That(lines.Count(line => line == "Floor appearance: Snow"), Is.EqualTo(2));
                     return false;
                 };
                 Assert.That(launch.Invoke(null, new object[] { snapshot, settings, decline, null, null }), Is.False);
@@ -265,6 +269,10 @@ namespace HallowBlaze.Tests.EditMode
                 SceneManager.SetActiveScene(menu);
                 Assert.That(launch.Invoke(null, new object[] { snapshot, settings, (Func<string, bool>)(_ => true), null, (Action)(() => { }) }),
                     Is.True, BoardTestPlayLauncher.LastMessage);
+                Assert.That(BoardAuthoringTestContext.Active.UsesSnowFloor(first), Is.True);
+                Assert.That(BoardAuthoringTestContext.Active.UsesSnowFloor(reverse), Is.False);
+                draft.SetRoadBiome(first, "cold-zone");
+                draft.SetRoadBiome(reverse, null);
                 SessionState.SetString(cleanupKey, new JObject
                 {
                     ["root"] = BoardAuthoringTestContext.Active.SaveRoot, ["document"] = before,

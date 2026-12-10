@@ -36,18 +36,24 @@ namespace HallowBlaze.Editor.BoardAuthoring
         private readonly string[] assignments;
         private readonly string preview;
         private readonly string[] sketchPath;
+        private readonly string[] coldFloorRoadIds;
         private string poolJson;
         private Dictionary<(string, int, string), string> poolLabels;
 
-        private BoardRouteTestSnapshot(string worldJson, string edgeId, string[] templates, string[] assignments, string preview, string[] sketchPath = null)
-        { this.worldJson = worldJson; this.edgeId = edgeId; this.templates = templates; this.assignments = assignments; this.preview = preview; this.sketchPath = sketchPath; }
+        private BoardRouteTestSnapshot(string worldJson, string edgeId, string[] templates, string[] assignments, string preview,
+            string[] sketchPath = null, string[] coldFloorRoadIds = null)
+        {
+            this.worldJson = worldJson; this.edgeId = edgeId; this.templates = templates; this.assignments = assignments;
+            this.preview = preview; this.sketchPath = sketchPath; this.coldFloorRoadIds = coldFloorRoadIds;
+        }
 
         internal static BoardRouteTestSnapshot Capture(BoardDocumentStore store, string root, string worldJson,
-            BoardAssignment selected, string selectedPath)
+            BoardAssignment selected, string selectedPath, bool snowFloor)
         {
             WorldDefinition world = WorldDefinitionJson.Deserialize(worldJson);
             WorldEdgeDefinition edge = world.Edges.Single(candidate => candidate.EdgeId == selected.EdgeId);
-            return CaptureRoads(store, root, worldJson, world, new[] { edge }, selected, selectedPath);
+            return CaptureRoads(store, root, worldJson, world, new[] { edge }, selected, selectedPath,
+                snowFloor ? new[] { edge.EdgeId } : Array.Empty<string>());
         }
 
         internal static BoardRouteTestSnapshot CaptureSketch(RouteSketch sketch, string origin, string[] path, string root)
@@ -58,11 +64,12 @@ namespace HallowBlaze.Editor.BoardAuthoring
             var world = WorldDefinitionJson.Deserialize(worldJson);
             var roads = path.Select(id => world.Edges.Single(edge => edge.EdgeId == id)).ToArray();
             var store = string.IsNullOrEmpty(root) ? null : new BoardDocumentStore(root, Path.GetDirectoryName(Application.dataPath));
-            return CaptureRoads(store, root, worldJson, world, roads, null, null);
+            var coldRoads = path.Where(id => sketch.RoadBiome(id) == RouteSketch.ColdBiome).Distinct(StringComparer.Ordinal).ToArray();
+            return CaptureRoads(store, root, worldJson, world, roads, null, null, coldRoads);
         }
 
         private static BoardRouteTestSnapshot CaptureRoads(BoardDocumentStore store, string root, string worldJson,
-            WorldDefinition world, WorldEdgeDefinition[] roads, BoardAssignment selected, string selectedPath)
+            WorldDefinition world, WorldEdgeDefinition[] roads, BoardAssignment selected, string selectedPath, string[] coldRoads)
         {
             var catalog = OrdinaryBoardContent.CreateAuthoringCatalog();
             IReadOnlyList<string> diagnostics = Array.Empty<string>();
@@ -107,13 +114,14 @@ namespace HallowBlaze.Editor.BoardAuthoring
             var ordered = roads.SelectMany(edge => edge.Segments).Select(segment => segment.SegmentId)
                 .Distinct(StringComparer.Ordinal).Where(captured.ContainsKey).Select(id => captured[id]).ToArray();
             string preview = world.WorldDefinitionId + "/" + world.Version + "\n" + string.Join("\n\n", roads.Select((edge, day) =>
-                (selected == null ? "Day " + (day + 1) + " | " : "") + edge.EdgeId + "\n" + edge.FromNodeId + " > " + edge.ToNodeId + "\n\n" +
+                (selected == null ? "Day " + (day + 1) + " | " : "") + edge.EdgeId + "\n" + edge.FromNodeId + " > " + edge.ToNodeId + "\n" +
+                (coldRoads.Contains(edge.EdgeId, StringComparer.Ordinal) ? "Floor appearance: Snow\n" : "") + "\n" +
                 string.Join("\n\n", edge.Segments.Select((segment, index) => (index + 1) + "/" + edge.SegmentCount + " | " + segment.SegmentId + "\n" +
                     (captured.TryGetValue(segment.SegmentId, out var entry) ? entry.Label + (selected == null ? " | " + GenerationLabel(segment) : "") :
                         (selected == null && segment.GenerationConfigurationId == RadioTowerLandmark.ConfigurationId ? "Landmark | " : "Generated | ") +
                         GenerationLabel(segment))))));
             return new BoardRouteTestSnapshot(worldJson, roads[0].EdgeId, ordered.Select(entry => entry.Template).ToArray(),
-                ordered.Select(entry => entry.Assignment).ToArray(), preview, selected == null ? roads.Select(edge => edge.EdgeId).ToArray() : null);
+                ordered.Select(entry => entry.Assignment).ToArray(), preview, selected == null ? roads.Select(edge => edge.EdgeId).ToArray() : null, coldRoads);
         }
 
         private static string GenerationLabel(RouteSegmentDefinition segment) => segment.GenerationConfigurationId + "/" + segment.GenerationVersion;
@@ -122,9 +130,9 @@ namespace HallowBlaze.Editor.BoardAuthoring
             " | Satiety " + settings.Food + " | Axe " + (settings.EquipAxe ? "Yes" : "No") + DescribePool(settings);
 
         internal BoardAuthoringTestContext Prepare(BoardTestPlaySettings settings) => sketchPath != null
-            ? BoardAuthoringTestContext.PrepareSketchPath(worldJson, sketchPath, templates, assignments, settings.Seed, settings.Health, settings.Food, settings.EquipAxe, BoardAuthoringTestContext.CreateSaveRootPath())
+            ? BoardAuthoringTestContext.PrepareSketchPath(worldJson, sketchPath, templates, assignments, settings.Seed, settings.Health, settings.Food, settings.EquipAxe, BoardAuthoringTestContext.CreateSaveRootPath(), coldFloorRoadIds)
             : poolJson == null
-            ? BoardAuthoringTestContext.PrepareRoute(worldJson, edgeId, templates, assignments, settings.Seed, settings.Health, settings.Food, settings.EquipAxe, BoardAuthoringTestContext.CreateSaveRootPath())
+            ? BoardAuthoringTestContext.PrepareRoute(worldJson, edgeId, templates, assignments, settings.Seed, settings.Health, settings.Food, settings.EquipAxe, BoardAuthoringTestContext.CreateSaveRootPath(), coldFloorRoadIds)
             : BoardAuthoringTestContext.PreparePoolRoute(worldJson, poolJson, templates, settings.Seed, settings.Health, settings.Food, settings.EquipAxe, BoardAuthoringTestContext.CreateSaveRootPath());
 
         internal static BoardRouteTestSnapshot CapturePool(BoardPoolAuthoring authoring, BoardDocumentStore store)
@@ -305,9 +313,11 @@ namespace HallowBlaze.Editor.BoardAuthoring
                 }.ToString(Formatting.None);
                 string world = beforeManualConfirmation != null ? manualWorld : route == null && window.Assignment.Enabled ? window.Assignment.WorldJson : null;
                 string segment = beforeManualConfirmation != null ? manualSegment : world != null ? window.Assignment.SegmentId : null;
+                string[] coldRoads = world != null && window.Assignment.World.TryGetSegment(segment, out _, out var assignedRoad) &&
+                    window.Assignment.UsesSnowFloor(assignedRoad.EdgeId) ? new[] { assignedRoad.EdgeId } : null;
                 var context = route != null ? route.Prepare(settings) : world != null
                     ? BoardAuthoringTestContext.PrepareAssigned(world, json, segment, variant,
-                        settings.Seed, settings.Health, settings.Food, settings.EquipAxe, BoardAuthoringTestContext.CreateSaveRootPath())
+                        settings.Seed, settings.Health, settings.Food, settings.EquipAxe, BoardAuthoringTestContext.CreateSaveRootPath(), coldRoads)
                     : BoardAuthoringTestContext.PrepareLocal(json, variant, settings.Seed,
                         settings.Health, settings.Food, settings.EquipAxe, BoardAuthoringTestContext.CreateSaveRootPath());
                 preparedHere = true;

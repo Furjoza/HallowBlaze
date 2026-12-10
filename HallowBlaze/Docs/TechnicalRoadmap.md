@@ -8011,6 +8011,8 @@ The owner requested simple appearance placeholders before supplying original spr
 
 The Route Sketch Editor can select Forest or Cold zone for each directed road. The choice is draft metadata, not a generator setting or a published biome definition. Targeting a segment from a saved or reopened sketch shows that road's choice in the Board Editor. Roads without an explicit choice show `Not selected`; an ordinary world publication still shows the destination biome separately. Sketches without biome choices retain format 1; choices are stored in format 2 without changing exact assignment identities. Gameplay rules and M8.2 acceptance remain separate.
 
+**Sandbox snow appearance (implementation candidate, 2026-12-10).** A sketch road marked Cold zone reuses the Snow brush's sprite recoloring for ordinary floor on generated and shared boards in isolated play. Painted terrain and legacy landmarks keep their existing appearance. The selected look is frozen for the launch; it does not change board data, traversal costs, seeds, or the published world. Final validation is deferred at the owner's request: verify assigned-variant, single-road and multi-road starts, contrast on a graphics-enabled Editor, unchanged painted tiles and a normal production launch. Do not treat this as M8.2 acceptance.
+
 ### First pacing sketch - 2026-12-09
 
 This is an illustrative draft, not the owner's campaign layout or a required next playtest. The existing prototype JSON has four simple paths from the fresh-run shelter to Radio Tower, each taking six days and 28 boards. The example keeps that opening and the Tower arrival unchanged.
