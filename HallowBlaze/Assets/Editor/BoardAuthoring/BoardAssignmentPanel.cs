@@ -89,5 +89,18 @@ namespace HallowBlaze.Editor.BoardAuthoring
             worldJson = json;
             segmentId = candidate.Edges[0].Segments[0].SegmentId;
         }
+
+        internal void SelectSketchTarget(string json, string targetSegment)
+        {
+            WorldDefinition candidate = WorldDefinitionJson.Deserialize(json);
+            if (!candidate.TryGetSegment(targetSegment, out _, out var edge))
+                throw new ArgumentException("The selected board is missing from this sketch.");
+            world = candidate;
+            worldJson = json;
+            segmentId = targetSegment;
+            enabled = true;
+            landmarkTarget = candidate.TryGetNode(edge.ToNodeId, out var destination) && destination.PlaceKind == "landmark" &&
+                edge.Segments[edge.SegmentCount - 1].SegmentId == targetSegment;
+        }
     }
 }

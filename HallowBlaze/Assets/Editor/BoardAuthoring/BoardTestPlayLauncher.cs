@@ -52,12 +52,13 @@ namespace HallowBlaze.Editor.BoardAuthoring
             foreach (string path in Directory.GetFiles(root, "*.json", SearchOption.TopDirectoryOnly))
             {
                 string fingerprint = store.CaptureFingerprint(path);
-                JObject data = JObject.Parse(File.ReadAllText(path));
+                JObject data = BoardDocumentStore.ReadLibraryFile(File.ReadAllText(path));
                 if (store.CaptureFingerprint(path) != fingerprint) throw new IOException("Library changed during capture: " + path);
                 if (data["variants"] != null) continue;
                 if (data["segmentId"] == null && data["templateId"] == null && !path.EndsWith(".assignment.json", StringComparison.OrdinalIgnoreCase)) continue;
                 if (data["segmentId"] == null || data["templateId"] == null || data["edgeId"] == null)
                     throw new InvalidOperationException("Incomplete saved assignment: " + Path.GetFileName(path));
+                if (BoardDocumentStore.IsForOtherWorld(data, world)) continue;
                 bool onRoute = (string)data["edgeId"] == edge.EdgeId ||
                     world.TryGetSegment((string)data["segmentId"], out _, out var owner) && owner.EdgeId == edge.EdgeId;
                 if (onRoute && !boards.Any(board => string.Equals(board.AssignmentPath, path, StringComparison.OrdinalIgnoreCase)))
