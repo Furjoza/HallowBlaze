@@ -1273,6 +1273,46 @@ editor/sandbox scope. It is not a measured balance verdict, a claim that every m
 was exercised, production campaign activation or a fix for the separate Check board TimeLimit.
 This acceptance closeout changes documentation only.
 
+### Expedition Authoring Quick Reference
+
+Use the Route Sketch Editor to arrange nodes, connect directed roads, and order the board
+segments on each road. Save revisions outside the project. Compare paths by both road count
+and board count: one road may contain several boards. Open a segment in the Board Editor to
+bind a saved template and exact variant to it. Saving a template alone does not assign it to
+any segment. A changed graph can require new assignments; changing only road labels or biome
+choices does not change assignment identity. Keep the final expedition layout and its
+publication separate from these drafts.
+
+| Shared-board element | What to account for when placing it |
+| --- | --- |
+| Snow, Desert, Swamp, Asphalt | White, orange, green, and gray ordinary walkable floors. They do not change movement rules. |
+| Shambler and Listener | The Listener reacts to noise. The bounded solver does not model its behavior; a direct replay can still prove an exit. |
+| Ground Stone | A finite pickup. Do not count the same spawn as both starting inventory and board supply. |
+| Blueberries, raspberries, carrot | Visible Food pickups worth 10, 5, and 15 Food respectively. Placed supply is not guaranteed collection. |
+| Shovel, Buried cache, Diggable ground | The shovel must be picked up and has finite charges. A cache is hidden until excavated. Diggable ground is walkable and digging can create a temporary pit. Cache rewards are conditional, not starting Food. |
+| Exit | Check that at least one exit can actually be reached with the chosen starting resources. A mandatory exit cannot depend on a randomly found tool. |
+
+`Check board` evaluates the selected variant with its current starting settings. An exit
+proved by replay is stronger evidence than item counts. `Manual check required` for
+unsupported Listener or shovel interactions is not a failed board or an exit guarantee;
+inspect the unchanged variant in isolated play after confirming the warning. Keep gross
+painted supply separate from costs, optional pickups, and unknown generated supply.
+
+The sketch's `Road Biome` is set per direction. Forest and `Not selected` keep the default
+floor. Cold zone snow in the Board Editor and in isolated play is cosmetic and still awaits
+final Unity validation. Ordinary floor takes on the snow appearance even when painted by hand.
+Tiles painted with Snow, Desert, Swamp, or Asphalt keep their own appearance. The four brushes
+do not establish four route biomes, generation rules, or resource expectations. Legacy
+landmark templates retain their own palette and validation rules.
+
+Use isolated one-road play for a single route, or run a complete contiguous path across
+multiple roads to check cumulative costs and transitions. Before `Play Path`, use
+`Choose Board Library` to select the library containing the saved assignments. In the preview,
+verify that every intended authored segment names the expected template and exact variant,
+not a generated board. Neither check publishes the world or modifies player saves.
+See the [content-preparation roadmap](TechnicalRoadmap.md#content-preparation-before-owner-authoring---2026-12-09)
+for the status of the current preparation and its separate campaign gates.
+
 ### Editor Reference Walkthrough And Delivery Gates
 
 The read-only M6.7 audit uses the existing
