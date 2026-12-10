@@ -45,6 +45,7 @@ namespace HallowBlaze.Editor.BoardAuthoring
         private BoardSolverReport boardCheck;
         private string boardCheckInputs;
         private Rect checkBoardRect;
+        private Rect pendingSketchBiomeRect;
         private Rect playVariantRect;
         private Rect playRouteRect;
         private BoardTemplateDocument document;
@@ -91,19 +92,19 @@ namespace HallowBlaze.Editor.BoardAuthoring
         [MenuItem("HallowBlaze/Authoring/Board Editor")]
         private static void OpenWindow() => GetWindow<BoardAuthoringWindow>("Board Editor").Show();
 
-        internal static void OpenSketchTarget(string worldJson, string segmentId)
+        internal static void OpenSketchTarget(RouteSketch sketch, string segmentId)
         {
             RequireSketchTargetAvailable();
             var window = GetWindow<BoardAuthoringWindow>("Board Editor");
-            if (!window.TryTargetSketch(worldJson, segmentId, window.AskDecision, window.SaveFromDialog)) return;
+            if (!window.TryTargetSketch(sketch, segmentId, window.AskDecision, window.SaveFromDialog)) return;
             window.Show();
         }
 
-        internal bool TryTargetSketch(string worldJson, string segmentId, Func<BoardDocumentDecision> decide, Func<bool> save = null)
+        internal bool TryTargetSketch(RouteSketch sketch, string segmentId, Func<BoardDocumentDecision> decide, Func<bool> save = null)
         {
             RequireSketchTargetAvailable();
             var candidate = new BoardAssignmentPanel();
-            candidate.SelectSketchTarget(worldJson, segmentId);
+            candidate.SelectSketchTarget(sketch, segmentId);
             if (!ResolveDirty(decide, save)) return false;
             assignmentPanel = candidate;
             sketchTargetPending = document == null;
@@ -603,7 +604,13 @@ namespace HallowBlaze.Editor.BoardAuthoring
             testSettings.Food = EditorGUILayout.IntField("Starting Satiety", testSettings.Food);
             testSettings.EquipAxe = EditorGUILayout.Toggle("Equip Axe", testSettings.EquipAxe);
             if (document != null) DrawBoardCheck();
+            if (Event.current.type == EventType.Repaint) pendingSketchBiomeRect = default;
             if (document != null) assignmentPanel.Draw(Defer, SaveAssignment, OpenAssignment);
+            else if (sketchTargetPending && assignmentPanel.World.TryGetSegment(assignmentPanel.SegmentId, out _, out var pendingRoad))
+            {
+                EditorGUILayout.LabelField("Road Biome", assignmentPanel.BiomeLabel(pendingRoad), EditorStyles.miniLabel);
+                if (Event.current.type == EventType.Repaint) pendingSketchBiomeRect = GUILayoutUtility.GetLastRect();
+            }
             bool showLibrary = EditorGUILayout.Foldout(libraryVisible, "Saved Boards", true);
             if (showLibrary && !libraryVisible) Defer(ReloadLibrary);
             libraryVisible = showLibrary;

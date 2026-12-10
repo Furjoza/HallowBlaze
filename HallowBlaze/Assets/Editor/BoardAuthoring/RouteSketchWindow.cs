@@ -374,6 +374,10 @@ namespace HallowBlaze.Editor.BoardAuthoring
             DrawLabel(roadId);
             EditorGUILayout.LabelField(new GUIContent(ShortLabel(road.FromNodeId) + " > " + ShortLabel(road.ToNodeId),
                 road.FromNodeId + " > " + road.ToNodeId), EditorStyles.miniLabel);
+            string[] biomes = { null, RouteSketch.ForestBiome, RouteSketch.ColdBiome };
+            int currentBiome = Array.IndexOf(biomes, sketch.RoadBiome(roadId));
+            int nextBiome = EditorGUILayout.Popup("Road Biome", currentBiome, biomes.Select(RouteSketch.BiomeName).ToArray());
+            if (nextBiome != currentBiome) Run(() => { sketch.SetRoadBiome(roadId, biomes[nextBiome]); Changed(); });
             string[] segments = road.Segments.Select((item, index) => (index + 1) + ". " + ShortLabel(item.SegmentId)).ToArray();
             segmentIndex = EditorGUILayout.Popup("Board", Mathf.Clamp(segmentIndex, 0, segments.Length - 1), segments);
             using (new EditorGUILayout.HorizontalScope())
@@ -390,7 +394,7 @@ namespace HallowBlaze.Editor.BoardAuthoring
             DrawLabel(segment.SegmentId);
             EditorGUILayout.LabelField(segment.GenerationConfigurationId + " / " + segment.GenerationVersion, EditorStyles.miniLabel);
             if (GUILayout.Button("Target in Board Editor"))
-                Run(() => BoardAuthoringWindow.OpenSketchTarget(sketch.ToBoardTargetJson(), segment.SegmentId));
+                Run(() => BoardAuthoringWindow.OpenSketchTarget(sketch, segment.SegmentId));
             if (GUILayout.Button(new GUIContent("Remove Road", "Remove only the selected direction and its boards")))
                 Run(() => ConfirmRemoveRoad(road));
         }

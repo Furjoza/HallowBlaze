@@ -8009,6 +8009,8 @@ Shared boards also support `Shovel`, `Buried cache`, and `Diggable ground`. The 
 
 The owner requested simple appearance placeholders before supplying original sprites. Shared boards can paint Snow, Desert, Swamp, and Asphalt as variants of ordinary walkable floor. The palette and sandbox recolor existing floor sprites in memory; no original art, generated layouts, published world, movement rules, or player save schemas change. These are terrain brushes, not route-level biome definitions or acceptance of M8.2. Focused Unity checks cover save/reopen, palette access at wide and narrow sizes, render colors, and normal movement cost in sandbox play. The existing stone rules and strict legacy landmark palette remain unchanged.
 
+The Route Sketch Editor can select Forest or Cold zone for each directed road. The choice is draft metadata, not a generator setting or a published biome definition. Targeting a segment from a saved or reopened sketch shows that road's choice in the Board Editor. Roads without an explicit choice show `Not selected`; an ordinary world publication still shows the destination biome separately. Sketches without biome choices retain format 1; choices are stored in format 2 without changing exact assignment identities. Gameplay rules and M8.2 acceptance remain separate.
+
 ### First pacing sketch - 2026-12-09
 
 This is an illustrative draft, not the owner's campaign layout or a required next playtest. The existing prototype JSON has four simple paths from the fresh-run shelter to Radio Tower, each taking six days and 28 boards. The example keeps that opening and the Tower arrival unchanged.
