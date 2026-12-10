@@ -33,6 +33,28 @@ namespace HallowBlaze.Tests.EditMode
             Assert.That(result.Events.OfType<ActionCostAppliedEvent>().Count(), Is.EqualTo(1));
         }
 
+        [TestCase("ordinary.floor.snow", false, 3)]
+        [TestCase("ordinary.floor.snow", true, 3)]
+        [TestCase("legacy.floor", true, 3)]
+        [TestCase("legacy.floor", false, 2)]
+        [TestCase("ordinary.floor.sand", true, 2)]
+        public void EnteredTerrainDeterminesFootstepRange(string destinationContent, bool snowFloor, int expectedStrength)
+        {
+            BoardState board = CreateBoard(destinationContent);
+            RunState run = CreateRun();
+            var controller = new TurnController(board, run, PlayerId,
+                new TurnResolver(ActionNoiseProfile.Prototype, snowFloor: snowFloor));
+            BoardNoise step = controller.Resolve(new MoveCommand(Direction.East)).Events.OfType<NoiseEvent>().Single().Noise;
+            Assert.That(step.Strength, Is.EqualTo(expectedStrength));
+            Assert.That(step.IsAudible(new GridPosition(5, 1)), Is.EqualTo(expectedStrength == 3));
+            Assert.That(step.IsAudible(new GridPosition(6, 1)), Is.False);
+            Assert.That(step.RemainingTurns, Is.EqualTo(1));
+            Assert.That(run.Satiety, Is.EqualTo(9));
+            BoardNoise returnStep = controller.Resolve(new MoveCommand(Direction.West)).Events.OfType<NoiseEvent>().Single().Noise;
+            Assert.That(returnStep.Strength, Is.EqualTo(2));
+            Assert.That(board.GetActiveNoises().Single(), Is.SameAs(returnStep));
+        }
+
         /// <summary>Blocked, invalid and terminal commands neither emit nor age noise or consume resources.</summary>
         [TestCase("blocked")]
         [TestCase("invalid")]
@@ -192,12 +214,13 @@ namespace HallowBlaze.Tests.EditMode
 
         private static RunState CreateRun() => new RunState("m47-noise", 47, new RunStateConfiguration(10, 10, 0, "forest.start"));
 
-        private static BoardState CreateBoard()
+        private static BoardState CreateBoard(string destinationContent = "ground")
         {
             var board = new BoardState();
             for (int cellIndex = 0; cellIndex < 64; cellIndex++)
                 Assert.That(board.TryAdd(new BoardEntityState(new EntityId(100 + cellIndex),
-                    new BoardEntityDefinition(BoardLayer.Terrain, new EntityKind("terrain"), "ground", new BoardEntityTraits(true, false, false)),
+                    new BoardEntityDefinition(BoardLayer.Terrain, new EntityKind("terrain"), cellIndex == 17 ? destinationContent : "ground",
+                        new BoardEntityTraits(true, false, false)),
                     new GridPosition(cellIndex / 8, cellIndex % 8))), Is.True);
             Assert.That(board.TryAdd(new BoardEntityState(PlayerId,
                 new BoardEntityDefinition(BoardLayer.Actor, EntityKind.Player, "player"), new GridPosition(1, 1))), Is.True);

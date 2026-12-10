@@ -287,6 +287,7 @@ namespace HallowBlaze.Editor.BoardAuthoring
                 }
                 string json = poolRoute || sketch != null ? null : window.Document.ToJson();
                 string variant = json == null ? null : window.SelectedVariant;
+                bool snowFloor = json != null && window.Assignment.SelectedRoadUsesSnowFloor;
                 if (settings.Health < 1 || settings.Food < 1)
                     throw new InvalidOperationException("Starting health and food must be positive.");
                 settings = new BoardTestPlaySettings { Seed = settings.Seed, Health = settings.Health, Food = settings.Food, EquipAxe = settings.EquipAxe };
@@ -304,7 +305,7 @@ namespace HallowBlaze.Editor.BoardAuthoring
                 }
                 if (route == null && (int)JObject.Parse(json)["schemaVersion"] == 2)
                 {
-                    BoardSolverReport playable = BoardSolverAdapter.CheckPlayable(json, variant, settings);
+                    BoardSolverReport playable = BoardSolverAdapter.CheckPlayable(json, variant, settings, snowFloor);
                     if (playable.Status == BoardSolverReport.ManualCheckRequired && confirmUnverified != null)
                     {
                         if (window.Assignment.Enabled)
@@ -322,6 +323,8 @@ namespace HallowBlaze.Editor.BoardAuthoring
                 }
                 if (!SceneSetupIsClean() && (resolveDirtyScenes == null || !resolveDirtyScenes() || !SceneSetupIsClean()))
                 { LastMessage = "Scene changes were not saved; test cancelled."; return false; }
+                if (json != null && window.Assignment.SelectedRoadUsesSnowFloor != snowFloor)
+                    throw new InvalidOperationException("Snow coverage changed during confirmation; check the board again.");
                 if (beforeManualConfirmation != null && (window == null || window.CaptureTestRecovery() != beforeManualConfirmation ||
                     HasRecovery || EditorApplication.isPlayingOrWillChangePlaymode))
                     throw new InvalidOperationException("The board, test settings or Editor changed while resolving scenes; check it again.");
@@ -348,8 +351,8 @@ namespace HallowBlaze.Editor.BoardAuthoring
                 }.ToString(Formatting.None);
                 string world = beforeManualConfirmation != null ? manualWorld : route == null && window.Assignment.Enabled ? window.Assignment.WorldJson : null;
                 string segment = beforeManualConfirmation != null ? manualSegment : world != null ? window.Assignment.SegmentId : null;
-                string[] coldRoads = world != null && window.Assignment.World.TryGetSegment(segment, out _, out var assignedRoad) &&
-                    window.Assignment.UsesSnowFloor(assignedRoad.EdgeId) ? new[] { assignedRoad.EdgeId } : null;
+                string[] coldRoads = snowFloor && world != null && window.Assignment.World.TryGetSegment(segment, out _, out var assignedRoad)
+                    ? new[] { assignedRoad.EdgeId } : null;
                 var context = route != null ? route.Prepare(settings) : world != null
                     ? BoardAuthoringTestContext.PrepareAssigned(world, json, segment, variant,
                         settings.Seed, settings.Health, settings.Food, settings.EquipAxe, BoardAuthoringTestContext.CreateSaveRootPath(), coldRoads)

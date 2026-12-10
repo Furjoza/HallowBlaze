@@ -471,6 +471,8 @@ namespace HallowBlaze.Tests.PlayMode
                 var movement = presenter.Coordinator.SubmitAsync(new MoveCommand(Direction.East));
                 while (!movement.IsCompleted) yield return null;
                 Assert.That(movement.Result.Status, Is.EqualTo(CommandSubmissionStatus.Presented), contentId);
+                var noise = movement.Result.Result.Events.OfType<NoiseEvent>().Single().Noise;
+                Assert.That(noise.Strength, Is.EqualTo(contentId == floorIds[0] ? 3 : 2), contentId);
                 Assert.That(runtime.BoardState.GetEntities().Single(entity => entity.Definition.Kind.Equals(EntityKind.Player)).Position,
                     Is.EqualTo(terrain.Position));
             }
@@ -1033,12 +1035,19 @@ namespace HallowBlaze.Tests.PlayMode
             }
             presenter = Property<BoardEventPresenter>(manager, "ActiveBoardPresenter");
             presenter.AnimationsEnabled = false;
+            bool snowyStep = false;
             foreach (Direction direction in ExitPath(second))
             {
                 var move = presenter.Coordinator.SubmitAsync(new MoveCommand(direction));
                 while (!move.IsCompleted) yield return null;
                 Assert.That(move.Result.Status, Is.EqualTo(CommandSubmissionStatus.Presented), move.Result.Diagnostic?.Error?.ToString());
+                var noise = move.Result.Result.Events.OfType<NoiseEvent>().Single().Noise;
+                Assert.That(second.BoardState.TryGetEntity(BoardLayer.Terrain, noise.Position, out var terrain), Is.True);
+                bool snow = terrain.Definition.ContentId == "legacy.floor";
+                Assert.That(noise.Strength, Is.EqualTo(snow ? 3 : 2));
+                snowyStep |= snow;
             }
+            Assert.That(snowyStep, Is.True);
             Assert.That((run.CompletedDayCount, run.WorldNodeId), Is.EqualTo((2, goal)));
             Assert.That(run.Satiety, Is.LessThan(foodAfterTower));
             Assert.That(run.ActiveLeg, Is.Null);

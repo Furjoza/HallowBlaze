@@ -1285,7 +1285,7 @@ publication separate from these drafts.
 
 | Shared-board element | What to account for when placing it |
 | --- | --- |
-| Snow, Desert, Swamp, Asphalt | White, orange, green, and gray ordinary walkable floors. They do not change movement rules. |
+| Snow, Desert, Swamp, Asphalt | Walkable floors with the same movement cost. Stepping onto Snow increases footstep noise range by one; the other painted floors do not. |
 | Shambler and Listener | The Listener reacts to noise. The bounded solver does not model its behavior; a direct replay can still prove an exit. |
 | Ground Stone | A finite pickup. Do not count the same spawn as both starting inventory and board supply. |
 | Blueberries, raspberries, carrot | Visible Food pickups worth 10, 5, and 15 Food respectively. Placed supply is not guaranteed collection. |
@@ -1300,8 +1300,9 @@ painted supply separate from costs, optional pickups, and unknown generated supp
 
 The sketch's `Road Biome` is set per direction. The A/B path comparison shows each road's
 biome both when choosing the next road and beside the destination it reaches. Forest and
-`Not selected` keep the default floor. Cold zone snow in the Board Editor and in isolated
-play is cosmetic. Ordinary floor takes on the snow appearance even when painted by hand.
+`Not selected` keep the default floor. Cold zone ordinary floor takes on the snow appearance
+even when painted by hand. In isolated play, stepping onto this floor also increases footstep
+range by one, just like stepping onto a painted Snow tile. Sound still follows walkable paths.
 Tiles painted with Snow, Desert, Swamp, or Asphalt keep their own appearance. The four brushes
 do not establish four route biomes, generation rules, or resource expectations. Legacy
 landmark templates retain their own palette and validation rules.
@@ -1368,7 +1369,8 @@ and resolve the board edits before continuing.
 3. **Assigned variant and one road.** With the exact saved assignment open, use
   `Play selected variant`. Expect the ordinary floor to be snowy and the Desert tile to
   remain orange. Walk on both: they are still ordinary walkable terrain and do not impose an
-  extra action or movement penalty. Use `Stop local test`, then use `Play route` from the saved
+  extra action or movement penalty. The snowy step has a one-cell larger noise budget than
+  the Desert step. Use `Stop local test`, then use `Play route` from the saved
   assigned board. Check that the preview names the exact template/version and variant for
   the first board and `Generated` for the second. Start, exit the first board, and check
   that the generated second board is also snowy. Stop before starting a different test.

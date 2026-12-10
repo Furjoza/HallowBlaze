@@ -510,7 +510,7 @@ public class BoardManager : MonoBehaviour
                             new Vector3(entity.Position.X, entity.Position.Y + 0.55f, -0.1f), stagingHolder);
             }
             BoardRuntime runtime = BlueprintBoardRuntimeComposer.Compose(request, runState, blueprint, catalog, views,
-                groundTools: groundTools, landmark: landmark);
+                groundTools: groundTools, landmark: landmark, snowFloor: snowFloor && landmark?.IsShared != false);
             foreach (EntityId depletedTool in depletedTools)
             {
                 if (!runtime.BoardState.TryGetEntity(depletedTool, out BoardEntityState authored) || !runtime.BoardState.TryRemove(depletedTool))

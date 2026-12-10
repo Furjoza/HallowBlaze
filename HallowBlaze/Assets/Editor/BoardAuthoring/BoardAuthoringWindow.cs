@@ -643,7 +643,7 @@ namespace HallowBlaze.Editor.BoardAuthoring
             {
                 boardCheck = document == null || diagnostics.Count > 0
                     ? new BoardSolverReport("Invalid", document == null ? "No board document is open." : "Board data contains " + diagnostics.Count + " validation errors.")
-                    : BoardSolverAdapter.CheckPlayable(document.ToJson(), variantId, testSettings);
+                    : BoardSolverAdapter.CheckPlayable(document.ToJson(), variantId, testSettings, assignmentPanel.SelectedRoadUsesSnowFloor);
             }
             catch (Exception exception) { boardCheck = new BoardSolverReport("Invalid", exception.Message); }
             Repaint();
@@ -654,7 +654,8 @@ namespace HallowBlaze.Editor.BoardAuthoring
         {
             ["document"] = document?.Snapshot(), ["variant"] = variantId,
             ["seed"] = testSettings.Seed, ["health"] = testSettings.Health,
-            ["food"] = testSettings.Food, ["axe"] = testSettings.EquipAxe
+            ["food"] = testSettings.Food, ["axe"] = testSettings.EquipAxe,
+            ["snowFloor"] = assignmentPanel.SelectedRoadUsesSnowFloor
         }.ToString(Formatting.None);
 
         private void DrawBoardCheck()
@@ -699,7 +700,8 @@ namespace HallowBlaze.Editor.BoardAuthoring
         {
             try
             {
-                BoardSolverReport result = BoardSolverAdapter.Solve(document.ToJson(), variantId, solverOutcome, testSettings);
+                BoardSolverReport result = BoardSolverAdapter.Solve(document.ToJson(), variantId, solverOutcome, testSettings,
+                    snowFloor: assignmentPanel.SelectedRoadUsesSnowFloor);
                 solverMessage = result.Status + ": " + result.Message;
             }
             catch (Exception exception) { solverMessage = "Invalid: " + exception.Message; }

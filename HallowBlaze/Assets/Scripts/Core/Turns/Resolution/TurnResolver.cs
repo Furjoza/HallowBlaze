@@ -13,6 +13,7 @@ namespace HallowBlaze.Core.Turns.Resolution
     /// </summary>
     public sealed partial class TurnResolver : IPlayerPhaseResolver
     {
+        private readonly bool snowFloor;
         private readonly ActionNoiseProfile noiseProfile;
         private readonly InteractionQuery interactions;
         private readonly ToolUseQuery tools;
@@ -23,9 +24,11 @@ namespace HallowBlaze.Core.Turns.Resolution
         /// <param name="interactions">Shared read-only action catalog; null uses the default interaction hooks.</param>
         /// <param name="tools">Shared tool dispatch, previews and central action-cost policy; null leaves tool effects unregistered.</param>
         /// <param name="pickups">Shared conscious equipment transfer query; null creates the same default rules.</param>
+        /// <param name="snowFloor">Whether ordinary floor on this board is covered by snow. Explicit floor types retain their own behavior.</param>
         public TurnResolver(ActionNoiseProfile noiseProfile = null, InteractionQuery interactions = null, ToolUseQuery tools = null,
-            ToolPickupQuery pickups = null)
+            ToolPickupQuery pickups = null, bool snowFloor = false)
         {
+            this.snowFloor = snowFloor;
             this.noiseProfile = noiseProfile;
             this.interactions = interactions ?? new InteractionQuery();
             this.tools = tools ?? new ToolUseQuery();
@@ -103,18 +106,27 @@ namespace HallowBlaze.Core.Turns.Resolution
                 default:
                     return new RejectedTurnResult(CommandRejectionCode.InvalidCommand);
             }
-            int strength = command is MoveCommand || command is GroundPickupCommand composite && composite.Primary is MoveCommand
-                ? noiseProfile?.MovementStrength ?? 0 : 0;
-            if (command is GroundPickupCommand stonePickup && stonePickup.Landing.HasValue) strength = 0;
-            if (!result.Accepted || strength == 0)
+            bool emitsStep = command is MoveCommand || command is GroundPickupCommand composite &&
+                composite.Primary is MoveCommand && !composite.Landing.HasValue;
+            if (!result.Accepted || !emitsStep || (noiseProfile?.MovementStrength ?? 0) == 0)
                 return result;
             boardState.TryGetEntity(playerId, out BoardEntityState currentPlayer);
-            BoardNoise noise = boardState.EmitNoise(playerId, currentPlayer.Position, strength, noiseProfile.MovementLifetimeTurns);
+            boardState.TryGetEntity(BoardLayer.Terrain, currentPlayer.Position, out BoardEntityState enteredTerrain);
+            BoardNoise noise = EmitFootstep(boardState, playerId, enteredTerrain);
             var events = new List<GameEvent>(result.Events);
             int terminalIndex = events.FindIndex(gameEvent => gameEvent is ExitReachedEvent ||
                 gameEvent is PlayerStarvedEvent || gameEvent is PlayerDiedEvent);
             events.Insert(terminalIndex < 0 ? events.Count : terminalIndex, new NoiseEvent(noise));
             return new AcceptedTurnResult(events);
+        }
+
+        private BoardNoise EmitFootstep(BoardState board, EntityId playerId, BoardEntityState terrain)
+        {
+            int strength = noiseProfile.MovementStrength;
+            string contentId = terrain.Definition.ContentId;
+            if (strength < int.MaxValue && (contentId == "ordinary.floor.snow" || snowFloor && contentId == "legacy.floor"))
+                strength++;
+            return board.EmitNoise(playerId, terrain.Position, strength, noiseProfile.MovementLifetimeTurns);
         }
 
         private TurnResult ResolveMove(
@@ -156,7 +168,7 @@ namespace HallowBlaze.Core.Turns.Resolution
             events.Add(new EntityMovedEvent(player.Id, player.Position, destination));
             PlateGateEventRecorder.Append(boardState, events);
             if (pickupPlan?.Landing != null && (noiseProfile?.MovementStrength ?? 0) > 0)
-                events.Add(new NoiseEvent(boardState.EmitNoise(player.Id, destination, noiseProfile.MovementStrength, noiseProfile.MovementLifetimeTurns)));
+                events.Add(new NoiseEvent(EmitFootstep(boardState, player.Id, terrain)));
             if (pickup != null) ApplyPickup(boardState, runState, player.Id, pickup, pickupPlan, events, quick != null);
             ApplyCost(runState, player.Id, events, selectedCost, satietyAtStart);
             if (runState.Satiety == 0)
