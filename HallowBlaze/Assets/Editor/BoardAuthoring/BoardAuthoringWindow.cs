@@ -969,6 +969,7 @@ namespace HallowBlaze.Editor.BoardAuthoring
 
         private void DrawCanvas(JObject data, float side)
         {
+            bool snowFloor = assignmentPanel.SelectedRoadUsesSnowFloor;
             using (new EditorGUILayout.HorizontalScope())
             {
                 Grid.Mode = (BoardPaintMode)GUILayout.Toolbar((int)Grid.Mode, new[]
@@ -979,12 +980,13 @@ namespace HallowBlaze.Editor.BoardAuthoring
                 var chosenLayer = (BoardLayer)EditorGUILayout.EnumPopup(Grid.Layer, GUILayout.Width(100));
                 if (chosenLayer != Grid.Layer) Defer(() => Grid.Layer = chosenLayer);
                 GUILayout.FlexibleSpace();
+                if (snowFloor) GUILayout.Label(new GUIContent("Snow", "Floor appearance from the sketch road"), EditorStyles.miniLabel);
                 GUILayout.Label(Grid.SelectedCell.X + "." + Grid.SelectedCell.Y, EditorStyles.miniBoldLabel);
             }
             Rect area = GUILayoutUtility.GetRect(side + 24, side + 24, GUILayout.ExpandWidth(true));
             Rect canvas = new Rect(area.x + 24 + Mathf.Max(0, (area.width - side - 24) / 2), area.y, side, side);
             CanvasRect = new Rect(GUIUtility.GUIToScreenPoint(canvas.position) - guiOrigin, canvas.size);
-            bool changed = Grid.Draw(canvas, document, variantId, ConfirmReferences, Defer, () => { error = Grid.Message; RefreshDocument(); });
+            bool changed = Grid.Draw(canvas, document, variantId, ConfirmReferences, Defer, () => { error = Grid.Message; RefreshDocument(); }, snowFloor);
             if (changed) RefreshDocument();
         }
 

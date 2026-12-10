@@ -460,8 +460,8 @@ public class BoardManager : MonoBehaviour
                     view = Instantiate(prefab, position, Quaternion.identity, stagingHolder);
                     if (shovel)
                         foreach (var renderer in view.GetComponentsInChildren<SpriteRenderer>(true)) renderer.enabled = false;
-                    string floorAppearance = snowFloor && landmark?.IsShared != false && entity.Definition.Layer == BoardLayer.Terrain &&
-                        entity.Definition.ContentId == "legacy.floor" ? "ordinary.floor.snow" : entity.Definition.ContentId;
+                    string floorAppearance = OrdinaryBoardContent.FloorAppearanceId(entity.Definition.ContentId,
+                        snowFloor && landmark?.IsShared != false && entity.Definition.Layer == BoardLayer.Terrain);
                     if (OrdinaryBoardContent.PaintedFloors.ContainsKey(floorAppearance))
                         foreach (var renderer in view.GetComponentsInChildren<SpriteRenderer>(true))
                             renderer.sprite = OrdinaryBoardContent.ApplyPaintedFloor(floorAppearance, renderer.sprite);

@@ -49,6 +49,10 @@ namespace HallowBlaze.Presentation.Runtime
         private static readonly Dictionary<(Sprite Source, string ContentId), Sprite> FloorPreviews =
             new Dictionary<(Sprite Source, string ContentId), Sprite>();
 
+        /// <summary>Resolves the optional snow appearance of ordinary floor without replacing painted terrain or its content ID.</summary>
+        public static string FloorAppearanceId(string contentId, bool snowFloor) =>
+            snowFloor && contentId == "legacy.floor" ? "ordinary.floor.snow" : contentId;
+
         static OrdinaryBoardContent()
         {
     #if UNITY_EDITOR

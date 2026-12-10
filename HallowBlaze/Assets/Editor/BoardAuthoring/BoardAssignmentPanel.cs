@@ -103,6 +103,9 @@ namespace HallowBlaze.Editor.BoardAuthoring
 
         internal bool UsesSnowFloor(string edgeId) => sketchTarget && SketchBiome(edgeId) == RouteSketch.ColdBiome;
 
+        internal bool SelectedRoadUsesSnowFloor => enabled && sketchTarget &&
+            World.TryGetSegment(segmentId, out _, out var route) && UsesSnowFloor(route.EdgeId);
+
         internal string BiomeLabel(WorldEdgeDefinition route) => sketchTarget
             ? RouteSketch.BiomeName(SketchBiome(route.EdgeId))
             : World.TryGetNode(route.ToNodeId, out var node) ? node.BiomeFamily : "Not selected";

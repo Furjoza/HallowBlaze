@@ -189,6 +189,8 @@ namespace HallowBlaze.Tests.EditMode
                     Assert.That(label.Invoke(window.Assignment, new object[] { other }), Is.EqualTo("Not selected"));
                 }
                 Assert.That(window.Document, Is.Null);
+                var snowFloor = typeof(BoardAssignmentPanel).GetProperty("SelectedRoadUsesSnowFloor", Instance);
+                Assert.That(snowFloor.GetValue(window.Assignment), Is.True);
                 yield return null;
                 Draw(window);
                 var row = (Rect)typeof(BoardAuthoringWindow).GetField("pendingSketchBiomeRect", Instance).GetValue(window);
@@ -200,9 +202,24 @@ namespace HallowBlaze.Tests.EditMode
                 var recovered = JsonUtility.FromJson<BoardAssignmentPanel>(JsonUtility.ToJson(window.Assignment));
                 Assert.That(recovered.WorldJson, Is.EqualTo(BoardTargetJson(draft)));
                 Assert.That(label.Invoke(recovered, new object[] { road }), Is.EqualTo("Cold zone"));
+                Assert.That(snowFloor.GetValue(recovered), Is.True);
+                recovered.ClearTarget();
+                Assert.That(snowFloor.GetValue(recovered), Is.False);
                 Assert.That(label.Invoke(new BoardAssignmentPanel(), new object[] { road }), Is.EqualTo("temperate-forest"));
             }
             finally { window.CloseAfterDecision(BoardDocumentDecision.Discard); }
+        }
+
+        /// <summary>The preview chooses a sprite key without changing explicit floor or non-floor content.</summary>
+        [TestCase("legacy.floor", true, "ordinary.floor.snow")]
+        [TestCase("legacy.floor", false, "legacy.floor")]
+        [TestCase("ordinary.floor.sand", true, "ordinary.floor.sand")]
+        [TestCase("shovel.diggable", true, "shovel.diggable")]
+        public void RoadFloorAppearancePreservesExplicitContent(string contentId, bool snowFloor, string appearanceId)
+        {
+            Assert.That(OrdinaryBoardContent.FloorAppearanceId(contentId, snowFloor), Is.EqualTo(appearanceId));
+            Assert.That(BoardGridView.Preview(contentId), Is.Not.Null);
+            Assert.That(BoardGridView.Preview(appearanceId), Is.Not.Null);
         }
 
         [UnityTest]

@@ -8013,6 +8013,8 @@ The Route Sketch Editor can select Forest or Cold zone for each directed road. T
 
 **Sandbox snow appearance (implementation candidate, 2026-12-10).** A sketch road marked Cold zone reuses the Snow brush's sprite recoloring for ordinary floor on generated and shared boards in isolated play. Painted terrain and legacy landmarks keep their existing appearance. The selected look is frozen for the launch; it does not change board data, traversal costs, seeds, or the published world. Final validation is deferred at the owner's request: verify assigned-variant, single-road and multi-road starts, contrast on a graphics-enabled Editor, unchanged painted tiles and a normal production launch. Do not treat this as M8.2 acceptance.
 
+**Board canvas preview (implementation candidate, 2026-12-10).** The Board Editor shows the same snow appearance for ordinary floor while targeting a Cold zone road. The canvas marks the preview as Snow; the palette, tile inspector, and saved template retain their actual content IDs. Validation is deferred: compare the cold preview with an unassigned board and check that switching or clearing the target does not edit the template.
+
 ### First pacing sketch - 2026-12-09
 
 This is an illustrative draft, not the owner's campaign layout or a required next playtest. The existing prototype JSON has four simple paths from the fresh-run shelter to Radio Tower, each taking six days and 28 boards. The example keeps that opening and the Tower arrival unchanged.
