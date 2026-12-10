@@ -182,6 +182,34 @@ namespace HallowBlaze.Editor.BoardAuthoring
             return File.Exists(full) ? Fingerprint(File.ReadAllBytes(full)) : null;
         }
 
+        /// <summary>Reads a detached route sketch from the external authoring root.</summary>
+        public RouteSketch OpenRouteSketch(string path)
+        {
+            string full = RouteSketchPath(path);
+            return RouteSketch.Read(Decode(File.ReadAllBytes(full)));
+        }
+
+        /// <summary>Atomically creates a new sketch revision outside project and player data without overwriting any file.</summary>
+        /// <param name="sketch">The structurally readable draft to save.</param>
+        /// <param name="path">A path inside this store's root ending in .route-sketch.json.</param>
+        /// <exception cref="IOException">The target exists or the transaction failed.</exception>
+        public void SaveRouteSketch(RouteSketch sketch, string path)
+        {
+            string full = RouteSketchPath(path);
+            if (File.Exists(full)) throw new IOException("Sketch revisions cannot overwrite an existing file. Choose a new name.");
+            byte[] bytes = Utf8.GetBytes(sketch.ToJson());
+            StageAndInstall(full, bytes, Fingerprint(bytes), () => true, default, File.Move);
+        }
+
+        private string RouteSketchPath(string path)
+        {
+            string full = FullPath(path);
+            if (!full.EndsWith(RouteSketch.Extension, StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("Choose a " + RouteSketch.Extension + " file.", nameof(path));
+            EnsureWritable(full);
+            return full;
+        }
+
         /// <summary>Resolves a readable board name to a single JSON file inside the selected draft root; IDs are unchanged.</summary>
         /// <exception cref="ArgumentException">The name is empty, too long or contains a path or invalid filename characters.</exception>
         public string NamedBoardPath(string name)
@@ -218,7 +246,7 @@ namespace HallowBlaze.Editor.BoardAuthoring
                 try
                 {
                     string json = Decode(File.ReadAllBytes(ReadablePath(path)));
-                    JObject data = JObject.Parse(json);
+                    JObject data = ReadLibraryFile(json);
                     if (data["variants"] != null)
                     {
                         var template = OpenTemplate(path, catalog);
@@ -237,8 +265,9 @@ namespace HallowBlaze.Editor.BoardAuthoring
                 {
                     try
                     {
-                        JObject identity = JObject.Parse(Decode(File.ReadAllBytes(ReadablePath(path))));
-                        if ((string)identity["templateId"] != template.TemplateId || (int?)identity["templateVersion"] != template.TemplateVersion) continue;
+                        JObject identity = ReadLibraryFile(Decode(File.ReadAllBytes(ReadablePath(path))));
+                        if ((string)identity["templateId"] != template.TemplateId || (int?)identity["templateVersion"] != template.TemplateVersion ||
+                            IsForOtherWorld(identity, world)) continue;
                         var layout = BoardTemplateJson.ReadCompatible(OpenTemplate(template.Path, catalog).ToJson(), catalog);
                         var binding = OpenAssignment(path, world, layout);
                         var assignment = BoardAssignment.Read(binding.ToJson(), world, layout);
@@ -252,6 +281,14 @@ namespace HallowBlaze.Editor.BoardAuthoring
             return saved.AsReadOnly();
         }
 
+        internal static JObject ReadLibraryFile(string json) => JObject.Parse(json,
+            new JsonLoadSettings { DuplicatePropertyNameHandling = DuplicatePropertyNameHandling.Error });
+
+        internal static bool IsForOtherWorld(JObject assignment, WorldDefinition world) =>
+            assignment["worldDefinitionId"]?.Type == JTokenType.String && !string.IsNullOrWhiteSpace((string)assignment["worldDefinitionId"]) &&
+            assignment["worldVersion"]?.Type == JTokenType.Integer && (long)assignment["worldVersion"] > 0 &&
+            ((string)assignment["worldDefinitionId"] != world.WorldDefinitionId || (long)assignment["worldVersion"] != world.Version);
+
         /// <summary>Validates, durably stages, rechecks external changes, then atomically installs one draft file.</summary>
         /// <param name="document">The sole draft to save; other documents and runtime data are never written.</param>
         /// <param name="path">Save As destination; null uses the last opened/saved path. IDs are not rewritten.</param>
@@ -264,7 +301,6 @@ namespace HallowBlaze.Editor.BoardAuthoring
         {
             if (document == null) throw new ArgumentNullException(nameof(document));
             string target = path ?? document.SourcePath;
-            string temporary = null;
             try
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -283,20 +319,9 @@ namespace HallowBlaze.Editor.BoardAuthoring
                 string snapshot = BoardAuthoringJson.Format(document.Snapshot());
                 byte[] bytes = Utf8.GetBytes(json);
                 string fingerprint = Fingerprint(bytes);
-                cancellationToken.ThrowIfCancellationRequested();
-                string directory = Path.GetDirectoryName(target);
-                Directory.CreateDirectory(directory);
-                EnsureWritable(target);
-                temporary = Path.Combine(directory, "." + Path.GetFileName(target) + "." + Guid.NewGuid().ToString("N") + ".tmp");
-                writeTemporary(temporary, bytes);
-                byte[] staged = File.ReadAllBytes(temporary);
-                if (Fingerprint(staged) != fingerprint) throw new IOException("Staged bytes differ from the validated document.");
-                cancellationToken.ThrowIfCancellationRequested();
-                EnsureWritable(target);
-                if (!Matches(target, expected) || snapshot != BoardAuthoringJson.Format(document.Snapshot()))
+                if (!StageAndInstall(target, bytes, fingerprint, () => Matches(target, expected) &&
+                    snapshot == BoardAuthoringJson.Format(document.Snapshot()), cancellationToken, replace))
                     return Result(BoardDocumentSaveStatus.Conflict, target, "Target or draft changed while staging; nothing was installed.");
-                replace(temporary, target);
-                temporary = null;
                 document.MarkSaved(target, fingerprint, false);
                 return Result(BoardDocumentSaveStatus.Saved, target, string.Empty);
             }
@@ -312,6 +337,28 @@ namespace HallowBlaze.Editor.BoardAuthoring
                 exception is ArgumentException || exception is NotSupportedException)
             {
                 return Result(BoardDocumentSaveStatus.IoError, target, exception.Message);
+            }
+        }
+
+        private bool StageAndInstall(string target, byte[] bytes, string fingerprint, Func<bool> canInstall,
+            CancellationToken cancellationToken, Action<string, string> install)
+        {
+            string temporary = null;
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                string directory = Path.GetDirectoryName(target);
+                Directory.CreateDirectory(directory);
+                EnsureWritable(target);
+                temporary = Path.Combine(directory, "." + Path.GetFileName(target) + "." + Guid.NewGuid().ToString("N") + ".tmp");
+                writeTemporary(temporary, bytes);
+                if (Fingerprint(File.ReadAllBytes(temporary)) != fingerprint) throw new IOException("Staged bytes differ from the validated document.");
+                cancellationToken.ThrowIfCancellationRequested();
+                EnsureWritable(target);
+                if (!canInstall()) return false;
+                install(temporary, target);
+                temporary = null;
+                return true;
             }
             finally
             {

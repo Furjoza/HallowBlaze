@@ -206,14 +206,16 @@ public class BoardManager : MonoBehaviour
         if (runState == null)
             throw new ArgumentNullException(nameof(runState));
         ReleaseCurrentBoard();
+        bool snowFloor = false;
 #if UNITY_EDITOR
         if (BoardAuthoringTestContext.IsRequested)
         {
             BoardAuthoringTestContext context = BoardAuthoringTestContext.Active ??
                 throw new InvalidOperationException("The authoring context must be claimed before board setup.");
+            snowFloor = context.UsesSnowFloor(request.Address?.EdgeId);
             LandmarkBoard snapshot = context.CreateBoard(request, runState);
             if (snapshot != null)
-                return SetupOrdinaryScene(request, runState, playerView, snapshot, RadioTowerLandmark.Load());
+                return SetupOrdinaryScene(request, runState, playerView, snapshot, RadioTowerLandmark.Load(), snowFloor);
         }
 #endif
         if (request.Address?.GenerationConfigurationId == RadioTowerLandmark.ConfigurationId)
@@ -227,7 +229,7 @@ public class BoardManager : MonoBehaviour
             return SetupOrdinaryScene(request, runState, playerView, template.CreateBoard(request.Address, selection.VariantId), content);
         }
         if (request.Address != null && request.Address.GenerationConfigurationId == OrdinaryBoardGenerator.ConfigurationId)
-            return SetupOrdinaryScene(request, runState, playerView);
+            return SetupOrdinaryScene(request, runState, playerView, snowFloor: snowFloor);
         if (request.Address != null && (request.Address.GenerationConfigurationId != "legacy.board.v1" ||
             request.Address.GenerationVersion != 1))
             throw new BoardRuntimeCompositionException(BoardRuntimeDiagnosticCode.InvalidInput, "generator:unsupported-identity");
@@ -372,6 +374,12 @@ public class BoardManager : MonoBehaviour
     internal void RefreshSourceToolArt(GameObject view, GroundToolState tool)
     {
         if (activeBlueprint == null) return;
+        if (activeLandmark?.IsShared == true)
+        {
+            foreach (SpriteRenderer sprite in view.GetComponentsInChildren<SpriteRenderer>(true))
+                sprite.enabled = tool.DefinitionId == ObstacleClearingRules.AxeDefinitionId;
+            return;
+        }
         foreach (BoardItemSpawn spawn in activeBlueprint.Items)
         {
             if (!spawn.EntityId.Equals(tool.EntityId) ||
@@ -383,7 +391,7 @@ public class BoardManager : MonoBehaviour
     }
 
     private BoardRuntime SetupOrdinaryScene(BoardRequest request, RunState runState, GameObject playerView,
-        LandmarkBoard landmark = null, RadioTowerLandmark landmarkContent = null)
+        LandmarkBoard landmark = null, RadioTowerLandmark landmarkContent = null, bool snowFloor = false)
     {
         if (columns != 8 || rows != 8 || playerView == null ||
             !BoardOutcomeIdentityGuard.ValidateRequest(request, runState, out _))
@@ -438,10 +446,25 @@ public class BoardManager : MonoBehaviour
                 }
                 else if (entity.Definition.ContentId == StoneItemContent.DefinitionId)
                     view = CreateGroundStoneView(position, stagingHolder);
+                else if (landmark?.IsShared == true && entity.Definition.ContentId == OrdinaryBoardContent.BuriedCacheId)
+                {
+                    view = new GameObject(entity.Definition.ContentId);
+                    view.transform.SetParent(stagingHolder, false);
+                    view.transform.position = position;
+                }
                 else
                 {
-                    GameObject prefab = landmarkContent?.FindPrefab(entity.Definition.ContentId) ?? ResolveOrdinaryPrefab(entity.Definition);
+                    bool shovel = landmark?.IsShared == true && entity.Definition.ContentId == ShovelRules.DefinitionId;
+                    string visualId = shovel ? ObstacleClearingRules.AxeDefinitionId : entity.Definition.ContentId;
+                    GameObject prefab = landmarkContent?.FindPrefab(visualId) ?? ResolveOrdinaryPrefab(entity.Definition);
                     view = Instantiate(prefab, position, Quaternion.identity, stagingHolder);
+                    if (shovel)
+                        foreach (var renderer in view.GetComponentsInChildren<SpriteRenderer>(true)) renderer.enabled = false;
+                    string floorAppearance = OrdinaryBoardContent.FloorAppearanceId(entity.Definition.ContentId,
+                        snowFloor && landmark?.IsShared != false && entity.Definition.Layer == BoardLayer.Terrain);
+                    if (OrdinaryBoardContent.PaintedFloors.ContainsKey(floorAppearance))
+                        foreach (var renderer in view.GetComponentsInChildren<SpriteRenderer>(true))
+                            renderer.sprite = OrdinaryBoardContent.ApplyPaintedFloor(floorAppearance, renderer.sprite);
                     if (entity.Definition.ContentId == OrdinaryBoardContent.BerryFoodId && request.Address.GenerationVersion < 6)
                     {
                         RequirePrefabs(wallTiles, nameof(wallTiles));
@@ -591,7 +614,7 @@ public class BoardManager : MonoBehaviour
         else if (definition.Layer == BoardLayer.Obstacle) choices = wallTiles;
         else if (definition.Kind.Equals(EntityKind.Enemy))
         {
-            int damage = definition.ContentId == OrdinaryBoardContent.Enemy10Id ? 10 : 20;
+            int damage = definition.ContentId == OrdinaryBoardContent.Enemy10Id || definition.ContentId == OrdinaryBoardContent.ListenerId ? 10 : 20;
             RequirePrefabs(enemyTiles, nameof(enemyTiles));
             var matching = new List<GameObject>();
             foreach (GameObject candidate in enemyTiles)

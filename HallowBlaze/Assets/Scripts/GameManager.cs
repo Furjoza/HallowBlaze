@@ -311,6 +311,10 @@ public class GameManager : MonoBehaviour, IBoardOutcomeSink
         if (!IsRouteChoiceActive || !TryEnsureWorldMap())
             return false;
 
+#if UNITY_EDITOR
+        if (authoringContext?.IsSketchPath == true && authoringContext.NextSketchRoad(session.ActiveRun) != edgeId)
+            return false;
+#endif
         if (worldMap.ChoiceState != RouteChoiceState.RunSavePending)
             pendingChosenEdgeId = edgeId;
         RouteChoiceCommandResult result = worldMap.ChooseRoute(edgeId);
@@ -938,7 +942,11 @@ public class GameManager : MonoBehaviour, IBoardOutcomeSink
 
     private void Update()
     {
-        if ((pendingToolSourceCheckpoint || retrySourceSight) && Input.GetKeyDown(KeyCode.Return))
+        bool retryAvailable = pendingToolSourceCheckpoint || retrySourceSight;
+    #if UNITY_EDITOR
+        retryAvailable |= authoringContext?.IsSketchPath == true && arrivalCheckpointCommitted && pendingBoardOutcome != null;
+    #endif
+        if (retryAvailable && Input.GetKeyDown(KeyCode.Return))
             RetryTravelCheckpoint();
         activeIntentLegend?.SampleInput(Input.GetKeyDown, Time.frameCount, IsGameplayInputEnabled);
         if (activeToolHud != null) activeToolHud.Root.SetActive(!fieldNotesInputBlocked && activeIntentLegend?.IsVisible != true);
@@ -1304,6 +1312,29 @@ public class GameManager : MonoBehaviour, IBoardOutcomeSink
                     }
                     arrivalDiscoveryCommitted = true;
                 }
+#if UNITY_EDITOR
+                if (authoringContext?.IsSketchPath == true)
+                {
+                    string nextRoad = authoringContext.NextSketchRoad(session.ActiveRun);
+                    if (nextRoad == null)
+                    {
+                        EndAuthoringTest();
+                        break;
+                    }
+                    if (worldMap.ChoiceState != RouteChoiceState.RunSavePending && !worldMap.BeginRouteChoice().IsSuccess)
+                    {
+                        ShowSourceSaveRetry();
+                        return false;
+                    }
+                    if (!ChooseRoute(nextRoad))
+                    {
+                        ShowSourceSaveRetry();
+                        return false;
+                    }
+                    ClearSourceSaveRetry();
+                    break;
+                }
+#endif
                 if (!BeginRouteChoice())
                     return false;
 #if UNITY_EDITOR

@@ -17,7 +17,16 @@ namespace HallowBlaze.Editor.BoardAuthoring
         [SerializeField] private string segmentId = "";
         [SerializeField] private bool enabled;
         [SerializeField] private bool landmarkTarget;
+        [SerializeField] private bool sketchTarget;
+        [SerializeField] private RoadBiome[] roadBiomes = Array.Empty<RoadBiome>();
         private WorldDefinition world;
+
+        [Serializable]
+        private struct RoadBiome
+        {
+            public string EdgeId;
+            public string BiomeId;
+        }
         /// <summary>Gets whether Test should use the explicitly chosen route/segment rather than the minimal local world.</summary>
         public bool Enabled => enabled;
         /// <summary>Gets the immutable source world document, including its publication identity.</summary>
@@ -64,8 +73,8 @@ namespace HallowBlaze.Editor.BoardAuthoring
             segmentIndex = EditorGUILayout.Popup("Segment", segmentIndex, segments.Select((segment, index) => (landmarkTarget ? selectedRoute.SegmentCount : index + 1) +
                 "/" + selectedRoute.SegmentCount + " | " + segment.SegmentId).ToArray());
             segmentId = segments[segmentIndex].SegmentId;
-            if (world.TryGetNode(selectedRoute.ToNodeId, out WorldNodeDefinition node))
-                EditorGUILayout.LabelField("Biome / World", node.BiomeFamily + " | " + world.WorldDefinitionId + "/" + world.Version, EditorStyles.miniLabel);
+            EditorGUILayout.LabelField(sketchTarget ? "Road Biome" : "Destination Biome", BiomeLabel(selectedRoute), EditorStyles.miniLabel);
+            EditorGUILayout.LabelField("World", world.WorldDefinitionId + "/" + world.Version, EditorStyles.miniLabel);
             using (new EditorGUILayout.HorizontalScope())
             {
                 if (GUILayout.Button(new GUIContent(EditorGUIUtility.IconContent("SaveActive").image, "Save exact assignment"), GUILayout.Width(27))) defer(save);
@@ -87,7 +96,37 @@ namespace HallowBlaze.Editor.BoardAuthoring
             WorldDefinition candidate = WorldDefinitionJson.Deserialize(json);
             world = candidate;
             worldJson = json;
+            sketchTarget = false;
+            roadBiomes = Array.Empty<RoadBiome>();
             segmentId = candidate.Edges[0].Segments[0].SegmentId;
+        }
+
+        internal bool UsesSnowFloor(string edgeId) => sketchTarget && SketchBiome(edgeId) == RouteSketch.ColdBiome;
+
+        internal bool SelectedRoadUsesSnowFloor => enabled && sketchTarget &&
+            World.TryGetSegment(segmentId, out _, out var route) && UsesSnowFloor(route.EdgeId);
+
+        internal string BiomeLabel(WorldEdgeDefinition route) => sketchTarget
+            ? RouteSketch.BiomeName(SketchBiome(route.EdgeId))
+            : World.TryGetNode(route.ToNodeId, out var node) ? node.BiomeFamily : "Not selected";
+
+        private string SketchBiome(string edgeId) => roadBiomes == null ? null : Array.Find(roadBiomes, biome => biome.EdgeId == edgeId).BiomeId;
+
+        internal void SelectSketchTarget(RouteSketch sketch, string targetSegment)
+        {
+            string json = sketch.ToBoardTargetJson();
+            WorldDefinition candidate = WorldDefinitionJson.Deserialize(json);
+            if (!candidate.TryGetSegment(targetSegment, out _, out var edge))
+                throw new ArgumentException("The selected board is missing from this sketch.");
+            world = candidate;
+            worldJson = json;
+            sketchTarget = true;
+            roadBiomes = candidate.Edges.Select(road => new RoadBiome { EdgeId = road.EdgeId, BiomeId = sketch.RoadBiome(road.EdgeId) })
+                .Where(biome => biome.BiomeId != null).ToArray();
+            segmentId = targetSegment;
+            enabled = true;
+            landmarkTarget = candidate.TryGetNode(edge.ToNodeId, out var destination) && destination.PlaceKind == "landmark" &&
+                edge.Segments[edge.SegmentCount - 1].SegmentId == targetSegment;
         }
     }
 }

@@ -48,7 +48,10 @@ namespace HallowBlaze.Core.Generation.Validation
         /// <param name="catalog">Authoritative definitions and fixed sources, independent of the candidate's claims.</param>
         /// <returns>All failures with full board identity and detached measurements.</returns>
         /// <exception cref="ArgumentNullException"><paramref name="blueprint"/> is null.</exception>
-        public static BoardValidationReport Validate(BoardBlueprint blueprint, BoardValidationCatalog catalog)
+        public static BoardValidationReport Validate(BoardBlueprint blueprint, BoardValidationCatalog catalog) =>
+            Validate(blueprint, catalog, false);
+
+        internal static BoardValidationReport Validate(BoardBlueprint blueprint, BoardValidationCatalog catalog, bool shared)
         {
             if (blueprint == null) throw new ArgumentNullException(nameof(blueprint));
             var errors = new List<BoardValidationError>();
@@ -154,6 +157,7 @@ namespace HallowBlaze.Core.Generation.Validation
                 minimumEnemyDistance = minimumEnemyDistance.HasValue ? Math.Min(minimumEnemyDistance.Value, distance) : distance;
                 if (!passable.Contains(entity.Position))
                     errors.Add(new BoardValidationError("BlockedEnemySpawn", "Enemy spawn requires walkable terrain and no blocking obstacle.", context, entity.Position));
+                if (shared && entity.Definition.ContentId == ListenerDefinition.ContentId) continue;
                 if (catalog == null || !catalog.TryGetShambler(entity.Definition.ContentId, out ShamblerDefinition definition))
                 {
                     completeThreats = false;
@@ -201,7 +205,7 @@ namespace HallowBlaze.Core.Generation.Validation
                 if (!budgeted)
                     errors.Add(new BoardValidationError("UnbudgetedResource", "No initial item-count budget exists for family " + entry.ResourceFamilyId + ".", context));
             }
-            if (errors.Count == 0 && blueprint.Config.Id == "ordinary.board.v1" && blueprint.Config.Version >= 3 &&
+            if (!shared && errors.Count == 0 && blueprint.Config.Id == "ordinary.board.v1" && blueprint.Config.Version >= 3 &&
                 !BoardEntrySafety.Check(blueprint, catalog).HasEscape)
                 errors.Add(new BoardValidationError("EntryEscapeHorizon", "No surviving Move/Wait witness reaches distance three or an exit within four accepted commands at one HP and five Food.", context, blueprint.Start));
             return new BoardValidationReport(blueprint.Address, blueprint.Config, errors,

@@ -35,6 +35,7 @@ namespace HallowBlaze.Editor.BoardAuthoring
         [SerializeField] private string savedAssignmentFingerprint = "";
         [SerializeField] private string savedDetails = "";
         [SerializeField] private bool bindingSavePending;
+        [SerializeField] private bool sketchTargetPending;
         [SerializeField] private bool libraryVisible;
         private IReadOnlyList<BoardSavedDraft> savedBoards = Array.Empty<BoardSavedDraft>();
         private IReadOnlyList<string> libraryDiagnostics = Array.Empty<string>();
@@ -44,6 +45,7 @@ namespace HallowBlaze.Editor.BoardAuthoring
         private BoardSolverReport boardCheck;
         private string boardCheckInputs;
         private Rect checkBoardRect;
+        private Rect pendingSketchBiomeRect;
         private Rect playVariantRect;
         private Rect playRouteRect;
         private BoardTemplateDocument document;
@@ -89,6 +91,35 @@ namespace HallowBlaze.Editor.BoardAuthoring
 
         [MenuItem("HallowBlaze/Authoring/Board Editor")]
         private static void OpenWindow() => GetWindow<BoardAuthoringWindow>("Board Editor").Show();
+
+        internal static void OpenSketchTarget(RouteSketch sketch, string segmentId)
+        {
+            RequireSketchTargetAvailable();
+            var window = GetWindow<BoardAuthoringWindow>("Board Editor");
+            if (!window.TryTargetSketch(sketch, segmentId, window.AskDecision, window.SaveFromDialog)) return;
+            window.Show();
+        }
+
+        internal bool TryTargetSketch(RouteSketch sketch, string segmentId, Func<BoardDocumentDecision> decide, Func<bool> save = null)
+        {
+            RequireSketchTargetAvailable();
+            var candidate = new BoardAssignmentPanel();
+            candidate.SelectSketchTarget(sketch, segmentId);
+            if (!ResolveDirty(decide, save)) return false;
+            assignmentPanel = candidate;
+            sketchTargetPending = document == null;
+            savedAssignmentPath = savedAssignmentFingerprint = "";
+            bindingSavePending = document != null;
+            if (store != null && Directory.Exists(draftRoot)) ReloadLibrary();
+            RefreshDocument();
+            return true;
+        }
+
+        private static void RequireSketchTargetAvailable()
+        {
+            if (BoardTestPlayLauncher.HasRecovery || BoardAuthoringTestContext.IsRequested || EditorApplication.isPlayingOrWillChangePlaymode)
+                throw new InvalidOperationException("Stop the current Play Mode session before targeting a sketch board.");
+        }
 
         private void OnEnable()
         {
@@ -210,7 +241,8 @@ namespace HallowBlaze.Editor.BoardAuthoring
                 boardName = templateId;
                 savedAssignmentPath = savedAssignmentFingerprint = "";
                 savedDetails = "";
-                bindingSavePending = false;
+                bindingSavePending = sketchTargetPending;
+                sketchTargetPending = false;
                 ResetView();
                 return true;
             }
@@ -229,10 +261,11 @@ namespace HallowBlaze.Editor.BoardAuthoring
                 document = candidate;
                 variantId = candidate.Snapshot()["variants"][0]["id"].Value<string>();
                 boardName = Path.GetFileNameWithoutExtension(path);
-                assignmentPanel = new BoardAssignmentPanel();
+                if (!sketchTargetPending) assignmentPanel = new BoardAssignmentPanel();
                 savedAssignmentPath = savedAssignmentFingerprint = "";
                 savedDetails = CaptureDetails().ToString(Formatting.None);
-                bindingSavePending = false;
+                bindingSavePending = sketchTargetPending;
+                sketchTargetPending = false;
                 ResetView();
                 return true;
             }
@@ -334,14 +367,16 @@ namespace HallowBlaze.Editor.BoardAuthoring
                 JsonUtility.FromJsonOverwrite(JsonUtility.ToJson(assignmentPanel), panel);
                 BoardTemplateDocument binding = null;
                 BoardAssignment assignment = null;
-                if (entry.AssignmentPath != null)
+                if (entry.AssignmentPath != null && (!sketchTargetPending || entry.Assignment?.SegmentId == panel.SegmentId))
                 {
                     var template = BoardTemplateJson.ReadCompatible(candidate.ToJson(), OrdinaryBoardContent.CreateAuthoringCatalog());
                     binding = store.OpenAssignment(entry.AssignmentPath, panel.World, template);
                     assignment = BoardAssignment.Read(binding.ToJson(), panel.World, template);
+                    if (sketchTargetPending && assignment.SegmentId != panel.SegmentId)
+                        throw new IOException("Saved assignment changed since the library was listed; refresh and retry.");
                     panel.Select(assignment);
                 }
-                else panel.ClearTarget();
+                else if (!sketchTargetPending) panel.ClearTarget();
                 if (!ResolveDirty(decide, save)) return false;
                 if (candidate.FileFingerprint != store.CaptureFingerprint(entry.Path) || binding != null && binding.FileFingerprint != store.CaptureFingerprint(entry.AssignmentPath))
                     throw new IOException("Saved board or assignment changed during navigation; refresh the library and retry.");
@@ -351,7 +386,8 @@ namespace HallowBlaze.Editor.BoardAuthoring
                 boardName = entry.Name;
                 savedAssignmentPath = binding?.SourcePath ?? "";
                 savedAssignmentFingerprint = binding?.FileFingerprint ?? "";
-                bindingSavePending = false;
+                bindingSavePending = sketchTargetPending && binding == null;
+                sketchTargetPending = false;
                 savedDetails = CaptureDetails().ToString(Formatting.None);
                 ResetView();
                 return true;
@@ -479,7 +515,8 @@ namespace HallowBlaze.Editor.BoardAuthoring
                 EditorGUILayout.BeginVertical(GUILayout.Width(workspaceWidth));
                 if (wide) EditorGUILayout.BeginHorizontal();
                 if (wide) EditorGUILayout.BeginVertical(GUILayout.Width(200));
-                DrawPalette(wide ? 1 : Math.Max(2, (int)workspaceWidth / 190), wide ? canvasSide + 24 : 180);
+                DrawPalette(BoardGridView.PaletteFor((int)data["schemaVersion"]),
+                    wide ? 1 : Math.Max(2, (int)workspaceWidth / 190), wide ? canvasSide + 24 : 180);
                 if (wide) { EditorGUILayout.EndVertical(); EditorGUILayout.BeginVertical(GUILayout.Width(canvasSide + 24)); }
                 DrawCanvas(data, canvasSide);
                 if (wide) { EditorGUILayout.EndVertical(); EditorGUILayout.BeginVertical(GUILayout.Width(310)); }
@@ -567,7 +604,13 @@ namespace HallowBlaze.Editor.BoardAuthoring
             testSettings.Food = EditorGUILayout.IntField("Starting Satiety", testSettings.Food);
             testSettings.EquipAxe = EditorGUILayout.Toggle("Equip Axe", testSettings.EquipAxe);
             if (document != null) DrawBoardCheck();
+            if (Event.current.type == EventType.Repaint) pendingSketchBiomeRect = default;
             if (document != null) assignmentPanel.Draw(Defer, SaveAssignment, OpenAssignment);
+            else if (sketchTargetPending && assignmentPanel.World.TryGetSegment(assignmentPanel.SegmentId, out _, out var pendingRoad))
+            {
+                EditorGUILayout.LabelField("Road Biome", assignmentPanel.BiomeLabel(pendingRoad), EditorStyles.miniLabel);
+                if (Event.current.type == EventType.Repaint) pendingSketchBiomeRect = GUILayoutUtility.GetLastRect();
+            }
             bool showLibrary = EditorGUILayout.Foldout(libraryVisible, "Saved Boards", true);
             if (showLibrary && !libraryVisible) Defer(ReloadLibrary);
             libraryVisible = showLibrary;
@@ -643,9 +686,12 @@ namespace HallowBlaze.Editor.BoardAuthoring
             else
             {
                 bool solved = report.Status == "Solved" && report.Replayed;
+                bool manual = report.Status == BoardSolverReport.ManualCheckRequired;
                 bool incomplete = report.Status == "TimeLimit" || report.Status == "StateLimit" || report.Status == "DepthLimit";
-                string summary = solved ? "Playable: at least one exit verified." : incomplete ? "Inconclusive: " + report.Status + "." : "Not verified: " + report.Status + ".";
-                EditorGUILayout.HelpBox(summary + "\n" + report.Message, solved ? MessageType.Info : incomplete ? MessageType.Warning : MessageType.Error);
+                string summary = solved ? "Playable: at least one exit verified." : manual ? "Manual check required." :
+                    incomplete ? "Inconclusive: " + report.Status + "." : "Not verified: " + report.Status + ".";
+                EditorGUILayout.HelpBox(summary + "\n" + report.Message, solved ? MessageType.Info :
+                    incomplete || manual ? MessageType.Warning : MessageType.Error);
             }
         }
 
@@ -674,6 +720,8 @@ namespace HallowBlaze.Editor.BoardAuthoring
                 bindingSavePending = false;
                 generationDay = day;
                 variantId = "base";
+                bindingSavePending = sketchTargetPending;
+                sketchTargetPending = false;
                 ResetView();
                 return true;
             }
@@ -712,9 +760,10 @@ namespace HallowBlaze.Editor.BoardAuthoring
 
         private void LaunchTest()
         {
-            BoardTestPlayLauncher.TryLaunch(this, testSettings,
+            BoardTestPlayLauncher.TryLaunchManualCheck(this, testSettings,
                 () => EditorUtility.DisplayDialog("Play Mode", "Stop the current Play Mode session?", "Stop", "Cancel"),
-                UnityEditor.SceneManagement.EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo);
+                UnityEditor.SceneManagement.EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo,
+                message => EditorUtility.DisplayDialog("Manual Board Test", message, "Play", "Cancel"));
             error = BoardTestPlayLauncher.LastMessage;
         }
 
@@ -738,8 +787,9 @@ namespace HallowBlaze.Editor.BoardAuthoring
                 savedAssignmentFingerprint != store.CaptureFingerprint(savedAssignmentPath))
                 throw new InvalidOperationException("The saved board or assignment changed outside the Editor; reopen it before playing the route.");
             var template = BoardTemplateJson.ReadCompatible(document.ToJson(), OrdinaryBoardContent.CreateAuthoringCatalog());
+            var selected = assignmentPanel.Create(template, variantId);
             return BoardRouteTestSnapshot.Capture(store, draftRoot, assignmentPanel.WorldJson,
-                assignmentPanel.Create(template, variantId), document.SourcePath);
+                selected, document.SourcePath, assignmentPanel.UsesSnowFloor(selected.EdgeId));
         }
 
         internal BoardRouteTestSnapshot CapturePoolRouteTest() => BoardRouteTestSnapshot.CapturePool(poolAuthoring, store);
@@ -890,23 +940,23 @@ namespace HallowBlaze.Editor.BoardAuthoring
             Repaint();
         }
 
-        private void DrawPalette(int columns, float height)
+        private void DrawPalette(IReadOnlyList<string> palette, int columns, float height)
         {
             EditorGUILayout.LabelField("Palette", EditorStyles.boldLabel);
             paletteScroll = EditorGUILayout.BeginScrollView(paletteScroll, false, true, GUILayout.Height(height));
-            for (int offset = 0; offset < BoardGridView.Palette.Count; offset += columns)
+            for (int offset = 0; offset < palette.Count; offset += columns)
                 using (new EditorGUILayout.HorizontalScope())
-                    for (int index = offset; index < Math.Min(offset + columns, BoardGridView.Palette.Count); index++)
+                    for (int index = offset; index < Math.Min(offset + columns, palette.Count); index++)
                     {
-                        string id = BoardGridView.Palette[index];
+                        string id = palette[index];
                         string label = BoardGridView.ContentName(id);
                         if (GUILayout.Button(new GUIContent("", id),
                             Grid.ContentId == id && Grid.Mode == BoardPaintMode.Paint ? EditorStyles.miniButtonMid : EditorStyles.miniButton,
                             GUILayout.Height(32), GUILayout.MinWidth(110))) Defer(() => Grid.ChooseContent(id));
                         Rect button = GUILayoutUtility.GetLastRect();
-                        if (Event.current.type == EventType.Repaint && index == BoardGridView.Palette.Count - 1)
+                        if (Event.current.type == EventType.Repaint && index == palette.Count - 1)
                             paletteLastButtonRect = new Rect(GUIUtility.GUIToScreenPoint(button.position) - guiOrigin, button.size);
-                        BoardGridView.DrawSprite(new Rect(button.x + 2, button.y + 4, 24, 24), BoardGridView.Preview(id));
+                        BoardGridView.DrawSprite(new Rect(button.x + 2, button.y + 4, 24, 24), id);
                         GUI.Label(new Rect(button.x + 32, button.y + 7, button.width - 36, 20), label, EditorStyles.miniLabel);
                     }
             EditorGUILayout.EndScrollView();
@@ -919,6 +969,7 @@ namespace HallowBlaze.Editor.BoardAuthoring
 
         private void DrawCanvas(JObject data, float side)
         {
+            bool snowFloor = assignmentPanel.SelectedRoadUsesSnowFloor;
             using (new EditorGUILayout.HorizontalScope())
             {
                 Grid.Mode = (BoardPaintMode)GUILayout.Toolbar((int)Grid.Mode, new[]
@@ -929,12 +980,13 @@ namespace HallowBlaze.Editor.BoardAuthoring
                 var chosenLayer = (BoardLayer)EditorGUILayout.EnumPopup(Grid.Layer, GUILayout.Width(100));
                 if (chosenLayer != Grid.Layer) Defer(() => Grid.Layer = chosenLayer);
                 GUILayout.FlexibleSpace();
+                if (snowFloor) GUILayout.Label(new GUIContent("Snow", "Floor appearance from the sketch road"), EditorStyles.miniLabel);
                 GUILayout.Label(Grid.SelectedCell.X + "." + Grid.SelectedCell.Y, EditorStyles.miniBoldLabel);
             }
             Rect area = GUILayoutUtility.GetRect(side + 24, side + 24, GUILayout.ExpandWidth(true));
             Rect canvas = new Rect(area.x + 24 + Mathf.Max(0, (area.width - side - 24) / 2), area.y, side, side);
             CanvasRect = new Rect(GUIUtility.GUIToScreenPoint(canvas.position) - guiOrigin, canvas.size);
-            bool changed = Grid.Draw(canvas, document, variantId, ConfirmReferences, Defer, () => { error = Grid.Message; RefreshDocument(); });
+            bool changed = Grid.Draw(canvas, document, variantId, ConfirmReferences, Defer, () => { error = Grid.Message; RefreshDocument(); }, snowFloor);
             if (changed) RefreshDocument();
         }
 
@@ -1090,6 +1142,8 @@ namespace HallowBlaze.Editor.BoardAuthoring
 
         private void ResetView()
         {
+            if ((int?)document?.Snapshot()["schemaVersion"] == 1 && BoardAuthoringJson.RequiresSharedBoard(Grid.ContentId))
+                Grid.ChooseContent("legacy.floor");
             Grid.Mode = BoardPaintMode.Select;
             Grid.Select(new GridPosition(0, 0));
             error = "";

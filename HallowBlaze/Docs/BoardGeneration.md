@@ -926,6 +926,22 @@ Deferred window commands execute once on `EditorApplication.update` and unsubscr
 execution, rather than depending on `delayCall` delivery. Closing/disabling the window or
 replacing its document still invalidates pending actions before they can change retained data.
 
+**Listener variants (2026-12-09).** The `Listener` brush places an actor on shared boards only.
+Sandbox play uses the existing noise-driven Listener and its locked intent. The direct replay
+can still verify an exit, but the bounded solver does not model Listeners. If no direct replay
+proves an exit on an otherwise valid Listener variant, `Check board` reports `Manual check
+required`, not `NoSolution`. `Play selected variant` can then run that unchanged draft in the
+isolated sandbox after explicit confirmation; this does not certify the board for publication.
+Legacy landmark documents and the ordinary generator do not gain this brush.
+
+**Shovel variants (2026-12-09).** On shared boards, `Shovel` and `Buried cache` occupy the
+Item layer; `Diggable ground` replaces terrain and is still walkable. Cache rewards are
+hidden until excavated by hand or with a shovel; a shovel starts on the ground, not in
+equipment. Sandbox play uses the existing shovel charges, cache pickup, pit and noise rules.
+The resource panel counts cache rewards as conditional and shovel charges as finite.
+The bounded solver does not model these brushes. If direct replay does not verify an
+exit, the same manual-check warning and explicit isolated-play confirmation apply.
+
 **Exact assignments.** [BoardAssignment](../Assets/Scripts/Core/Generation/BoardAssignment.cs) schema
 2 stores world ID/version, edge ID, stable segment ID, generation configuration ID/version and exact
 template ID/version/variant. Edge/configuration fields are checked against the source world, not
@@ -1256,6 +1272,51 @@ continuation. This closes M6.10c's practical usability gate and completes the de
 editor/sandbox scope. It is not a measured balance verdict, a claim that every manual scenario
 was exercised, production campaign activation or a fix for the separate Check board TimeLimit.
 This acceptance closeout changes documentation only.
+
+### Expedition Authoring Quick Reference
+
+Use the Route Sketch Editor to arrange nodes, connect directed roads, and order the board
+segments on each road. Save revisions outside the project. Compare paths by both road count
+and board count: one road may contain several boards. Open a segment in the Board Editor to
+bind a saved template and exact variant to it. Saving a template alone does not assign it to
+any segment. A changed graph can require new assignments; changing only road labels or biome
+choices does not change assignment identity. Keep the final expedition layout and its
+publication separate from these drafts.
+
+| Shared-board element | What to account for when placing it |
+| --- | --- |
+| Snow, Desert, Swamp, Asphalt | White, orange, green, and gray ordinary walkable floors. They do not change movement rules. |
+| Shambler and Listener | The Listener reacts to noise. The bounded solver does not model its behavior; a direct replay can still prove an exit. |
+| Ground Stone | A finite pickup. Do not count the same spawn as both starting inventory and board supply. |
+| Blueberries, raspberries, carrot | Visible Food pickups worth 10, 5, and 15 Food respectively. Placed supply is not guaranteed collection. |
+| Shovel, Buried cache, Diggable ground | The shovel must be picked up and has finite charges. A cache is hidden until excavated. Diggable ground is walkable and digging can create a temporary pit. Cache rewards are conditional, not starting Food. |
+| Exit | Check that at least one exit can actually be reached with the chosen starting resources. A mandatory exit cannot depend on a randomly found tool. |
+
+`Check board` evaluates the selected variant with its current starting settings. An exit
+proved by replay is stronger evidence than item counts. `Manual check required` for
+unsupported Listener or shovel interactions is not a failed board or an exit guarantee;
+inspect the unchanged variant in isolated play after confirming the warning. Keep gross
+painted supply separate from costs, optional pickups, and unknown generated supply.
+
+The sketch's `Road Biome` is set per direction. The A/B path comparison shows each road's
+biome both when choosing the next road and beside the destination it reaches. Forest and
+`Not selected` keep the default floor. Cold zone snow in the Board Editor and in isolated play is cosmetic and still awaits
+final Unity validation. Ordinary floor takes on the snow appearance even when painted by hand.
+Tiles painted with Snow, Desert, Swamp, or Asphalt keep their own appearance. The four brushes
+do not establish four route biomes, generation rules, or resource expectations. Legacy
+landmark templates retain their own palette and validation rules.
+
+Use isolated one-road play for a single route, or run a complete contiguous path across
+multiple roads to check cumulative costs and transitions. Before `Play Path`, use
+`Choose Board Library` to select the library containing the saved assignments. In the preview,
+check how many board visits use saved assignments, then verify the expected template and
+exact variant on each intended authored segment. Repeated visits count separately. A
+generated board or a built-in landmark without an assignment does not count as assigned.
+With no library selected, the preview states that saved assignments are not included.
+An intentional run without assignments is still allowed. Neither check publishes the world
+or modifies player saves.
+See the [content-preparation roadmap](TechnicalRoadmap.md#content-preparation-before-owner-authoring---2026-12-09)
+for the status of the current preparation and its separate campaign gates.
 
 ### Editor Reference Walkthrough And Delivery Gates
 

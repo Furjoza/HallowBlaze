@@ -5,6 +5,7 @@ using System.Linq;
 using System.Reflection;
 using HallowBlaze.Core.Board.Primitives;
 using HallowBlaze.Core.Generation;
+using HallowBlaze.Core.Generation.Landmarks;
 using HallowBlaze.Editor.BoardAuthoring;
 using HallowBlaze.Presentation.Runtime;
 using Newtonsoft.Json.Linq;
@@ -20,6 +21,79 @@ namespace HallowBlaze.Tests.EditMode
     /// <summary>Exercises Editor recovery, explicit local inputs, bounded search and the actual Edit/Play/Edit boundary.</summary>
     public sealed class BoardAuthoringTestPlayTests
     {
+        /// <summary>An unverified Listener board only enters the isolated launcher after consent to the same draft.</summary>
+        [Test]
+        public void ListenerManualPlayRequiresConsentToUnchangedBoard()
+        {
+            WithWindow(window =>
+            {
+                string library = (string)typeof(BoardAuthoringWindow).GetField("draftRoot", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
+                var store = new BoardDocumentStore(library, Path.GetDirectoryName(Application.dataPath));
+                var data = UnifiedBoardAuthoringTests.Minimal();
+                ((JArray)data["configuration"]["allowedContentIds"]).Add(OrdinaryBoardContent.ListenerId);
+                var entities = (JArray)data["variants"][0]["entities"];
+                foreach (var terrain in entities.Where(entity => (string)entity["layer"] == "Terrain" && (int)entity["y"] == 1).ToArray())
+                    terrain.Remove();
+                entities.Add(new JObject { ["id"] = 74, ["layer"] = "Actor", ["contentId"] = OrdinaryBoardContent.ListenerId, ["x"] = 4, ["y"] = 0 });
+                var board = BoardTemplateDocument.ReadTemplate(data.ToString(), OrdinaryBoardContent.CreateAuthoringCatalog());
+                string path = store.NamedBoardPath("Listener manual check");
+                Assert.That(store.Save(board, path).Succeeded, Is.True);
+                Assert.That(window.TryOpen(path, () => BoardDocumentDecision.Discard), Is.True, window.LastError);
+
+                var launch = typeof(BoardTestPlayLauncher).GetMethod("TryLaunchManualCheck", BindingFlags.Static | BindingFlags.NonPublic);
+                var inputs = new BoardTestPlaySettings();
+                bool entered = false;
+                Func<string, bool> decline = message => { Assert.That(message, Does.Contain("Listener")); return false; };
+                Func<bool> refuse = () => false;
+                Action enter = () => entered = true;
+                Assert.That(BoardTestPlayLauncher.TryLaunch(window, inputs, refuse, refuse, enter), Is.False);
+                Assert.That(BoardTestPlayLauncher.LastMessage, Does.Contain("ManualCheckRequired"));
+                Assert.That(launch.Invoke(null, new object[] { window, inputs, refuse, refuse, decline, enter }), Is.False);
+                Assert.That(BoardTestPlayLauncher.LastMessage, Is.EqualTo("Manual board test cancelled."));
+                Assert.That(entered || BoardAuthoringTestContext.IsRequested || BoardTestPlayLauncher.HasRecovery, Is.False);
+
+                Func<string, bool> changeDraft = _ =>
+                {
+                    window.Document.Edit(document => document["outcomes"][0]["name"] = "Edited during confirmation");
+                    return true;
+                };
+                Assert.That(launch.Invoke(null, new object[] { window, inputs, refuse, refuse, changeDraft, enter }), Is.False);
+                Assert.That(BoardTestPlayLauncher.LastMessage, Does.Contain("changed during confirmation"));
+                Assert.That(entered || BoardAuthoringTestContext.IsRequested || BoardTestPlayLauncher.HasRecovery, Is.False);
+                Assert.That(window.Document.Undo(), Is.True);
+
+                Func<string, bool> approve = _ => true;
+                try
+                {
+                    var target = window.Assignment.World.Edges.Single(edge => edge.EdgeId == "road.shelter-warm-up").Segments[0];
+                    var template = BoardTemplateJson.ReadCompatible(board.ToJson(), OrdinaryBoardContent.CreateAuthoringCatalog());
+                    EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
+                    Func<bool> changeTarget = () =>
+                    {
+                        window.Assignment.Select(new BoardAssignment(window.Assignment.World, target.SegmentId, template, "base"));
+                        EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+                        return true;
+                    };
+                    Assert.That(launch.Invoke(null, new object[] { window, inputs, refuse, changeTarget, approve, enter }), Is.False);
+                    Assert.That(BoardTestPlayLauncher.LastMessage, Does.Contain("changed while resolving scenes"));
+                    Assert.That(entered || BoardAuthoringTestContext.IsRequested || BoardTestPlayLauncher.HasRecovery, Is.False);
+                    window.Assignment.ClearTarget();
+
+                    Assert.That(launch.Invoke(null, new object[] { window, inputs, refuse, refuse, approve, enter }),
+                        Is.True, BoardTestPlayLauncher.LastMessage);
+                    Assert.That(entered, Is.True);
+                    Assert.That(BoardAuthoringTestContext.Active.VariantId, Is.EqualTo("base"));
+                }
+                finally
+                {
+                    string sandbox = BoardAuthoringTestContext.Active?.SaveRoot;
+                    BoardTestPlayLauncher.Stop();
+                    if (Directory.Exists(sandbox)) Directory.Delete(sandbox, true);
+                }
+                Assert.That(BoardAuthoringTestContext.IsRequested || BoardTestPlayLauncher.HasRecovery, Is.False);
+            });
+        }
+
         /// <summary>Dirty sources, stale manifest bytes and missing/changed exact artifacts fail before preview and do not create a sandbox.</summary>
         [TestCase("dirty")]
         [TestCase("external")]

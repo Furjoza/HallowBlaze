@@ -120,7 +120,7 @@ namespace HallowBlaze.Core.Generation.Landmarks
         /// </summary>
         public BoardValidationReport Validate(BoardValidationCatalog catalog)
         {
-            BoardValidationReport ordinary = BoardValidator.Validate(Blueprint, catalog);
+            BoardValidationReport ordinary = BoardValidator.Validate(Blueprint, catalog, IsShared);
             var optional = new HashSet<GridPosition>();
             foreach (LandmarkOutcomeDefinition outcome in Outcomes)
                 if (outcome.IsOptional)

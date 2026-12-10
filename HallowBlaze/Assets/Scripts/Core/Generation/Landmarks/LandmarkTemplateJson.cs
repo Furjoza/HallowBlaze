@@ -4,6 +4,7 @@ using System.IO;
 using HallowBlaze.Core.Board.Primitives;
 using HallowBlaze.Core.Board.State;
 using HallowBlaze.Core.Generation.Validation;
+using HallowBlaze.Core.Turns.Resolution;
 using HallowBlaze.Core.World;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -40,6 +41,9 @@ namespace HallowBlaze.Core.Generation.Landmarks
             foreach (JToken token in Array(config["allowedContentIds"]))
             {
                 string contentId = String(token);
+                if (!shared && (contentId == ListenerDefinition.ContentId || contentId == ShovelRules.DefinitionId ||
+                    contentId == "legacy.buried-food" || contentId == "shovel.diggable"))
+                    throw Error(token, "Content " + contentId + " requires the shared board schema.");
                 if (!catalog.ContainsContent(contentId)) throw Error(token, "Unknown allowed content " + contentId + ".");
                 allowed.Add(contentId);
             }
@@ -99,8 +103,11 @@ namespace HallowBlaze.Core.Generation.Landmarks
                     string sourceId = OptionalText(item, "sourceId");
                     if (sourceId != null && (!catalog.TryGetSourceDefinition(sourceId, out string sourceDefinition) || sourceDefinition != definitionId))
                         throw Error(item, "Fixed-source reference does not resolve to this item definition.");
+                    bool observable = Boolean(item["initiallyObservable"]);
+                    if (shared && (observable && definitionId == "legacy.buried-food" || !observable && definitionId == ShovelRules.DefinitionId))
+                        throw Error(item["initiallyObservable"], "Initial observability does not match " + definitionId + ".");
                     items.Add(new BoardItemSpawn(Text(item, "instanceId"), new EntityId(Integer(item["entityId"])),
-                        definitionId, family, sourceId, Boolean(item["initiallyObservable"])));
+                        definitionId, family, sourceId, observable));
                 }
                 var plates = new List<PressurePlateDefinition>();
                 if (row["plates"] != null)
