@@ -8011,12 +8011,14 @@ The owner requested simple appearance placeholders before supplying original spr
 
 The Route Sketch Editor can select Forest or Cold zone for each directed road. The choice is draft metadata, not a generator setting or a published biome definition. Targeting a segment from a saved or reopened sketch shows that road's choice in the Board Editor. Roads without an explicit choice show `Not selected`; an ordinary world publication still shows the destination biome separately. Sketches without biome choices retain format 1; choices are stored in format 2 without changing exact assignment identities. Gameplay rules and M8.2 acceptance remain separate.
 
-**Sandbox snow appearance (implementation candidate, 2026-12-10).** A sketch road marked Cold zone reuses the Snow brush's sprite recoloring for ordinary floor on generated and shared boards in isolated play. Painted terrain and legacy landmarks keep their existing appearance. The selected look is frozen for the launch; it does not change board data, traversal costs, seeds, or the published world. Final validation is deferred at the owner's request: verify assigned-variant, single-road and multi-road starts, contrast on a graphics-enabled Editor, unchanged painted tiles and a normal production launch. Do not treat this as M8.2 acceptance.
+**Sandbox snow appearance.** A sketch road marked Cold zone reuses the Snow brush's sprite recoloring for ordinary floor on generated and shared boards in isolated play. Tiles painted with an explicit floor color and legacy landmarks keep their existing appearance. The selected look is frozen for the launch; it does not change board data, traversal costs, seeds, or the published world.
 
-**Board canvas preview (implementation candidate, 2026-12-10).** The Board Editor shows the same snow appearance for ordinary floor while targeting a Cold zone road. The canvas marks the preview as Snow; the palette, tile inspector, and saved template retain their actual content IDs. Validation is deferred: compare the cold preview with an unassigned board and check that switching or clearing the target does not edit the template.
+**Board canvas preview.** The Board Editor shows the same snow appearance for ordinary floor while targeting a Cold zone road. The canvas marks the preview as Snow; the palette, tile inspector, and saved template retain their actual content IDs.
 
 The [expedition authoring quick reference](BoardGeneration.md#expedition-authoring-quick-reference) lists the available building blocks, draft boundaries, and which editor checks can support layout decisions.
 The [manual content-preparation checks](BoardGeneration.md#manual-checks-for-content-preparation) cover the directed biome choices, canvas and play previews, assignment counts, and isolated recovery without repeating the prototype trial.
+
+**Content-preparation acceptance (2026-12-10).** The owner reported PASS for the manual checklist. Unity 6000.3.21f1 also passed `RouteSketchTests` (14/14 EditMode) and `SketchPathCrossesRadioTowerAndContinuesInTheSameRun` (1/1 PlayMode with Direct3D 11), with no failures or skips. This closes the cosmetic sketch and sandbox package through `97dd032`. No separate result is logged for the optional normal-game launch. The mechanically distinct biomes in M8.2 and the campaign gates remain open.
 
 ### First pacing sketch - 2026-12-09
 
