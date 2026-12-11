@@ -3,6 +3,9 @@ using System.Collections.Generic;
 using System.Linq;
 using HallowBlaze.Core.Board.Primitives;
 using HallowBlaze.Core.Board.State;
+using HallowBlaze.Core.State;
+using HallowBlaze.Core.Turns.Resolution;
+using HallowBlaze.Presentation.Runtime;
 using Newtonsoft.Json.Linq;
 using UnityEditor;
 using UnityEngine;
@@ -23,13 +26,14 @@ namespace HallowBlaze.Editor.BoardAuthoring
     /// <summary>Maps the fixed grid and applies single-gesture edits through the document's own undo history.</summary>
     public sealed class BoardGridView
     {
-        private static readonly string[] PaletteIds =
+        private static readonly string[] PaletteIds = new[]
         {
             "legacy.floor", "ordinary.exit-terrain", "landmark.plate", "landmark.gate",
             "legacy.player", "ordinary.shambler.10", "legacy.wall", "landmark.boulder",
             "axe.basic", "landmark.radio-tower.rations", "ordinary.shambler.20", "legacy.food", "legacy.soda",
-            "legacy.bush-food", "ordinary.berries", "ordinary.carrot", "legacy.aid"
-        };
+            "legacy.bush-food", "ordinary.berries", "ordinary.carrot", "legacy.aid", StoneItemContent.DefinitionId, OrdinaryBoardContent.ListenerId,
+            ShovelRules.DefinitionId, OrdinaryBoardContent.BuriedCacheId, OrdinaryBoardContent.DiggableTerrainId
+        }.Concat(OrdinaryBoardContent.PaintedFloors.Keys).ToArray();
         private static readonly Dictionary<string, Sprite> Previews = new Dictionary<string, Sprite>();
         private GridPosition inputCell;
         private int inputVersion;
@@ -38,6 +42,12 @@ namespace HallowBlaze.Editor.BoardAuthoring
         /// <summary>Gets one visible brush per supported content type; retained duplicate fruit IDs remain selectable for recovery.</summary>
         public static IReadOnlyList<string> Palette { get; } = Array.AsReadOnly(PaletteIds
             .Where(id => id != "legacy.bush-food" && id != "landmark.radio-tower.rations").ToArray());
+
+        private static readonly IReadOnlyList<string> LegacyPalette = Array.AsReadOnly(Palette
+            .Where(id => !BoardAuthoringJson.RequiresSharedBoard(id)).ToArray());
+
+        internal static IReadOnlyList<string> PaletteFor(int schemaVersion) => schemaVersion == 2 ? Palette : LegacyPalette;
+
         /// <summary>Gets or sets the active occupancy layer; other layers at a cell are never erased implicitly.</summary>
         public BoardLayer Layer { get; set; } = BoardLayer.Terrain;
         /// <summary>Gets or sets whether the next cell activation selects, paints or erases.</summary>
@@ -109,6 +119,9 @@ namespace HallowBlaze.Editor.BoardAuthoring
             if (variant == null) { Message = "Select an existing variant."; return false; }
             if (mode == BoardPaintMode.Paint && LayerOf(contentId) != layer)
             { Message = "Selected content belongs to " + LayerOf(contentId) + ", not the active " + layer + " layer."; return false; }
+            if (mode == BoardPaintMode.Paint && BoardAuthoringJson.RequiresSharedBoard(contentId) && (int)snapshot["schemaVersion"] != 2)
+            { Message = "This brush requires a shared board. Fork the landmark to use it."; return false; }
+            string itemFamily = layer == BoardLayer.Item ? ResourceFamily(contentId) : null;
             JObject existing = EntityAt(variant, layer, cell);
             if (mode == BoardPaintMode.Erase && existing == null) return false;
             if (mode == BoardPaintMode.Paint && (string)existing?["contentId"] == contentId) return false;
@@ -129,10 +142,9 @@ namespace HallowBlaze.Editor.BoardAuthoring
                     if (!allowed.Values<string>().Contains(contentId)) allowed.Add(contentId);
                     if (layer == BoardLayer.Item)
                     {
-                        string family = contentId == "axe.basic" ? "tools" : contentId == "legacy.aid" ? "medical" : "food";
                         var budgets = (JArray)data["configuration"]["resourceBudgets"];
-                        if (!budgets.OfType<JObject>().Any(budget => (string)budget["resourceFamilyId"] == family))
-                            budgets.Add(new JObject { ["resourceFamilyId"] = family, ["itemCount"] = new JObject { ["minimum"] = 0, ["maximum"] = 64 } });
+                        if (!budgets.OfType<JObject>().Any(budget => (string)budget["resourceFamilyId"] == itemFamily))
+                            budgets.Add(new JObject { ["resourceFamilyId"] = itemFamily, ["itemCount"] = new JObject { ["minimum"] = 0, ["maximum"] = 64 } });
                     }
                 }
                 JObject target = Variant(data, variantId);
@@ -162,8 +174,8 @@ namespace HallowBlaze.Editor.BoardAuthoring
                     ((JArray)target["items"]).Add(new JObject
                     {
                         ["instanceId"] = NextItemId(target, identifier), ["entityId"] = identifier,
-                        ["itemDefinitionId"] = contentId, ["resourceFamilyId"] = contentId == "axe.basic" ? "tools" : contentId == "legacy.aid" ? "medical" : "food",
-                        ["initiallyObservable"] = true
+                        ["itemDefinitionId"] = contentId, ["resourceFamilyId"] = itemFamily,
+                        ["initiallyObservable"] = contentId != OrdinaryBoardContent.BuriedCacheId
                     });
                 if (contentId == "landmark.plate" || contentId == "landmark.gate")
                 {
@@ -200,33 +212,48 @@ namespace HallowBlaze.Editor.BoardAuthoring
                         if (sprite != null) break;
                     }
             }
+            sprite = OrdinaryBoardContent.ApplyPaintedFloor(contentId, sprite);
             Previews[contentId] = sprite;
             return sprite;
         }
 
-        /// <summary>Uses the actual source prefab name; there is no display-name translation table.</summary>
-        public static string ContentName(string contentId) => Prefab(contentId)?.name ?? contentId;
+        /// <summary>Uses the source prefab name or the label of a brush that reuses its sprite.</summary>
+        public static string ContentName(string contentId) => contentId switch
+        {
+            StoneItemContent.DefinitionId => "Stone",
+            OrdinaryBoardContent.ListenerId => "Listener",
+            ShovelRules.DefinitionId => "Shovel",
+            OrdinaryBoardContent.BuriedCacheId => "Buried cache",
+            OrdinaryBoardContent.DiggableTerrainId => "Diggable ground",
+            _ => OrdinaryBoardContent.PaintedFloors.TryGetValue(contentId, out var floor) ? floor.Name : Prefab(contentId)?.name ?? contentId
+        };
 
         private static GameObject Prefab(string contentId)
         {
+            if (OrdinaryBoardContent.PaintedFloors.ContainsKey(contentId)) contentId = "legacy.floor";
             string path;
             switch (contentId)
             {
                 case "legacy.player": path = "Assets/Prefabs/Player.prefab"; break;
+                case OrdinaryBoardContent.ListenerId:
                 case "ordinary.shambler.10": path = "Assets/Prefabs/Shambler10.prefab"; break;
                 case "ordinary.shambler.20": path = "Assets/Prefabs/Shambler20.prefab"; break;
+                case OrdinaryBoardContent.DiggableTerrainId:
                 case "legacy.floor": path = "Assets/Prefabs/Tiles/Floor1.prefab"; break;
                 case "legacy.wall": path = "Assets/Prefabs/Tiles/Bush01.prefab"; break;
                 case "ordinary.exit-terrain": path = "Assets/Prefabs/Tiles/Exit.prefab"; break;
+                case StoneItemContent.DefinitionId:
                 case "landmark.boulder": path = "Assets/Prefabs/Tiles/Boulder.prefab"; break;
                 case "landmark.plate": path = "Assets/Prefabs/Tiles/PressurePlate.prefab"; break;
                 case "landmark.gate": path = "Assets/Prefabs/Tiles/Gate.prefab"; break;
+                case ShovelRules.DefinitionId:
                 case "axe.basic": path = "Assets/Prefabs/Tiles/Axe.prefab"; break;
                 case "landmark.radio-tower.rations":
                 case "legacy.food": path = "Assets/Prefabs/Tiles/Raspberries.prefab"; break;
                 case "legacy.soda": path = "Assets/Prefabs/Tiles/Soda.prefab"; break;
                 case "legacy.bush-food":
                 case "ordinary.berries": path = "Assets/Prefabs/Tiles/Blueberries.prefab"; break;
+                case OrdinaryBoardContent.BuriedCacheId:
                 case "ordinary.carrot": path = "Assets/Prefabs/Tiles/Carrot.prefab"; break;
                 case "legacy.aid": path = "Assets/Prefabs/Tiles/AidKit.prefab"; break;
                 default: return null;
@@ -311,11 +338,11 @@ namespace HallowBlaze.Editor.BoardAuthoring
                         foreach (JObject entity in ((JArray)variant["entities"]).OfType<JObject>().Where(row => (int)row["x"] == horizontal && (int)row["y"] == vertical)
                             .OrderBy(row => (string)row["layer"] == "Terrain" ? 0 : (string)row["layer"] == "Obstacle" ? 1 : (string)row["layer"] == "Item" ? 2 : 3))
                         {
-                            Sprite sprite = Preview((string)entity["contentId"]);
+                            string contentId = (string)entity["contentId"];
                             float scale = (string)entity["layer"] == "Terrain" ? 1f : (string)entity["layer"] == "Item" ? 0.4f : 0.7f;
                             Rect image = new Rect(rect.center.x - rect.width * scale / 2, rect.center.y - rect.height * scale / 2, rect.width * scale, rect.height * scale);
                             if ((string)entity["layer"] == "Item") image.position += new Vector2(rect.width * 0.22f, rect.height * 0.22f);
-                            DrawSprite(image, sprite);
+                            DrawSprite(image, contentId);
                         }
                         if (position.Equals(SelectedCell))
                         {
@@ -335,8 +362,9 @@ namespace HallowBlaze.Editor.BoardAuthoring
             return changed;
         }
 
-        internal static void DrawSprite(Rect rect, Sprite sprite)
+        internal static void DrawSprite(Rect rect, string contentId)
         {
+            Sprite sprite = Preview(contentId);
             if (sprite == null) return;
             Rect source = sprite.textureRect;
             GUI.DrawTextureWithTexCoords(rect, sprite.texture, new Rect(source.x / sprite.texture.width, source.y / sprite.texture.height,
@@ -350,12 +378,23 @@ namespace HallowBlaze.Editor.BoardAuthoring
 
         internal static BoardLayer LayerOf(string contentId)
         {
-            if (contentId == "legacy.player" || contentId == "ordinary.shambler.10" || contentId == "ordinary.shambler.20") return BoardLayer.Actor;
+            if (contentId == "legacy.player" || contentId == "ordinary.shambler.10" || contentId == "ordinary.shambler.20" ||
+                contentId == OrdinaryBoardContent.ListenerId) return BoardLayer.Actor;
             if (contentId == "legacy.wall" || contentId == "landmark.boulder") return BoardLayer.Obstacle;
             if (contentId == "axe.basic" || contentId == "landmark.radio-tower.rations" || contentId == "legacy.food" || contentId == "legacy.soda" ||
-                contentId == "legacy.bush-food" || contentId == "ordinary.berries" || contentId == "ordinary.carrot" || contentId == "legacy.aid") return BoardLayer.Item;
+                contentId == "legacy.bush-food" || contentId == "ordinary.berries" || contentId == "ordinary.carrot" || contentId == "legacy.aid" ||
+                contentId == StoneItemContent.DefinitionId || contentId == ShovelRules.DefinitionId ||
+                contentId == OrdinaryBoardContent.BuriedCacheId) return BoardLayer.Item;
             return BoardLayer.Terrain;
         }
+
+        private static string ResourceFamily(string contentId) => contentId switch
+        {
+            "axe.basic" or ShovelRules.DefinitionId => "tools",
+            "legacy.aid" => "medical",
+            StoneItemContent.DefinitionId => "stones",
+            _ => "food"
+        };
 
         internal static JToken[] References(JObject data, JObject variant, int identifier)
         {

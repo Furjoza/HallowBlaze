@@ -896,7 +896,7 @@ namespace HallowBlaze.Tests.EditMode
         [Test]
         public void PaletteHasExistingSpritesAndExplicitAllowedContent()
         {
-            Assert.That(BoardGridView.Palette.Count, Is.EqualTo(15));
+            Assert.That(BoardGridView.Palette.Count, Is.EqualTo(24));
             Assert.That(BoardGridView.Palette.Distinct().Count(), Is.EqualTo(BoardGridView.Palette.Count));
             Assert.That(BoardGridView.Palette, Does.Not.Contain("legacy.bush-food").And.Not.Contain("landmark.radio-tower.rations"));
             foreach (string id in BoardGridView.Palette) Assert.That(BoardGridView.Preview(id), Is.Not.Null, id);
@@ -908,7 +908,8 @@ namespace HallowBlaze.Tests.EditMode
             Assert.That(document.Snapshot()["configuration"]["allowedContentIds"].ToString(), Does.Contain("landmark.boulder"));
             Assert.That(document.Undo(), Is.True);
             Assert.That(document.Snapshot()["configuration"]["allowedContentIds"].ToString(), Does.Not.Contain("landmark.boulder"));
-            Assert.Throws<ArgumentException>(() => grid.ChooseContent("enemy.listener"));
+            grid.ChooseContent("enemy.listener");
+            Assert.That(grid.Activate(document, "base", new GridPosition(3, 3)), Is.False);
         }
 
         /// <summary>Exercises a shown Editor window with real pointer/key events at wide/narrow sizes, then saves and reopens without JSON editing.</summary>
@@ -1073,6 +1074,35 @@ namespace HallowBlaze.Tests.EditMode
                 }
             }
             finally { window.CloseAfterDecision(BoardDocumentDecision.Discard); }
+        }
+
+        /// <summary>Opening a legacy landmark hides shared-only brushes and clears an incompatible selection.</summary>
+        [Test]
+        public void LegacyPaletteClearsSharedBrushWhenOpeningLandmark()
+        {
+            string root = Path.Combine(Path.GetTempPath(), "HB-LegacyPalette-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(root);
+            var window = ScriptableObject.CreateInstance<BoardAuthoringWindow>();
+            window.ShowUtility();
+            try
+            {
+                Assert.That(window.TryConfigureRoot(root), Is.True, window.LastError);
+                Assert.That(window.TryNew("draft.brush", "draft.brush.config", () => BoardDocumentDecision.Discard), Is.True);
+                window.Grid.ChooseContent("ordinary.floor.snow");
+                Assert.That(window.TryOpen(TemplatePath, () => BoardDocumentDecision.Discard), Is.True, window.LastError);
+                Assert.That(window.Grid.ContentId, Is.EqualTo("legacy.floor"));
+                Assert.That(window.Grid.Mode, Is.EqualTo(BoardPaintMode.Select));
+                var paletteFor = typeof(BoardGridView).GetMethod("PaletteFor", BindingFlags.Static | BindingFlags.NonPublic);
+                var palette = (System.Collections.Generic.IReadOnlyList<string>)paletteFor.Invoke(null, new object[] { 1 });
+                Assert.That(palette.Count, Is.EqualTo(15));
+                Assert.That(palette, Does.Not.Contain("consumable.stone").And.Not.Contain("ordinary.floor.snow")
+                    .And.Not.Contain("ordinary.floor.sand").And.Not.Contain("ordinary.floor.bog").And.Not.Contain("ordinary.floor.asphalt"));
+            }
+            finally
+            {
+                window.CloseAfterDecision(BoardDocumentDecision.Discard);
+                Directory.Delete(root, true);
+            }
         }
 
         /// <summary>Native failed save and Cancel cannot close an invalid draft; unexpected destruction recovers the same edits and history.</summary>

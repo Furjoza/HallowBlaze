@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using HallowBlaze.Core.Board.Primitives;
 using HallowBlaze.Core.Board.State;
 using HallowBlaze.Core.Generation;
@@ -7,6 +8,7 @@ using HallowBlaze.Core.Generation.Pipeline;
 using HallowBlaze.Core.Generation.Validation;
 using HallowBlaze.Core.State;
 using HallowBlaze.Core.Turns.Resolution;
+using UnityEngine;
 
 namespace HallowBlaze.Presentation.Runtime
 {
@@ -19,6 +21,12 @@ namespace HallowBlaze.Presentation.Runtime
         public const string Enemy10Id = "ordinary.shambler.10";
         /// <summary>Identifies the current 20 HP Shambler variant independently of prefab identity.</summary>
         public const string Enemy20Id = "ordinary.shambler.20";
+        /// <summary>Identifies the existing noise-driven Listener on authored shared boards.</summary>
+        public const string ListenerId = ListenerDefinition.ContentId;
+        /// <summary>Identifies a hidden food cache that must be excavated before pickup.</summary>
+        public const string BuriedCacheId = "legacy.buried-food";
+        /// <summary>Identifies walkable terrain on which a shovel can create a temporary pit.</summary>
+        public const string DiggableTerrainId = "shovel.diggable";
         /// <summary>Identifies blueberries worth ten Food; version 6 protects them with a clearable blocking bush.</summary>
         public const string BerryFoodId = "ordinary.berries";
         /// <summary>Grants ten Food for blueberries under both current and retained legacy content IDs, independent of map placement.</summary>
@@ -27,6 +35,100 @@ namespace HallowBlaze.Presentation.Runtime
         public const int RaspberryFoodReward = 5;
         /// <summary>Identifies a visible carrot worth exactly fifteen Food, separate from legacy buried caches.</summary>
         public const string CarrotFoodId = "ordinary.carrot";
+
+        /// <summary>Gets authorable floor appearances that share ordinary walkability and do not change generation.</summary>
+        public static IReadOnlyDictionary<string, (string Name, Color Tint)> PaintedFloors { get; } =
+            new ReadOnlyDictionary<string, (string Name, Color Tint)>(new Dictionary<string, (string Name, Color Tint)>(StringComparer.Ordinal)
+            {
+                { "ordinary.floor.snow", ("Snow", new Color32(215, 234, 255, 255)) },
+                { "ordinary.floor.sand", ("Desert", new Color32(255, 173, 100, 255)) },
+                { "ordinary.floor.bog", ("Swamp", new Color32(133, 188, 94, 255)) },
+                { "ordinary.floor.asphalt", ("Asphalt", new Color32(136, 141, 150, 255)) }
+            });
+
+        private static readonly Dictionary<(Sprite Source, string ContentId), Sprite> FloorPreviews =
+            new Dictionary<(Sprite Source, string ContentId), Sprite>();
+
+        static OrdinaryBoardContent()
+        {
+    #if UNITY_EDITOR
+            UnityEditor.AssemblyReloadEvents.beforeAssemblyReload += ReleaseFloorPreviews;
+            UnityEditor.EditorApplication.quitting += ReleaseFloorPreviews;
+    #else
+            Application.quitting += ReleaseFloorPreviews;
+    #endif
+        }
+
+        /// <summary>Recolors a floor sprite in memory, retaining its alpha, scale, and pixel detail; headless rendering keeps the source.</summary>
+        public static Sprite ApplyPaintedFloor(string contentId, Sprite source)
+        {
+            if (source == null || !PaintedFloors.TryGetValue(contentId, out var floor) ||
+                SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null) return source;
+            var key = (source, contentId);
+            if (FloorPreviews.TryGetValue(key, out Sprite preview) && preview != null) return preview;
+
+            Rect region = source.textureRect;
+            var target = RenderTexture.GetTemporary((int)region.width, (int)region.height, 0, RenderTextureFormat.ARGB32);
+            RenderTexture previous = RenderTexture.active;
+            Texture2D texture = null;
+            try
+            {
+                texture = new Texture2D(target.width, target.height, TextureFormat.RGBA32, false)
+                { filterMode = source.texture.filterMode, wrapMode = TextureWrapMode.Clamp, hideFlags = HideFlags.HideAndDontSave };
+                Graphics.Blit(source.texture, target, region.size / new Vector2(source.texture.width, source.texture.height),
+                    region.position / new Vector2(source.texture.width, source.texture.height));
+                RenderTexture.active = target;
+                texture.ReadPixels(new Rect(0, 0, target.width, target.height), 0, 0, false);
+                Color[] pixels = texture.GetPixels();
+                for (int index = 0; index < pixels.Length; index++)
+                {
+                    Color original = pixels[index];
+                    Color colored = floor.Tint * Mathf.Lerp(0.65f, 1.35f, original.grayscale);
+                    colored.a = original.a;
+                    pixels[index] = colored;
+                }
+                texture.SetPixels(pixels);
+                texture.Apply(false, true);
+                preview = Sprite.Create(texture, new Rect(0, 0, target.width, target.height), source.pivot / source.rect.size,
+                    source.pixelsPerUnit, 0, SpriteMeshType.FullRect);
+                preview.hideFlags = HideFlags.HideAndDontSave;
+                FloorPreviews[key] = preview;
+                return preview;
+            }
+            catch
+            {
+                DestroyFloorPreview(preview);
+                DestroyFloorPreview(texture);
+                throw;
+            }
+            finally
+            {
+                RenderTexture.active = previous;
+                RenderTexture.ReleaseTemporary(target);
+            }
+        }
+
+        private static void ReleaseFloorPreviews()
+        {
+            foreach (Sprite preview in FloorPreviews.Values)
+            {
+                if (preview == null) continue;
+                Texture2D texture = preview.texture;
+                DestroyFloorPreview(preview);
+                DestroyFloorPreview(texture);
+            }
+            FloorPreviews.Clear();
+        }
+
+        private static void DestroyFloorPreview(UnityEngine.Object asset)
+        {
+            if (asset == null) return;
+#if UNITY_EDITOR
+            UnityEngine.Object.DestroyImmediate(asset);
+#else
+            UnityEngine.Object.Destroy(asset);
+#endif
+        }
 
         /// <summary>Creates detached authoritative definitions; automatic food rewards remain compatibility effects only.</summary>
         public static BoardValidationCatalog CreateCatalog()
@@ -56,10 +158,19 @@ namespace HallowBlaze.Presentation.Runtime
             definitions.Add(new BoardEntityDefinition(BoardLayer.Item, EntityKind.Item, StoneItemContent.DefinitionId));
             if (authoring)
             {
+                foreach (var kind in new[] { LegacyBoardContentKind.Listener, LegacyBoardContentKind.BuriedFood, LegacyBoardContentKind.DiggableGround })
+                {
+                    LegacyBoardContentCatalog.TryGetDefinition(kind, out var content);
+                    definitions.Add(content.CreateBoardDefinition());
+                }
+                var floor = definitions.Find(definition => definition.ContentId == "legacy.floor");
+                foreach (string contentId in PaintedFloors.Keys)
+                    definitions.Add(new BoardEntityDefinition(floor.Layer, floor.Kind, contentId, floor.Traits));
                 definitions.Add(BoulderPushAction.Definition);
                 definitions.Add(PlateGateValidator.PlateContent);
                 definitions.Add(PlateGateValidator.GateContent);
                 definitions.Add(new BoardEntityDefinition(BoardLayer.Item, EntityKind.Item, "axe.basic"));
+                definitions.Add(new BoardEntityDefinition(BoardLayer.Item, EntityKind.Item, ShovelRules.DefinitionId));
                 definitions.Add(new BoardEntityDefinition(BoardLayer.Item, EntityKind.Item, RadioTowerLandmark.RationsId,
                     BoardEntityTraits.Default, RaspberryFoodReward));
             }
@@ -70,6 +181,8 @@ namespace HallowBlaze.Presentation.Runtime
             if (authoring)
             {
                 families.Add("axe.basic", "tools");
+                families.Add(ShovelRules.DefinitionId, "tools");
+                families.Add(BuriedCacheId, "food");
                 families.Add(RadioTowerLandmark.RationsId, "food");
                 sources.Add(RadioTowerLandmark.AxeSourceId, "axe.basic");
                 sources.Add("source.radio-tower.rations", RadioTowerLandmark.RationsId);

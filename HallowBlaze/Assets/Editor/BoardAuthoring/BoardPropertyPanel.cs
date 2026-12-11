@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using HallowBlaze.Core.Board.Primitives;
+using HallowBlaze.Core.Turns.Resolution;
+using HallowBlaze.Presentation.Runtime;
 using Newtonsoft.Json.Linq;
 using UnityEditor;
 using UnityEngine;
@@ -204,7 +206,11 @@ namespace HallowBlaze.Editor.BoardAuthoring
                     edited["instanceId"] = EditorGUILayout.DelayedTextField("Spawn ID", (string)binding["instanceId"]);
                     EditorGUILayout.LabelField("Definition", (string)binding["itemDefinitionId"]);
                     EditorGUILayout.LabelField("Family", (string)binding["resourceFamilyId"]);
-                    edited["initiallyObservable"] = EditorGUILayout.Toggle("Observable", (bool)binding["initiallyObservable"]);
+                    string definitionId = (string)binding["itemDefinitionId"];
+                    if (definitionId == OrdinaryBoardContent.BuriedCacheId || definitionId == ShovelRules.DefinitionId)
+                        EditorGUILayout.LabelField("Observable", definitionId == ShovelRules.DefinitionId ? "Yes" : "Reward hidden");
+                    else
+                        edited["initiallyObservable"] = EditorGUILayout.Toggle("Observable", (bool)binding["initiallyObservable"]);
                     OptionalText(edited, "sourceId", "Fixed Source", new[] { "source.radio-tower.axe", "source.radio-tower.rations" });
                 }
                 else
@@ -245,7 +251,7 @@ namespace HallowBlaze.Editor.BoardAuthoring
             EditorGUILayout.Space(6);
             EditorGUILayout.LabelField("Allowed Content", EditorStyles.boldLabel);
             var allowed = (JArray)config["allowedContentIds"];
-            foreach (string contentId in BoardGridView.Palette)
+            foreach (string contentId in BoardGridView.PaletteFor((int)data["schemaVersion"]))
             {
                 bool present = allowed.Values<string>().Contains(contentId);
                 bool selected = EditorGUILayout.ToggleLeft(contentId, present);

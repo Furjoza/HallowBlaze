@@ -17,23 +17,25 @@ namespace HallowBlaze.Editor.BoardAuthoring
         private static readonly Color SelectionColor = new Color(0.34f, 0.84f, 0.75f);
         private static readonly Color GoalColor = new Color(0.99f, 0.73f, 0.39f);
         private static readonly int CanvasControl = "RouteSketchCanvas".GetHashCode();
-        private readonly List<string> pathA = new List<string>();
-        private readonly List<string> pathB = new List<string>();
+        [SerializeField] private List<string> pathA = new List<string>();
+        [SerializeField] private List<string> pathB = new List<string>();
         [SerializeField] private string serializedSketch;
         [SerializeField] private string sourcePath;
         [SerializeField] private bool dirty;
         private RouteSketch sketch;
         private WorldGraphValidationResult validation;
-        private string nodeId;
-        private string roadId;
-        private string originId;
+        [SerializeField] private string nodeId;
+        [SerializeField] private string roadId;
+        [SerializeField] private string originId;
+        [SerializeField] private string boardLibrary;
+        [SerializeField] private BoardTestPlaySettings pathSettings = new BoardTestPlaySettings();
         private string connectionStart;
         private string draggedNode;
         private Vector2 dragOrigin;
         private Vector2Int dragCell;
         private Vector2Int dragStartCell;
         private float dragScale;
-        private int segmentIndex;
+        [SerializeField] private int segmentIndex;
         private Tool tool;
         private Vector2 scroll;
         private Vector2 inspectorScroll;
@@ -57,7 +59,14 @@ namespace HallowBlaze.Editor.BoardAuthoring
             try
             {
                 if (!string.IsNullOrEmpty(serializedSketch))
-                    SetDocument(RouteSketch.Read(serializedSketch), sourcePath, dirty);
+                {
+                    sketch = RouteSketch.Read(serializedSketch);
+                    if (!sketch.World.TryGetNode(originId, out _)) { originId = sketch.World.StartNodeId; ResetPaths(); }
+                    if (!sketch.World.TryGetNode(nodeId, out _)) nodeId = originId;
+                    if (sketch.World.TryGetEdge(roadId, out var road)) segmentIndex = Mathf.Clamp(segmentIndex, 0, road.SegmentCount - 1);
+                    else SelectRoad(null);
+                    UpdateState(dirty);
+                }
                 else CopyPrototype();
             }
             catch (Exception exception) { error = exception.Message; }
@@ -69,6 +78,7 @@ namespace HallowBlaze.Editor.BoardAuthoring
             DrawToolbar();
             if (!string.IsNullOrEmpty(error)) EditorGUILayout.HelpBox(error, MessageType.Error);
             if (sketch == null) return;
+            using (new EditorGUI.DisabledScope(SketchPlayBlocked))
             using (var view = new EditorGUILayout.ScrollViewScope(scroll))
             {
                 scroll = view.scrollPosition;
@@ -94,13 +104,18 @@ namespace HallowBlaze.Editor.BoardAuthoring
         {
             using (new EditorGUILayout.HorizontalScope(EditorStyles.toolbar))
             {
-                if (GUILayout.Button("Copy Prototype", EditorStyles.toolbarButton)) Run(() => { if (ConfirmReplace()) CopyPrototype(); });
-                if (ToolbarIcon("FolderOpened Icon", "Open Route Sketch")) Run(OpenDialog);
-                using (new EditorGUI.DisabledScope(sketch == null))
+                using (new EditorGUI.DisabledScope(SketchPlayBlocked))
                 {
-                    if (ToolbarIcon("SaveActive", "Save Route Sketch as a new revision")) Save(false);
-                    if (GUILayout.Button("Save As", EditorStyles.toolbarButton)) Save(true);
+                    if (GUILayout.Button("Copy Prototype", EditorStyles.toolbarButton)) Run(() => { if (ConfirmReplace()) CopyPrototype(); });
+                    if (ToolbarIcon("FolderOpened Icon", "Open Route Sketch")) Run(OpenDialog);
+                    using (new EditorGUI.DisabledScope(sketch == null))
+                    {
+                        if (ToolbarIcon("SaveActive", "Save Route Sketch as a new revision")) Save(false);
+                        if (GUILayout.Button("Save As", EditorStyles.toolbarButton)) Save(true);
+                    }
                 }
+                if (BoardTestPlayLauncher.HasSketchRecovery && GUILayout.Button("Stop Test", EditorStyles.toolbarButton))
+                    BoardTestPlayLauncher.Stop(UnityEditor.SceneManagement.EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo);
                 GUILayout.FlexibleSpace();
                 GUILayout.Label((string.IsNullOrEmpty(sourcePath) ? "Untitled sketch" : Path.GetFileName(sourcePath)) + (dirty ? " *" : ""),
                     EditorStyles.miniLabel);
@@ -189,6 +204,17 @@ namespace HallowBlaze.Editor.BoardAuthoring
                     if (node.NodeId == world.GoalNodeId) name += " (Goal)";
                     GUI.Label(caption, new GUIContent(name, sketch.Label(node.NodeId)), label);
                 }
+            }
+
+            if (!GUI.enabled)
+            {
+                if (GUIUtility.hotControl == control)
+                {
+                    GUIUtility.hotControl = 0;
+                    draggedNode = null;
+                    panning = false;
+                }
+                return;
             }
 
             switch (current.GetTypeForControl(control))
@@ -415,6 +441,20 @@ namespace HallowBlaze.Editor.BoardAuthoring
             EditorGUILayout.LabelField("Goal", ShortLabel(sketch.World.GoalNodeId));
             DrawPath("A", pathA);
             DrawPath("B", pathB);
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                GUILayout.Label(new GUIContent(string.IsNullOrEmpty(boardLibrary) ? "No board library" : Path.GetFileName(boardLibrary), boardLibrary));
+                if (GUILayout.Button("Choose Board Library", GUILayout.Width(150f)))
+                {
+                    string folder = EditorUtility.OpenFolderPanel("Sandbox Board Library", boardLibrary ?? DialogDirectory, "");
+                    if (!string.IsNullOrEmpty(folder)) boardLibrary = folder;
+                }
+                if (!string.IsNullOrEmpty(boardLibrary) && GUILayout.Button("Clear", GUILayout.Width(48f))) boardLibrary = null;
+            }
+            pathSettings.Seed = EditorGUILayout.IntField("Seed", pathSettings.Seed);
+            pathSettings.Health = EditorGUILayout.IntField("Health", pathSettings.Health);
+            pathSettings.Food = EditorGUILayout.IntField("Food", pathSettings.Food);
+            pathSettings.EquipAxe = EditorGUILayout.Toggle("Start With Axe", pathSettings.EquipAxe);
         }
 
         private void DrawPath(string name, List<string> path)
@@ -435,10 +475,23 @@ namespace HallowBlaze.Editor.BoardAuthoring
                     if (selected > 0) { path.Add(roads[selected - 1]); Repaint(); }
                 }
                 if (Icon("Toolbar Minus", "Remove last road", path.Count > 0)) { path.RemoveAt(path.Count - 1); Repaint(); }
+                using (new EditorGUI.DisabledScope(!measure.ReachesGoal || path.Count < 2))
+                    if (GUILayout.Button("Play Path " + name, GUILayout.Width(92f))) Run(() => LaunchPath(path));
             }
             if (path.Count > 0)
                 EditorGUILayout.LabelField(string.Join(" > ", path.Select(id => sketch.World.TryGetEdge(id, out var edge) ? ShortLabel(edge.ToNodeId) : id)),
                     EditorStyles.wordWrappedMiniLabel);
+        }
+
+        private static bool SketchPlayBlocked => BoardTestPlayLauncher.HasRecovery || EditorApplication.isPlayingOrWillChangePlaymode;
+
+        private void LaunchPath(List<string> path)
+        {
+            var snapshot = BoardRouteTestSnapshot.CaptureSketch(sketch, originId, path.ToArray(), boardLibrary);
+            if (!BoardTestPlayLauncher.TryLaunchSketch(snapshot, pathSettings,
+                preview => EditorUtility.DisplayDialog("Play Sketch Path", preview, "Start", "Cancel"),
+                UnityEditor.SceneManagement.EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo))
+                error = BoardTestPlayLauncher.LastMessage;
         }
 
         private void DrawDiagnostics()

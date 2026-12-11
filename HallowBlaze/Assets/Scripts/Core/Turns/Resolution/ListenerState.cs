@@ -7,6 +7,9 @@ namespace HallowBlaze.Core.Turns.Resolution
     /// <summary>Immutable noise-only investigation rule; it grants no player knowledge, attacks or random perception.</summary>
     public sealed class ListenerDefinition
     {
+        /// <summary>Identifies the existing noise-driven Listener independently of its view.</summary>
+        public const string ContentId = "enemy.listener";
+
         /// <summary>Gets the stable rule name for the prototype Listener.</summary>
         public string RuleName => "Investigate the latest audible emission; otherwise wait";
     }
