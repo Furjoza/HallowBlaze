@@ -223,6 +223,21 @@ namespace HallowBlaze.Tests.EditMode
             Assert.That(run.Health, Is.EqualTo(100));
         }
 
+        [TestCase(false, 2)]
+        [TestCase(true, 3)]
+        public void LegacyFloorUsesTheExplicitRoadSnowRule(bool snowFloor, int strength)
+        {
+            RunState run = CreateRun();
+            using (BoardRuntime runtime = LegacyBoardRuntimeComposer.Compose(CreateRequest(run), run,
+                new GridBounds(0, 0, 1, 1), CreateValidLayout(), snowFloor: snowFloor))
+            {
+                TurnResult step = runtime.Controller.Resolve(new MoveCommand(Direction.North));
+                Assert.That(step.Accepted, Is.True);
+                Assert.That(step.Events.OfType<NoiseEvent>().Single().Noise.Strength, Is.EqualTo(strength));
+                Assert.That(run.Satiety, Is.EqualTo(99));
+            }
+        }
+
         [Test]
         public void Compose_ExitDescriptorMarksWalkableTerrainAndResolvesOneExitAfterCost()
         {

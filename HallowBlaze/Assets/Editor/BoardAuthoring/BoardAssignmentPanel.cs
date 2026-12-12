@@ -73,7 +73,8 @@ namespace HallowBlaze.Editor.BoardAuthoring
             segmentIndex = EditorGUILayout.Popup("Segment", segmentIndex, segments.Select((segment, index) => (landmarkTarget ? selectedRoute.SegmentCount : index + 1) +
                 "/" + selectedRoute.SegmentCount + " | " + segment.SegmentId).ToArray());
             segmentId = segments[segmentIndex].SegmentId;
-            EditorGUILayout.LabelField(sketchTarget ? "Road Biome" : "Destination Biome", BiomeLabel(selectedRoute), EditorStyles.miniLabel);
+            EditorGUILayout.LabelField(sketchTarget || selectedRoute.Biome != null ? "Road Biome" : "Destination Biome",
+                BiomeLabel(selectedRoute), EditorStyles.miniLabel);
             EditorGUILayout.LabelField("World", world.WorldDefinitionId + "/" + world.Version, EditorStyles.miniLabel);
             using (new EditorGUILayout.HorizontalScope())
             {
@@ -101,16 +102,18 @@ namespace HallowBlaze.Editor.BoardAuthoring
             segmentId = candidate.Edges[0].Segments[0].SegmentId;
         }
 
-        internal bool UsesSnowFloor(string edgeId) => sketchTarget && SketchBiome(edgeId) == RouteSketch.ColdBiome;
+        internal bool UsesSnowFloor(string edgeId) => ResolveRoadBiome(edgeId)?.CoversOrdinaryFloorWithSnow == true;
 
-        internal bool SelectedRoadUsesSnowFloor => enabled && sketchTarget &&
+        internal bool SelectedRoadUsesSnowFloor => enabled &&
             World.TryGetSegment(segmentId, out _, out var route) && UsesSnowFloor(route.EdgeId);
 
-        internal string BiomeLabel(WorldEdgeDefinition route) => sketchTarget
-            ? RouteSketch.BiomeName(SketchBiome(route.EdgeId))
-            : World.TryGetNode(route.ToNodeId, out var node) ? node.BiomeFamily : "Not selected";
+        internal string BiomeLabel(WorldEdgeDefinition route) => ResolveRoadBiome(route.EdgeId)?.DisplayName ??
+            (sketchTarget ? "Not selected" : World.TryGetNode(route.ToNodeId, out var node) ? node.BiomeFamily : "Not selected");
 
         private string SketchBiome(string edgeId) => roadBiomes == null ? null : Array.Find(roadBiomes, biome => biome.EdgeId == edgeId).BiomeId;
+
+        private BiomeDefinition ResolveRoadBiome(string edgeId) =>
+            World.TryGetEdge(edgeId, out var edge) ? edge.Biome ?? (sketchTarget ? BiomeDefinition.Resolve(SketchBiome(edgeId)) : null) : null;
 
         internal void SelectSketchTarget(RouteSketch sketch, string targetSegment)
         {
@@ -121,8 +124,7 @@ namespace HallowBlaze.Editor.BoardAuthoring
             world = candidate;
             worldJson = json;
             sketchTarget = true;
-            roadBiomes = candidate.Edges.Select(road => new RoadBiome { EdgeId = road.EdgeId, BiomeId = sketch.RoadBiome(road.EdgeId) })
-                .Where(biome => biome.BiomeId != null).ToArray();
+            roadBiomes = Array.Empty<RoadBiome>();
             segmentId = targetSegment;
             enabled = true;
             landmarkTarget = candidate.TryGetNode(edge.ToNodeId, out var destination) && destination.PlaceKind == "landmark" &&

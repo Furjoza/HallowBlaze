@@ -225,8 +225,8 @@ namespace HallowBlaze.Presentation.Runtime
         public bool IsDisposed => disposed;
 
         /// <summary>Reports whether the frozen sketch launch requests a snow appearance for the given road, without changing board content.</summary>
-        public bool UsesSnowFloor(string edgeId) => !disposed && data.ColdFloorRoadIds != null &&
-            data.ColdFloorRoadIds.Contains(edgeId, StringComparer.Ordinal);
+        public bool UsesSnowFloor(string edgeId) => !disposed && World.TryGetEdge(edgeId, out var edge) &&
+            (edge.Biome?.CoversOrdinaryFloorWithSnow ?? (data.ColdFloorRoadIds?.Contains(edgeId, StringComparer.Ordinal) == true));
 
         /// <summary>Gets or sets the sandbox-only high score, never the player's local record.</summary>
         public int HighScore { get; set; }

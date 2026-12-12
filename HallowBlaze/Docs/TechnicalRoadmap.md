@@ -8067,14 +8067,14 @@ For a first comparison, assume 16 accepted turns per board, 3 seconds per accept
 
 ## `M8.2` — Dwa biomy różniące się regułą
 
-**Status:** `Planned` for biome definitions and campaign integration. The owner approved the snow footstep rule on 2026-12-10; its runtime and sandbox implementation is delivered below.
+**Status:** `Planned` for campaign integration and human acceptance. The reusable biome definitions and the approved snow behavior are implemented.
 
 **Priorytet:** P1  
 **Powiązany kontrakt:** sekcje 15, 17 i 20.
 
 **Rationale:** Podróż na północ potrzebuje widocznego postępu geograficznego, ale sam reskin nie zmienia decyzji. Dwa biomy wystarczą do sprawdzenia uczenia i kombinowania reguł bez produkcji pór roku.
 
-**Obecne zachowanie:** Plansze używają jednego zestawu terenu i nie posiadają biome definition.
+**Obecne zachowanie:** Authored roads can reference the shared Forest or Cold zone definition. Both use the current prototype content catalog; Cold zone covers ordinary floor in snow on generated and authored boards. Legacy roads without a biome keep their previous behavior.
 
 **Oczekiwany rezultat:** Forest keeps ordinary footsteps on non-snow ground. Walking onto snow raises the footstep propagation budget by one without changing movement cost, duration, or other noise. The graph leads north toward colder terrain. A biome defines shared appearance, available terrain/content types and accepted rules for several named routes. Each route references a biome; its segments resolve compatible content/configuration from that reference, never from the destination node or route name. Initial authoring does not introduce cross-biome route transitions.
 

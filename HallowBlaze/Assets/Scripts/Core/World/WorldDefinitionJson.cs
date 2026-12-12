@@ -18,7 +18,8 @@ namespace HallowBlaze.Core.World
             {
                 Culture = CultureInfo.InvariantCulture,
                 MissingMemberHandling = MissingMemberHandling.Error,
-                NullValueHandling = NullValueHandling.Include
+                NullValueHandling = NullValueHandling.Include,
+                MetadataPropertyHandling = MetadataPropertyHandling.Ignore
             };
 
         /// <summary>Writes an immutable world in the existing format, preserving the authored order of each road's boards.</summary>
@@ -38,6 +39,7 @@ namespace HallowBlaze.Core.World
                 {
                     EdgeId = edge.EdgeId, FromNodeId = edge.FromNodeId, ToNodeId = edge.ToNodeId,
                     Direction = edge.WorldDirection, ClueKey = edge.ClueKey,
+                    BiomeId = edge.Biome?.Id,
                     Segments = edge.Segments.Select(segment => new RouteSegmentDto
                     {
                         SegmentId = segment.SegmentId, GenerationConfigurationId = segment.GenerationConfigurationId,
@@ -79,15 +81,29 @@ namespace HallowBlaze.Core.World
                 document = parsedDocument;
             }
 
-            if (document["edges"] is JArray edgeRows)
+            foreach (JProperty field in document.Properties())
+                if (string.Equals(field.Name, "edges", StringComparison.OrdinalIgnoreCase) && field.Name != "edges")
+                    throw new JsonSerializationException("The edges field name is case-sensitive.");
+
+            if (!(document["edges"] is JArray edgeRows))
+                throw new JsonSerializationException("The edges field must be an array.");
+            else
                 foreach (JToken edgeRow in edgeRows)
                 {
                     if (!(edgeRow is JObject rawEdge))
                         continue;
                     foreach (JProperty field in rawEdge.Properties())
+                    {
                         if (string.Equals(field.Name, "segments", StringComparison.OrdinalIgnoreCase) && field.Name != "segments")
                             throw new JsonSerializationException("Segment field names are case-sensitive.");
-                    if (rawEdge["segments"] is JArray segmentRows)
+                        if (string.Equals(field.Name, "biomeId", StringComparison.OrdinalIgnoreCase) &&
+                            (field.Name != "biomeId" || field.Value.Type != JTokenType.String || rawEdge["segments"] == null))
+                            throw new JsonSerializationException("A route biome requires a case-sensitive biomeId string and explicit segments.");
+                    }
+                    if (rawEdge.TryGetValue("segments", out JToken rawSegments))
+                    {
+                        if (!(rawSegments is JArray segmentRows))
+                            throw new JsonSerializationException("The segments field must be an array.");
                         foreach (JToken segmentRow in segmentRows)
                         {
                             if (!(segmentRow is JObject row))
@@ -99,6 +115,7 @@ namespace HallowBlaze.Core.World
                             RequireSegmentToken(row, "generationConfigurationId", JTokenType.String);
                             RequireSegmentToken(row, "generationVersion", JTokenType.Integer);
                         }
+                    }
                 }
 
             JsonSerializer serializer = JsonSerializer.Create(SerializerSettings);
@@ -139,7 +156,7 @@ namespace HallowBlaze.Core.World
                             segment.GenerationConfigurationId, segment.GenerationVersion));
                     }
                     edges.Add(new WorldEdgeDefinition(edge.EdgeId, edge.FromNodeId, edge.ToNodeId,
-                        edge.Direction, edge.ClueKey, segments));
+                        edge.Direction, edge.ClueKey, segments, edge.BiomeId));
                     continue;
                 }
 
@@ -228,6 +245,9 @@ namespace HallowBlaze.Core.World
 
             [JsonProperty("clueKey", Required = Required.Always)]
             public string ClueKey { get; set; }
+
+            [JsonProperty("biomeId", Required = Required.DisallowNull, NullValueHandling = NullValueHandling.Ignore)]
+            public string BiomeId { get; set; }
 
             [JsonProperty("segments", Required = Required.DisallowNull)]
             public List<RouteSegmentDto> Segments { get; set; }

@@ -15,6 +15,34 @@ namespace HallowBlaze.Tests.EditMode
     public sealed class WorldDefinitionTests
     {
         [Test]
+        public void ExplicitRouteBiomesRoundTripAsSharedDefinitions()
+        {
+            var prototype = LoadPrototypeWorld();
+            var edges = prototype.Edges.Select((edge, index) => new WorldEdgeDefinition(edge.EdgeId, edge.FromNodeId,
+                edge.ToNodeId, edge.WorldDirection, edge.ClueKey, edge.Segments,
+                index < 2 ? BiomeDefinition.ColdZone.Id : index == 2 ? BiomeDefinition.Forest.Id : null));
+            var authored = new WorldDefinition(prototype.WorldDefinitionId, prototype.Version, prototype.StartNodeId,
+                prototype.GoalNodeId, prototype.Nodes, edges);
+            string json = WorldDefinitionJson.Serialize(authored);
+            var restored = WorldDefinitionJson.Deserialize(json);
+            Assert.That(restored.Edges.Take(2).Select(edge => edge.Biome), Is.EqualTo(new[] { BiomeDefinition.ColdZone, BiomeDefinition.ColdZone }));
+            Assert.That(restored.Edges[2].Biome, Is.SameAs(BiomeDefinition.Forest));
+            Assert.That(restored.Edges.Skip(3).All(edge => edge.Biome == null), Is.True);
+            Assert.That(restored.Edges.SelectMany(edge => edge.Segments).Select(segment => segment.SegmentId),
+                Is.EqualTo(prototype.Edges.SelectMany(edge => edge.Segments).Select(segment => segment.SegmentId)));
+            Assert.That(() => WorldDefinitionJson.Deserialize(json.Replace("\"cold-zone\"", "\"unknown-biome\"")), Throws.ArgumentException);
+            Assert.That(() => WorldDefinitionJson.Deserialize(json.Replace("\"edges\"", "\"Edges\"")),
+                Throws.Exception.With.Message.Contains("edges field name is case-sensitive"));
+            var wrappedEdges = Newtonsoft.Json.Linq.JObject.Parse(json);
+            wrappedEdges["edges"] = new Newtonsoft.Json.Linq.JObject { ["$values"] = wrappedEdges["edges"].DeepClone() };
+            Assert.That(() => WorldDefinitionJson.Deserialize(wrappedEdges.ToString()), Throws.Exception.With.Message.Contains("edges field must be an array"));
+            var wrappedSegments = Newtonsoft.Json.Linq.JObject.Parse(json);
+            var first = wrappedSegments["edges"][0];
+            first["segments"] = new Newtonsoft.Json.Linq.JObject { ["$values"] = first["segments"].DeepClone() };
+            Assert.That(() => WorldDefinitionJson.Deserialize(wrappedSegments.ToString()), Throws.Exception.With.Message.Contains("segments field must be an array"));
+        }
+
+        [Test]
         public void RouteSegment_ValidatesStableGenerationIdentity()
         {
             RouteSegmentDefinition segment = new RouteSegmentDefinition("segment.test.entry", "legacy.board.v1", 1);
