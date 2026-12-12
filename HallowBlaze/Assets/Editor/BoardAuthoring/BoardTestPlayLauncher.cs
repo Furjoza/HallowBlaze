@@ -124,7 +124,7 @@ namespace HallowBlaze.Editor.BoardAuthoring
                     throw new InvalidOperationException("More than one saved assignment targets segment: " + assignment.SegmentId);
                 captured.Add(assignment.SegmentId, (json, binding, board.Name + " | " + template.Id + "/" + template.Version + " | " + assignment.VariantId));
                 var blueprint = BoardResourceAnalysis.CreateVariantBlueprint(template, assignment.VariantId);
-                authored.Add(assignment.SegmentId, BoardResourceAnalysis.VisibleChoiceBounds(new[] { blueprint }));
+                authored.Add(assignment.SegmentId, OrdinaryBoardContent.VisibleChoiceBounds(new[] { blueprint }));
                 if (selected == null)
                 {
                     var supply = AnalyzeSavedSupply(blueprint);
@@ -203,7 +203,7 @@ namespace HallowBlaze.Editor.BoardAuthoring
             }
             return new BoardRouteTestSnapshot(authoring.WorldJson, (string)data["edgeId"], templates, Array.Empty<string>(),
                 publication.Id + "/" + publication.Version + "\n" + publication.ContentHash + "\n" +
-                BoardResourceAnalysis.DescribePoolAtlasHints(authoring.WorldJson, data, templates))
+                BoardResourceAnalysis.DescribePoolAtlasHints(authoring.WorldJson, (string)data["edgeId"], publication))
             { poolJson = publication.ToJson(), poolLabels = labels };
         }
 
