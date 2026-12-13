@@ -631,6 +631,27 @@ namespace HallowBlaze.Tests.EditMode
             Assert.That(report.Replayed, Is.False);
         }
 
+        /// <summary>The editor replay uses road snow when planning a Listener response at the edge of hearing.</summary>
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ReplayListenerHearsThirdCellOnlyOnSnow(bool snowFloor)
+        {
+            var data = Minimal();
+            ((JArray)data["configuration"]["allowedContentIds"]).Add(OrdinaryBoardContent.ListenerId);
+            ((JArray)data["variants"][0]["entities"]).Add(new JObject
+            { ["id"] = 74, ["layer"] = "Actor", ["contentId"] = OrdinaryBoardContent.ListenerId, ["x"] = 4, ["y"] = 0 });
+            var template = BoardTemplateJson.ReadCompatible(data.ToString(), OrdinaryBoardContent.CreateAuthoringCatalog());
+            const System.Reflection.BindingFlags members = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            var ownersType = typeof(BoardSolverAdapter).GetNestedType("Owners", System.Reflection.BindingFlags.NonPublic);
+            var replay = System.Activator.CreateInstance(ownersType, members, null,
+                new object[] { template, "base", new BoardTestPlaySettings(), snowFloor }, null);
+            var controller = (HallowBlaze.Core.Turns.Resolution.TurnController)ownersType.GetField("Controller", members).GetValue(replay);
+            var listeners = (HallowBlaze.Core.Turns.Resolution.ListenerState[])ownersType.GetField("Listeners", members).GetValue(replay);
+            Assert.That(controller.Resolve(new HallowBlaze.Core.Turns.Contracts.MoveCommand(
+                HallowBlaze.Core.Board.Primitives.Direction.East)).Accepted, Is.True);
+            Assert.That(listeners.Single().LockedIntent.Kind.ToString(), Is.EqualTo(snowFloor ? "Investigate" : "Wait"));
+        }
+
         /// <summary>A shared Listener board uses the assigned address without invoking the generator's Shambler-only opening check.</summary>
         [Test]
         public void AssignedListenerBoardValidatesAtOrdinaryVersionSeven()

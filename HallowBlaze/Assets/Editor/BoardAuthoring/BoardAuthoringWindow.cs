@@ -45,6 +45,7 @@ namespace HallowBlaze.Editor.BoardAuthoring
         private BoardSolverReport boardCheck;
         private string boardCheckInputs;
         private Rect checkBoardRect;
+        private Rect pendingSketchBiomeRect;
         private Rect playVariantRect;
         private Rect playRouteRect;
         private BoardTemplateDocument document;
@@ -91,19 +92,19 @@ namespace HallowBlaze.Editor.BoardAuthoring
         [MenuItem("HallowBlaze/Authoring/Board Editor")]
         private static void OpenWindow() => GetWindow<BoardAuthoringWindow>("Board Editor").Show();
 
-        internal static void OpenSketchTarget(string worldJson, string segmentId)
+        internal static void OpenSketchTarget(RouteSketch sketch, string segmentId)
         {
             RequireSketchTargetAvailable();
             var window = GetWindow<BoardAuthoringWindow>("Board Editor");
-            if (!window.TryTargetSketch(worldJson, segmentId, window.AskDecision, window.SaveFromDialog)) return;
+            if (!window.TryTargetSketch(sketch, segmentId, window.AskDecision, window.SaveFromDialog)) return;
             window.Show();
         }
 
-        internal bool TryTargetSketch(string worldJson, string segmentId, Func<BoardDocumentDecision> decide, Func<bool> save = null)
+        internal bool TryTargetSketch(RouteSketch sketch, string segmentId, Func<BoardDocumentDecision> decide, Func<bool> save = null)
         {
             RequireSketchTargetAvailable();
             var candidate = new BoardAssignmentPanel();
-            candidate.SelectSketchTarget(worldJson, segmentId);
+            candidate.SelectSketchTarget(sketch, segmentId);
             if (!ResolveDirty(decide, save)) return false;
             assignmentPanel = candidate;
             sketchTargetPending = document == null;
@@ -603,7 +604,13 @@ namespace HallowBlaze.Editor.BoardAuthoring
             testSettings.Food = EditorGUILayout.IntField("Starting Satiety", testSettings.Food);
             testSettings.EquipAxe = EditorGUILayout.Toggle("Equip Axe", testSettings.EquipAxe);
             if (document != null) DrawBoardCheck();
+            if (Event.current.type == EventType.Repaint) pendingSketchBiomeRect = default;
             if (document != null) assignmentPanel.Draw(Defer, SaveAssignment, OpenAssignment);
+            else if (sketchTargetPending && assignmentPanel.World.TryGetSegment(assignmentPanel.SegmentId, out _, out var pendingRoad))
+            {
+                EditorGUILayout.LabelField("Road Biome", assignmentPanel.BiomeLabel(pendingRoad), EditorStyles.miniLabel);
+                if (Event.current.type == EventType.Repaint) pendingSketchBiomeRect = GUILayoutUtility.GetLastRect();
+            }
             bool showLibrary = EditorGUILayout.Foldout(libraryVisible, "Saved Boards", true);
             if (showLibrary && !libraryVisible) Defer(ReloadLibrary);
             libraryVisible = showLibrary;
@@ -636,7 +643,7 @@ namespace HallowBlaze.Editor.BoardAuthoring
             {
                 boardCheck = document == null || diagnostics.Count > 0
                     ? new BoardSolverReport("Invalid", document == null ? "No board document is open." : "Board data contains " + diagnostics.Count + " validation errors.")
-                    : BoardSolverAdapter.CheckPlayable(document.ToJson(), variantId, testSettings);
+                    : BoardSolverAdapter.CheckPlayable(document.ToJson(), variantId, testSettings, assignmentPanel.SelectedRoadUsesSnowFloor);
             }
             catch (Exception exception) { boardCheck = new BoardSolverReport("Invalid", exception.Message); }
             Repaint();
@@ -647,7 +654,8 @@ namespace HallowBlaze.Editor.BoardAuthoring
         {
             ["document"] = document?.Snapshot(), ["variant"] = variantId,
             ["seed"] = testSettings.Seed, ["health"] = testSettings.Health,
-            ["food"] = testSettings.Food, ["axe"] = testSettings.EquipAxe
+            ["food"] = testSettings.Food, ["axe"] = testSettings.EquipAxe,
+            ["snowFloor"] = assignmentPanel.SelectedRoadUsesSnowFloor
         }.ToString(Formatting.None);
 
         private void DrawBoardCheck()
@@ -692,7 +700,8 @@ namespace HallowBlaze.Editor.BoardAuthoring
         {
             try
             {
-                BoardSolverReport result = BoardSolverAdapter.Solve(document.ToJson(), variantId, solverOutcome, testSettings);
+                BoardSolverReport result = BoardSolverAdapter.Solve(document.ToJson(), variantId, solverOutcome, testSettings,
+                    snowFloor: assignmentPanel.SelectedRoadUsesSnowFloor);
                 solverMessage = result.Status + ": " + result.Message;
             }
             catch (Exception exception) { solverMessage = "Invalid: " + exception.Message; }
@@ -780,8 +789,9 @@ namespace HallowBlaze.Editor.BoardAuthoring
                 savedAssignmentFingerprint != store.CaptureFingerprint(savedAssignmentPath))
                 throw new InvalidOperationException("The saved board or assignment changed outside the Editor; reopen it before playing the route.");
             var template = BoardTemplateJson.ReadCompatible(document.ToJson(), OrdinaryBoardContent.CreateAuthoringCatalog());
+            var selected = assignmentPanel.Create(template, variantId);
             return BoardRouteTestSnapshot.Capture(store, draftRoot, assignmentPanel.WorldJson,
-                assignmentPanel.Create(template, variantId), document.SourcePath);
+                selected, document.SourcePath, assignmentPanel.UsesSnowFloor(selected.EdgeId));
         }
 
         internal BoardRouteTestSnapshot CapturePoolRouteTest() => BoardRouteTestSnapshot.CapturePool(poolAuthoring, store);
@@ -961,6 +971,7 @@ namespace HallowBlaze.Editor.BoardAuthoring
 
         private void DrawCanvas(JObject data, float side)
         {
+            bool snowFloor = assignmentPanel.SelectedRoadUsesSnowFloor;
             using (new EditorGUILayout.HorizontalScope())
             {
                 Grid.Mode = (BoardPaintMode)GUILayout.Toolbar((int)Grid.Mode, new[]
@@ -971,12 +982,13 @@ namespace HallowBlaze.Editor.BoardAuthoring
                 var chosenLayer = (BoardLayer)EditorGUILayout.EnumPopup(Grid.Layer, GUILayout.Width(100));
                 if (chosenLayer != Grid.Layer) Defer(() => Grid.Layer = chosenLayer);
                 GUILayout.FlexibleSpace();
+                if (snowFloor) GUILayout.Label(new GUIContent("Snow", "Floor appearance from the sketch road"), EditorStyles.miniLabel);
                 GUILayout.Label(Grid.SelectedCell.X + "." + Grid.SelectedCell.Y, EditorStyles.miniBoldLabel);
             }
             Rect area = GUILayoutUtility.GetRect(side + 24, side + 24, GUILayout.ExpandWidth(true));
             Rect canvas = new Rect(area.x + 24 + Mathf.Max(0, (area.width - side - 24) / 2), area.y, side, side);
             CanvasRect = new Rect(GUIUtility.GUIToScreenPoint(canvas.position) - guiOrigin, canvas.size);
-            bool changed = Grid.Draw(canvas, document, variantId, ConfirmReferences, Defer, () => { error = Grid.Message; RefreshDocument(); });
+            bool changed = Grid.Draw(canvas, document, variantId, ConfirmReferences, Defer, () => { error = Grid.Message; RefreshDocument(); }, snowFloor);
             if (changed) RefreshDocument();
         }
 

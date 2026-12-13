@@ -264,6 +264,10 @@ namespace HallowBlaze.Editor.BoardAuthoring
         /// <summary>Draws all occupancy layers and handles equivalent pointer/keyboard gestures only while this canvas has focus.</summary>
         /// <param name="defer">Commits pending fields and schedules a gesture only while its originating window/document is active.</param>
         public bool Draw(Rect canvas, BoardTemplateDocument document, string variantId, Func<string, bool> confirm, Action<Action> defer, Action refresh = null)
+            => Draw(canvas, document, variantId, confirm, defer, refresh, false);
+
+        internal bool Draw(Rect canvas, BoardTemplateDocument document, string variantId, Func<string, bool> confirm,
+            Action<Action> defer, Action refresh, bool snowFloor)
         {
             int control = GUIUtility.GetControlID("HallowBlaze.BoardCanvas".GetHashCode(), FocusType.Keyboard, canvas);
             Event current = Event.current;
@@ -342,7 +346,7 @@ namespace HallowBlaze.Editor.BoardAuthoring
                             float scale = (string)entity["layer"] == "Terrain" ? 1f : (string)entity["layer"] == "Item" ? 0.4f : 0.7f;
                             Rect image = new Rect(rect.center.x - rect.width * scale / 2, rect.center.y - rect.height * scale / 2, rect.width * scale, rect.height * scale);
                             if ((string)entity["layer"] == "Item") image.position += new Vector2(rect.width * 0.22f, rect.height * 0.22f);
-                            DrawSprite(image, contentId);
+                            DrawSprite(image, OrdinaryBoardContent.FloorAppearanceId(contentId, snowFloor && (string)entity["layer"] == "Terrain"));
                         }
                         if (position.Equals(SelectedCell))
                         {

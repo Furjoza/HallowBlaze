@@ -38,7 +38,8 @@ namespace HallowBlaze.Presentation.Runtime
             Dictionary<EntityId, GameObject> views,
             IEnumerable<ShamblerState> enemies,
             IEnumerable<ListenerState> listeners = null,
-            ToolUseQuery tools = null)
+            ToolUseQuery tools = null,
+            bool snowFloor = false)
         {
             this.request = request ?? throw new ArgumentNullException(nameof(request));
             this.runState = runState ?? throw new ArgumentNullException(nameof(runState));
@@ -64,7 +65,7 @@ namespace HallowBlaze.Presentation.Runtime
             GroundPickups = new GroundPickupQuery(Interactions, Tools);
             QuickPockets = new QuickPocketQuery();
             controller = new TurnController(boardState, runState, playerId,
-                new TurnResolver(ActionNoiseProfile.Prototype, Interactions, Tools, Pickups), enemyPhases.Handlers);
+                new TurnResolver(ActionNoiseProfile.Prototype, Interactions, Tools, Pickups, snowFloor), enemyPhases.Handlers);
         }
 
         /// <summary>Gets whether this runtime has released its controller and view bindings.</summary>

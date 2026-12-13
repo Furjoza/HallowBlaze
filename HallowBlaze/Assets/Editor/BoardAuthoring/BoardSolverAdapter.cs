@@ -41,8 +41,9 @@ namespace HallowBlaze.Editor.BoardAuthoring
         /// <param name="maxStates">Positive unique-state cap.</param>
         /// <param name="maxDepth">Nonnegative accepted-command cap.</param>
         /// <param name="maxMilliseconds">Nonnegative elapsed-time cap; zero reports TimeLimit.</param>
+        /// <param name="snowFloor">Whether ordinary floor on the shared board is covered by snow during replay.</param>
         public static BoardSolverReport Solve(string json, string variantId, string outcomeId, BoardTestPlaySettings settings,
-            int maxStates = 50000, int maxDepth = 32, int maxMilliseconds = 10000)
+            int maxStates = 50000, int maxDepth = 32, int maxMilliseconds = 10000, bool snowFloor = false)
         {
             try
             {
@@ -61,7 +62,7 @@ namespace HallowBlaze.Editor.BoardAuthoring
                     OrdinaryBoardContent.CreateAuthoringCatalog(), AxeContent.LoadRules()).Solve(outcomeId, maxStates, maxDepth, maxMilliseconds);
                 if (result.Status != LandmarkSolverStatus.Solved)
                     return new BoardSolverReport(result.Status.ToString(), result.ToString(), result);
-                var replay = new Owners(template, variantId, inputs);
+                var replay = new Owners(template, variantId, inputs, snowFloor);
                 EntityId goal = replay.Landmark.Outcomes.Single(outcome => outcome.Id == outcomeId).ExitEntityId;
                 bool reached = false;
                 foreach (LandmarkSolverStep step in result.SolutionPath)
@@ -79,7 +80,8 @@ namespace HallowBlaze.Editor.BoardAuthoring
         }
 
         /// <summary>Attempts to replay an exit with real inputs before bounded search or manual verification.</summary>
-        public static BoardSolverReport CheckPlayable(string json, string variantId, BoardTestPlaySettings settings)
+        /// <param name="snowFloor">Whether ordinary floor on the shared board is covered by snow during replay.</param>
+        public static BoardSolverReport CheckPlayable(string json, string variantId, BoardTestPlaySettings settings, bool snowFloor = false)
         {
             LandmarkTemplate template = BoardTemplateJson.ReadCompatible(json, OrdinaryBoardContent.CreateAuthoringCatalog());
             var outcomes = template.Outcomes.Where(goal => template.IsShared || !goal.IsOptional).ToArray();
@@ -89,7 +91,7 @@ namespace HallowBlaze.Editor.BoardAuthoring
             string unsupported = null;
             foreach (var outcome in outcomes)
             {
-                var source = new Owners(template, variantId, settings);
+                var source = new Owners(template, variantId, settings, snowFloor);
                 if (unsupported == null && template.IsShared)
                 {
                     if (source.Listeners.Length > 0) unsupported = "Listener behavior";
@@ -107,7 +109,7 @@ namespace HallowBlaze.Editor.BoardAuthoring
             foreach (var outcome in outcomes)
             {
                 int remainingMilliseconds = Math.Max(0, 10000 - (int)Math.Min(10000, clock.ElapsedMilliseconds));
-                report = Solve(json, variantId, outcome.Id, settings, maxDepth: 128, maxMilliseconds: remainingMilliseconds);
+                report = Solve(json, variantId, outcome.Id, settings, maxDepth: 128, maxMilliseconds: remainingMilliseconds, snowFloor: snowFloor);
                 if (report.Status == "Solved" && report.Replayed) return report;
                 if (report.Status != "NoSolution" && incomplete == null) incomplete = report;
                 if (remainingMilliseconds == 0 || clock.ElapsedMilliseconds >= 10000)
@@ -170,7 +172,7 @@ namespace HallowBlaze.Editor.BoardAuthoring
             internal readonly ListenerState[] Listeners;
             internal readonly TurnController Controller;
 
-            internal Owners(LandmarkTemplate template, string variantId, BoardTestPlaySettings settings)
+            internal Owners(LandmarkTemplate template, string variantId, BoardTestPlaySettings settings, bool snowFloor = false)
             {
                 Run = new RunState("authoring-solver", settings.Seed, new RunStateConfiguration(settings.Health, settings.Food, 0, "authoring.start",
                     inventoryContent: GroundPickupContent.Load()));
@@ -206,7 +208,8 @@ namespace HallowBlaze.Editor.BoardAuthoring
                 var clearing = AxeContent.LoadRules();
                 var digging = ShovelContent.LoadRules();
                 Controller = new TurnController(Board, Run, Player, new TurnResolver(ActionNoiseProfile.Prototype,
-                    ShovelContent.CreateInteractions(clearing, digging), ShovelContent.CreateTools(clearing, digging), new ToolPickupQuery()), phases.Handlers);
+                    ShovelContent.CreateInteractions(clearing, digging), ShovelContent.CreateTools(clearing, digging), new ToolPickupQuery(),
+                    snowFloor && template.IsShared), phases.Handlers);
             }
         }
     }

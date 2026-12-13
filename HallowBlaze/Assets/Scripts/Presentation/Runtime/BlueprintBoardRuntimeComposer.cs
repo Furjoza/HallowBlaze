@@ -30,12 +30,13 @@ namespace HallowBlaze.Presentation.Runtime
         /// <param name="plates">Explicit fixed plate bindings; every plate terrain requires one.</param>
         /// <param name="gates">Explicit gate links/rules, validated before initial enemy planning.</param>
         /// <param name="landmark">Exact authored board, if any; permits declared optional gated exits without weakening ordinary validation.</param>
+        /// <param name="snowFloor">Whether ordinary floor on this board is covered by snow for footstep propagation.</param>
         /// <returns>A complete runtime whose initial state reproduces the blueprint.</returns>
         /// <exception cref="BoardRuntimeCompositionException">Identity, blueprint validation or view parity fails.</exception>
         public static BoardRuntime Compose(BoardRequest request, RunState run, BoardBlueprint blueprint,
             BoardValidationCatalog catalog, IReadOnlyDictionary<EntityId, GameObject> views, ToolUseQuery tools = null,
             IEnumerable<GroundToolState> groundTools = null, IEnumerable<PressurePlateDefinition> plates = null,
-            IEnumerable<GateDefinition> gates = null, LandmarkBoard landmark = null)
+            IEnumerable<GateDefinition> gates = null, LandmarkBoard landmark = null, bool snowFloor = false)
         {
             if (request == null || run == null || blueprint == null || catalog == null || views == null ||
                 !BoardOutcomeIdentityGuard.ValidateRequest(request, run, out _) || !blueprint.Address.Equals(request.Address))
@@ -87,7 +88,7 @@ namespace HallowBlaze.Presentation.Runtime
             IReadOnlyList<string> linkErrors = PlateGateValidator.Validate(board, plateBindings, gateBindings);
             if (linkErrors.Count > 0) throw new BoardRuntimeCompositionException(BoardRuntimeDiagnosticCode.InvalidInput, string.Join("; ", linkErrors));
             board.ConfigurePlateGates(plateBindings, gateBindings);
-            return new BoardRuntime(request, run, board, playerId, bindings, enemies, listeners: listeners, tools: tools);
+            return new BoardRuntime(request, run, board, playerId, bindings, enemies, listeners: listeners, tools: tools, snowFloor: snowFloor);
         }
     }
 }

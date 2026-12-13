@@ -132,7 +132,95 @@ namespace HallowBlaze.Tests.EditMode
         }
 
         private static RouteSketch NewDraft() => RouteSketch.Copy(WorldDefinitionJson.Deserialize(File.ReadAllText(Prototype)));
+
+        [Test]
+        public void RoadBiomesRoundTripWithoutChangingAssignmentIdentity()
+        {
+            var draft = NewDraft();
+            var road = draft.World.Edges.First();
+            string reverse = draft.Connect(road.ToNodeId, road.FromNodeId);
+            string target = BoardTargetJson(draft);
+            store.SaveRouteSketch(draft, path);
+            Assert.That((int)JObject.Parse(File.ReadAllText(path))["routeSketchVersion"], Is.EqualTo(1));
+            draft = store.OpenRouteSketch(path);
+            Assert.That(draft.RoadBiome(road.EdgeId), Is.Null);
+            draft.SetRoadBiome(road.EdgeId, "cold-zone");
+            draft.SetRoadBiome(reverse, "temperate-forest");
+            Assert.That(() => draft.SetRoadBiome(road.EdgeId, "unknown"), Throws.ArgumentException);
+
+            string revision = Path.Combine(root, "biomes.route-sketch.json");
+            store.SaveRouteSketch(draft, revision);
+            Assert.That((int)JObject.Parse(File.ReadAllText(revision))["routeSketchVersion"], Is.EqualTo(2));
+            var reopened = store.OpenRouteSketch(revision);
+            Assert.That(reopened.RoadBiome(road.EdgeId), Is.EqualTo("cold-zone"));
+            Assert.That(reopened.RoadBiome(reverse), Is.EqualTo("temperate-forest"));
+            Assert.That(BoardTargetJson(reopened), Is.EqualTo(target));
+            Assert.That(reopened.RemoveRoad(reverse), Is.True);
+            Assert.That(reopened.RoadBiome(road.EdgeId), Is.EqualTo("cold-zone"));
+            reopened.SetRoadBiome(road.EdgeId, null);
+            Assert.That(reopened.RoadBiome(road.EdgeId), Is.Null);
+        }
+
         private static Type SketchWindowType => typeof(RouteSketch).Assembly.GetType("HallowBlaze.Editor.BoardAuthoring.RouteSketchWindow", true);
+
+        [UnityTest]
+        public IEnumerator ReopenedSketchTargetShowsRoadBiomeInsteadOfDestinationBiome()
+        {
+            var draft = NewDraft();
+            var road = draft.World.Edges.First(edge => edge.SegmentCount > 1 &&
+                draft.World.TryGetNode(edge.ToNodeId, out var destination) && destination.BiomeFamily == "temperate-forest");
+            var other = draft.World.Edges.First(edge => edge.EdgeId != road.EdgeId);
+            draft.SetRoadBiome(road.EdgeId, "cold-zone");
+            store.SaveRouteSketch(draft, path);
+            var reopened = store.OpenRouteSketch(path);
+            var window = ScriptableObject.CreateInstance<BoardAuthoringWindow>();
+            window.ShowUtility();
+            window.position = new Rect(40, 50, 640, 640);
+            var label = typeof(BoardAssignmentPanel).GetMethod("BiomeLabel", Instance);
+            try
+            {
+                var target = typeof(BoardAuthoringWindow).GetMethod("TryTargetSketch", Instance);
+                var discard = (Func<BoardDocumentDecision>)(() => BoardDocumentDecision.Discard);
+                foreach (var segment in road.Segments)
+                {
+                    Assert.That(target.Invoke(window, new object[] { reopened, segment.SegmentId, discard, null }), Is.True);
+                    Assert.That(window.Assignment.SegmentId, Is.EqualTo(segment.SegmentId));
+                    Assert.That(label.Invoke(window.Assignment, new object[] { road }), Is.EqualTo("Cold zone"));
+                    Assert.That(label.Invoke(window.Assignment, new object[] { other }), Is.EqualTo("Not selected"));
+                }
+                Assert.That(window.Document, Is.Null);
+                var snowFloor = typeof(BoardAssignmentPanel).GetProperty("SelectedRoadUsesSnowFloor", Instance);
+                Assert.That(snowFloor.GetValue(window.Assignment), Is.True);
+                yield return null;
+                Draw(window);
+                var row = (Rect)typeof(BoardAuthoringWindow).GetField("pendingSketchBiomeRect", Instance).GetValue(window);
+                Assert.That(row.width, Is.GreaterThan(0));
+                Assert.That(row.height, Is.GreaterThan(0));
+                Assert.That(row.yMin, Is.GreaterThanOrEqualTo(0));
+                Assert.That(row.yMax, Is.LessThanOrEqualTo(window.position.height));
+                reopened.SetRoadBiome(road.EdgeId, "temperate-forest");
+                var recovered = JsonUtility.FromJson<BoardAssignmentPanel>(JsonUtility.ToJson(window.Assignment));
+                Assert.That(recovered.WorldJson, Is.EqualTo(BoardTargetJson(draft)));
+                Assert.That(label.Invoke(recovered, new object[] { road }), Is.EqualTo("Cold zone"));
+                Assert.That(snowFloor.GetValue(recovered), Is.True);
+                recovered.ClearTarget();
+                Assert.That(snowFloor.GetValue(recovered), Is.False);
+                Assert.That(label.Invoke(new BoardAssignmentPanel(), new object[] { road }), Is.EqualTo("temperate-forest"));
+            }
+            finally { window.CloseAfterDecision(BoardDocumentDecision.Discard); }
+        }
+
+        /// <summary>The preview chooses a sprite key without changing explicit floor or non-floor content.</summary>
+        [TestCase("legacy.floor", true, "ordinary.floor.snow")]
+        [TestCase("legacy.floor", false, "legacy.floor")]
+        [TestCase("ordinary.floor.sand", true, "ordinary.floor.sand")]
+        [TestCase("shovel.diggable", true, "shovel.diggable")]
+        public void RoadFloorAppearancePreservesExplicitContent(string contentId, bool snowFloor, string appearanceId)
+        {
+            Assert.That(OrdinaryBoardContent.FloorAppearanceId(contentId, snowFloor), Is.EqualTo(appearanceId));
+            Assert.That(BoardGridView.Preview(contentId), Is.Not.Null);
+            Assert.That(BoardGridView.Preview(appearanceId), Is.Not.Null);
+        }
 
         [UnityTest]
         public IEnumerator MultiRoadPreviewAndStopPreserveTheOpenSketchAndItsSelection()
@@ -149,6 +237,11 @@ namespace HallowBlaze.Tests.EditMode
             string first = draft.Connect(tower, middle);
             string reverse = draft.Connect(middle, tower);
             string last = draft.Connect(middle, goal);
+            draft.SetRoadBiome(first, "cold-zone");
+            draft.SetRoadBiome(last, "temperate-forest");
+            draft.Rename(tower, "Tower");
+            draft.Rename(middle, "Middle");
+            draft.Rename(goal, "Goal");
             string assignedSegment = draft.AddSegment(first);
             draft.SetGoal(goal);
             var selection = (System.Collections.Generic.List<string>)windowType.GetField("pathA", Instance).GetValue(window);
@@ -162,9 +255,18 @@ namespace HallowBlaze.Tests.EditMode
             var world = WorldDefinitionJson.Deserialize(BoardTargetJson(draft));
             var catalog = OrdinaryBoardContent.CreateAuthoringCatalog();
             var board = BoardTemplateDocument.ReadTemplate(UnifiedBoardAuthoringTests.Minimal().ToString(), catalog);
+            board.Edit(data =>
+            {
+                var variant = data["variants"][0].DeepClone();
+                variant["id"] = "supplies";
+                ((JArray)data["variants"]).Add(variant);
+            });
+            var grid = new BoardGridView();
+            grid.ChooseContent(OrdinaryBoardContent.BerryFoodId);
+            grid.Activate(board, "supplies", new GridPosition(1, 1));
             Assert.That(store.Save(board, store.NamedBoardPath("Path board")).Succeeded, Is.True);
             var template = BoardTemplateJson.ReadCompatible(board.ToJson(), catalog);
-            var binding = new BoardAssignment(world, assignedSegment, template, "base");
+            var binding = new BoardAssignment(world, assignedSegment, template, "supplies");
             var assignment = BoardTemplateDocument.ReadAssignment(binding.ToJson(), world, template);
             Assert.That(store.Save(assignment, store.NamedAssignmentPath("Path board", binding)).Succeeded, Is.True);
             var capture = assembly.GetType("HallowBlaze.Editor.BoardAuthoring.BoardRouteTestSnapshot", true)
@@ -172,21 +274,51 @@ namespace HallowBlaze.Tests.EditMode
             var launch = typeof(BoardTestPlayLauncher).GetMethod("TryLaunchSketch", BindingFlags.Static | BindingFlags.NonPublic);
             try
             {
+                var pathLabel = windowType.GetMethod("PathLabel", Instance);
+                Assert.That(pathLabel.Invoke(window, new object[] { selection }),
+                    Is.EqualTo("Middle (Cold zone) > Tower (Not selected) > Middle (Cold zone) > Goal (Forest)"));
                 Assert.That(() => capture.Invoke(null, new object[] { draft, tower, new[] { first }, null }),
                     Throws.TypeOf<TargetInvocationException>().With.InnerException.TypeOf<InvalidOperationException>());
-                var snapshot = capture.Invoke(null, new object[] { draft, tower, selection.ToArray(), root });
+                const string noLibraryNotice = "No board library selected. Saved assignments are not included.";
                 var settings = new BoardTestPlaySettings { Seed = 64, Food = 100, Health = 100 };
+                var noLibrarySnapshot = capture.Invoke(null, new object[] { draft, tower, selection.ToArray(), null });
+                string previewWithoutLibrary = null;
+                Func<string, bool> declineWithoutLibrary = preview =>
+                {
+                    previewWithoutLibrary = preview;
+                    return false;
+                };
+                Assert.That(launch.Invoke(null, new object[] { noLibrarySnapshot, settings, declineWithoutLibrary, null, null }), Is.False);
+                Assert.That(previewWithoutLibrary, Is.Not.Null);
+                Assert.That(previewWithoutLibrary, Does.StartWith(noLibraryNotice));
+                Assert.That(previewWithoutLibrary, Does.Contain("Boards with saved assignments: 0/6\n"));
+                Assert.That(previewWithoutLibrary, Does.Contain("Saved-board supply: none known | Unknown board visits: 6\n"));
+                Assert.That(previewWithoutLibrary, Does.Contain("2/2 | " + assignedSegment + "\nGenerated | "));
+                Assert.That(previewWithoutLibrary, Does.Not.Contain("Path board | "));
+                Assert.That(BoardAuthoringTestContext.IsRequested || BoardTestPlayLauncher.HasRecovery, Is.False);
+                var snapshot = capture.Invoke(null, new object[] { draft, tower, selection.ToArray(), root });
+                draft.SetRoadBiome(first, null);
+                draft.SetRoadBiome(reverse, "cold-zone");
+                Assert.That(pathLabel.Invoke(window, new object[] { selection }),
+                    Is.EqualTo("Middle (Not selected) > Tower (Cold zone) > Middle (Not selected) > Goal (Forest)"));
+                string previewWithLibrary = null;
                 Func<string, bool> decline = preview =>
                 {
-                    var lines = preview.Split('\n');
-                    Assert.That(lines.Where(line => line.StartsWith("Day ", StringComparison.Ordinal)), Is.EqualTo(new[]
-                    { "Day 1 | " + first, "Day 2 | " + reverse, "Day 3 | " + first, "Day 4 | " + last }));
-                    Assert.That(lines.Count(line => line == "2/2 | " + assignedSegment), Is.EqualTo(2));
-                    Assert.That(lines.Count(line => line == "Path board | " + template.Id + "/" + template.Version +
-                        " | base | ordinary.board.v1/7"), Is.EqualTo(2));
+                    previewWithLibrary = preview;
                     return false;
                 };
                 Assert.That(launch.Invoke(null, new object[] { snapshot, settings, decline, null, null }), Is.False);
+                Assert.That(previewWithLibrary, Is.Not.Null);
+                Assert.That(previewWithLibrary, Does.Not.Contain(noLibraryNotice));
+                Assert.That(previewWithLibrary, Does.StartWith("Boards with saved assignments: 2/6\n"));
+                Assert.That(previewWithLibrary, Does.Contain("Saved-board supply: Food 20 | Health (nominal) 0 | Unknown board visits: 4\n"));
+                var lines = previewWithLibrary.Split('\n');
+                Assert.That(lines.Where(line => line.StartsWith("Day ", StringComparison.Ordinal)), Is.EqualTo(new[]
+                { "Day 1 | " + first, "Day 2 | " + reverse, "Day 3 | " + first, "Day 4 | " + last }));
+                Assert.That(lines.Count(line => line == "2/2 | " + assignedSegment), Is.EqualTo(2));
+                Assert.That(lines.Count(line => line == "Path board | " + template.Id + "/" + template.Version +
+                    " | supplies | ordinary.board.v1/7"), Is.EqualTo(2));
+                Assert.That(lines.Count(line => line == "Floor appearance: Snow"), Is.EqualTo(2));
                 Assert.That(BoardAuthoringTestContext.IsRequested || BoardTestPlayLauncher.HasRecovery, Is.False);
 
                 var menu = EditorSceneManager.OpenScene("Assets/Scenes/Menu.unity", OpenSceneMode.Single);
@@ -194,6 +326,10 @@ namespace HallowBlaze.Tests.EditMode
                 SceneManager.SetActiveScene(menu);
                 Assert.That(launch.Invoke(null, new object[] { snapshot, settings, (Func<string, bool>)(_ => true), null, (Action)(() => { }) }),
                     Is.True, BoardTestPlayLauncher.LastMessage);
+                Assert.That(BoardAuthoringTestContext.Active.UsesSnowFloor(first), Is.True);
+                Assert.That(BoardAuthoringTestContext.Active.UsesSnowFloor(reverse), Is.False);
+                draft.SetRoadBiome(first, "cold-zone");
+                draft.SetRoadBiome(reverse, null);
                 SessionState.SetString(cleanupKey, new JObject
                 {
                     ["root"] = BoardAuthoringTestContext.Active.SaveRoot, ["document"] = before,
@@ -390,7 +526,7 @@ namespace HallowBlaze.Tests.EditMode
                 var target = typeof(BoardAuthoringWindow).GetMethod("TryTargetSketch", Instance);
                 var discard = (Func<BoardDocumentDecision>)(() => BoardDocumentDecision.Discard);
                 var cancel = (Func<BoardDocumentDecision>)(() => BoardDocumentDecision.Cancel);
-                Assert.That(target.Invoke(window, new object[] { worldJson, segment, discard, null }), Is.True);
+                Assert.That(target.Invoke(window, new object[] { reopened, segment, discard, null }), Is.True);
                 string stale = SaveBinding(targetWorld, segment);
                 var selectedEntry = store.ListBoards(targetWorld, OrdinaryBoardContent.CreateAuthoringCatalog(), out _)
                     .Single(item => item.Assignment.SegmentId == segment);
@@ -404,7 +540,7 @@ namespace HallowBlaze.Tests.EditMode
                 Assert.That(existing.Assignment.SegmentId, Is.EqualTo(other));
                 Assert.That(window.TryOpenSaved(existing, discard), Is.True, window.LastError);
                 Assert.That(window.Assignment.SegmentId, Is.EqualTo(segment));
-                Assert.That(target.Invoke(window, new object[] { worldJson, other, cancel, null }), Is.False);
+                Assert.That(target.Invoke(window, new object[] { reopened, other, cancel, null }), Is.False);
                 Assert.That(window.Assignment.SegmentId, Is.EqualTo(segment));
                 Assert.That(window.TrySaveNamed("Sandbox board"), Is.True, window.LastError);
                 var settings = new BoardTestPlaySettings { Seed = 64, Food = 100, Health = 100 };
@@ -420,7 +556,7 @@ namespace HallowBlaze.Tests.EditMode
                     Assert.That(preview, Does.Contain(entry).And.Contain(segment));
                     return true;
                 }, () => false, () => true, () => { }), Is.True, BoardTestPlayLauncher.LastMessage);
-                Assert.That(() => target.Invoke(window, new object[] { worldJson, other, discard, null }),
+                Assert.That(() => target.Invoke(window, new object[] { reopened, other, discard, null }),
                     Throws.TypeOf<TargetInvocationException>().With.InnerException.TypeOf<InvalidOperationException>());
                 string launchRoot = BoardAuthoringTestContext.Active.SaveRoot;
                 SessionState.SetString(cleanupKey, new JObject

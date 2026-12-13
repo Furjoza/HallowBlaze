@@ -8009,6 +8009,17 @@ Shared boards also support `Shovel`, `Buried cache`, and `Diggable ground`. The 
 
 The owner requested simple appearance placeholders before supplying original sprites. Shared boards can paint Snow, Desert, Swamp, and Asphalt as variants of ordinary walkable floor. The palette and sandbox recolor existing floor sprites in memory; no original art, generated layouts, published world, movement rules, or player save schemas change. These are terrain brushes, not route-level biome definitions or acceptance of M8.2. Focused Unity checks cover save/reopen, palette access at wide and narrow sizes, render colors, and normal movement cost in sandbox play. The existing stone rules and strict legacy landmark palette remain unchanged.
 
+The Route Sketch Editor can select Forest or Cold zone for each directed road. The choice is draft metadata, not a generator setting or a published biome definition. Targeting a segment from a saved or reopened sketch shows that road's choice in the Board Editor. Roads without an explicit choice show `Not selected`; an ordinary world publication still shows the destination biome separately. Sketches without biome choices retain format 1; choices are stored in format 2 without changing exact assignment identities. Gameplay rules and M8.2 acceptance remain separate.
+
+**Sandbox snow (2026-12-10).** A sketch road marked Cold zone covers ordinary floor on generated and shared boards in snow, both visually and for footstep propagation. Explicit floor types and legacy landmarks retain their terrain. The road setting is frozen for the launch; it does not change board data, traversal costs, seeds, or the published world.
+
+**Board canvas preview.** The Board Editor shows the same snow appearance for ordinary floor while targeting a Cold zone road. The canvas marks the preview as Snow; the palette, tile inspector, and saved template retain their actual content IDs.
+
+The [expedition authoring quick reference](BoardGeneration.md#expedition-authoring-quick-reference) lists the available building blocks, draft boundaries, and which editor checks can support layout decisions.
+The [manual content-preparation checks](BoardGeneration.md#manual-checks-for-content-preparation) cover the directed biome choices, canvas and play previews, assignment counts, and isolated recovery without repeating the prototype trial.
+
+**Content-preparation acceptance (2026-12-10).** The owner reported PASS for the manual checklist. Unity 6000.3.21f1 also passed `RouteSketchTests` (14/14 EditMode) and `SketchPathCrossesRadioTowerAndContinuesInTheSameRun` (1/1 PlayMode with Direct3D 11), with no failures or skips. This closes the cosmetic sketch and sandbox package through `97dd032`. No separate result is logged for the optional normal-game launch. The mechanically distinct biomes in M8.2 and the campaign gates remain open.
+
 ### First pacing sketch - 2026-12-09
 
 This is an illustrative draft, not the owner's campaign layout or a required next playtest. The existing prototype JSON has four simple paths from the fresh-run shelter to Radio Tower, each taking six days and 28 boards. The example keeps that opening and the Tower arrival unchanged.
@@ -8056,7 +8067,8 @@ For a first comparison, assume 16 accepted turns per board, 3 seconds per accept
 
 ## `M8.2` — Dwa biomy różniące się regułą
 
-**Status:** `Planned` — dokładne reguły pozostają `Hypothesis`, zanim playtest je zatwierdzi  
+**Status:** `Planned` for biome definitions and campaign integration. The owner approved the snow footstep rule on 2026-12-10; its runtime and sandbox implementation is delivered below.
+
 **Priorytet:** P1  
 **Powiązany kontrakt:** sekcje 15, 17 i 20.
 
@@ -8064,7 +8076,7 @@ For a first comparison, assume 16 accepted turns per board, 3 seconds per accept
 
 **Obecne zachowanie:** Plansze używają jednego zestawu terenu i nie posiadają biome definition.
 
-**Oczekiwany rezultat:** Forest and cold-zone definitions each expose one or two clear rules affecting movement, tracks, visibility or noise; the graph leads north toward colder terrain. A biome defines shared appearance, available terrain/content types and accepted rules for several named routes. Each route references a biome; its segments resolve compatible content/configuration from that reference, never from the destination node or route name. Initial authoring does not introduce cross-biome route transitions.
+**Oczekiwany rezultat:** Forest keeps ordinary footsteps on non-snow ground. Walking onto snow raises the footstep propagation budget by one without changing movement cost, duration, or other noise. The graph leads north toward colder terrain. A biome defines shared appearance, available terrain/content types and accepted rules for several named routes. Each route references a biome; its segments resolve compatible content/configuration from that reference, never from the destination node or route name. Initial authoring does not introduce cross-biome route transitions.
 
 **Zakres:** `BiomeDefinition`, shared terrain/generator/presentation catalogs, explicit route biome references, a mechanical modifier per biome and intro-to-combine pacing. Generated and authored segment boards use the same resolved catalog/rules; no copied per-route biome palettes or route-wide random map pools. The authoring chooser displays/filters these definitions after M8.2; earlier M6.9/M6.10 use an explicit prototype catalog without inventing biome content.
 
@@ -8080,7 +8092,9 @@ For a first comparison, assume 16 accepted turns per board, 3 seconds per accept
 
 **Wpływ na save i kompatybilność:** Stable route definitions reference biome IDs, and segment definitions retain their exact configuration IDs/versions; active board addresses already persist the exact segment. Publication must preserve old resolved catalogs/configurations or provide an explicit versioned compatibility decision. No biome is inferred from mutable display names, and no dynamic season is stored in profile.
 
-**Wymagany handoff:** Hypothesis → mechanic → expected decision → observed playtest dla obu biomów.
+**Wymagany handoff:** Document the footprint contrast and observed player comprehension for both biomes.
+
+**Snow footstep delivery (2026-12-10):** The resolver applies the same destination-based bonus to ordinary moves and moves combined with ground pickup. Explicit Snow and ordinary floor on a frozen Cold zone sketch road work with existing Listener rules. Board checks and launch preflight replay the same snow coverage; changing coverage invalidates a prior check. No other terrain, sound lifetime, action cost, save schema, or production route is changed. The closed write scope is `TurnResolver.cs`, `BoardManager.cs`, `BlueprintBoardRuntimeComposer.cs`, `BoardRuntime.cs`, `BoardSolverAdapter.cs`, `BoardAuthoringWindow.cs`, `BoardTestPlayLauncher.cs`, `NoiseTurnTests.cs`, `BoardAuthoringIsolationTests.cs`, `UnifiedBoardAuthoringTests.cs`, this roadmap, `GameDesignContract.md`, and `BoardGeneration.md`. Production biome definitions, campaign publication, and biome comprehension acceptance remain open.
 
 ---
 
