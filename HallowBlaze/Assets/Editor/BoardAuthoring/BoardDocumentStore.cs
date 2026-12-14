@@ -289,6 +289,118 @@ namespace HallowBlaze.Editor.BoardAuthoring
             assignment["worldVersion"]?.Type == JTokenType.Integer && (long)assignment["worldVersion"] > 0 &&
             ((string)assignment["worldDefinitionId"] != world.WorldDefinitionId || (long)assignment["worldVersion"] != world.Version);
 
+        internal string CarrySketchAssignments(RouteSketch previous, RouteSketch current, BoardValidationCatalog catalog)
+        {
+            if (previous.World.WorldDefinitionId != current.World.WorldDefinitionId)
+                throw new ArgumentException("Choose an earlier revision of this sketch, not a different sketch.");
+            var source = WorldDefinitionJson.Deserialize(previous.ToBoardTargetJson());
+            var target = WorldDefinitionJson.Deserialize(current.ToBoardTargetJson());
+            if (source.WorldDefinitionId == target.WorldDefinitionId && source.Version == target.Version)
+                return "The two revisions already share the same assignment identity.";
+
+            var oldBoards = ListBoards(source, catalog, out var errors);
+            if (errors.Count > 0) throw new InvalidDataException("Invalid board library: " + errors[0]);
+            var targetPaths = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            var sourcePaths = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            foreach (string path in Directory.GetFiles(ReadablePath(draftDirectory), "*.json", SearchOption.TopDirectoryOnly))
+            {
+                var json = ReadLibraryFile(Decode(File.ReadAllBytes(ReadablePath(path))));
+                if (json["variants"] != null || json["segmentId"]?.Type != JTokenType.String || json["templateId"] == null) continue;
+                var paths = (string)json["worldDefinitionId"] == source.WorldDefinitionId && (int?)json["worldVersion"] == source.Version ? sourcePaths :
+                    (string)json["worldDefinitionId"] == target.WorldDefinitionId && (int?)json["worldVersion"] == target.Version ? targetPaths : null;
+                if (paths == null) continue;
+                string segmentId = (string)json["segmentId"];
+                if (!paths.TryGetValue(segmentId, out var entries)) paths.Add(segmentId, entries = new List<string>());
+                entries.Add(path);
+            }
+
+            int copied = 0;
+            int kept = 0;
+            var skipped = new List<string>();
+            foreach (var pair in sourcePaths.OrderBy(entry => entry.Key, StringComparer.Ordinal))
+            {
+                string id = pair.Key;
+                if (pair.Value.Count != 1)
+                {
+                    skipped.Add(id + ": multiple source assignments");
+                    continue;
+                }
+                var candidates = oldBoards.Where(board => string.Equals(board.AssignmentPath, pair.Value[0], PathComparison)).ToArray();
+                if (candidates.Length == 0)
+                {
+                    skipped.Add(id + ": missing saved template");
+                    continue;
+                }
+                if (!source.TryGetSegment(id, out var before, out var previousRoad) || !target.TryGetSegment(id, out var after, out var currentRoad) ||
+                    previousRoad.EdgeId != currentRoad.EdgeId || previousRoad.FromNodeId != currentRoad.FromNodeId || previousRoad.ToNodeId != currentRoad.ToNodeId ||
+                    before.GenerationConfigurationId != after.GenerationConfigurationId || before.GenerationVersion != after.GenerationVersion)
+                {
+                    skipped.Add(id + ": removed or incompatible segment");
+                    continue;
+                }
+
+                var board = candidates[0];
+                string templateJson = OpenTemplate(board.Path, catalog).ToJson();
+                JObject content = JObject.Parse(templateJson);
+                if (candidates.Skip(1).Any(copy => !JToken.DeepEquals(content, JObject.Parse(OpenTemplate(copy.Path, catalog).ToJson()))))
+                {
+                    skipped.Add(id + ": conflicting copies of the saved template");
+                    continue;
+                }
+                var template = BoardTemplateJson.ReadCompatible(templateJson, catalog);
+                var original = OpenAssignment(pair.Value[0], source, template);
+                var binding = BoardAssignment.Read(original.ToJson(), source, template);
+                BoardAssignment carried;
+                try { carried = new BoardAssignment(target, id, template, binding.VariantId); }
+                catch (NotSupportedException)
+                {
+                    skipped.Add(id + ": incompatible biome catalog");
+                    continue;
+                }
+                if (carried.IsLandmark != binding.IsLandmark)
+                {
+                    skipped.Add(id + ": landmark role changed");
+                    continue;
+                }
+                if (targetPaths.TryGetValue(id, out var existing))
+                {
+                    if (existing.Count == 1 && JToken.DeepEquals(ReadLibraryFile(Decode(File.ReadAllBytes(ReadablePath(existing[0])))), JObject.Parse(carried.ToJson()))) kept++;
+                    else skipped.Add(id + ": destination already has an assignment");
+                    continue;
+                }
+                string destination = NamedAssignmentPath(board.Name, carried);
+                byte[] bytes = Utf8.GetBytes(carried.ToJson());
+                try
+                {
+                    if (StageAndInstall(destination, bytes, Fingerprint(bytes), () => !File.Exists(destination) &&
+                        !HasSketchAssignment(target, id), default, File.Move)) copied++;
+                    else skipped.Add(id + ": destination already has an assignment");
+                }
+                catch (IOException) when (File.Exists(destination))
+                {
+                    skipped.Add(id + ": destination already has an assignment");
+                }
+                catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException)
+                {
+                    skipped.Add(id + ": " + exception.Message);
+                }
+            }
+            return "Copied: " + copied + " | Already present: " + kept + " | Skipped: " + skipped.Count +
+                (skipped.Count == 0 ? "" : "\n\n" + string.Join("\n", skipped));
+        }
+
+        private bool HasSketchAssignment(WorldDefinition world, string segmentId)
+        {
+            foreach (string path in Directory.GetFiles(ReadablePath(draftDirectory), "*.json", SearchOption.TopDirectoryOnly))
+            {
+                var json = ReadLibraryFile(Decode(File.ReadAllBytes(ReadablePath(path))));
+                if (json["variants"] == null && (string)json["segmentId"] == segmentId && json["templateId"] != null &&
+                    (string)json["worldDefinitionId"] == world.WorldDefinitionId && (int?)json["worldVersion"] == world.Version)
+                    return true;
+            }
+            return false;
+        }
+
         /// <summary>Validates, durably stages, rechecks external changes, then atomically installs one draft file.</summary>
         /// <param name="document">The sole draft to save; other documents and runtime data are never written.</param>
         /// <param name="path">Save As destination; null uses the last opened/saved path. IDs are not rewritten.</param>

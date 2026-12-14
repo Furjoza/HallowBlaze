@@ -273,7 +273,7 @@ public class GameManager : MonoBehaviour, IBoardOutcomeSink
         if (session == null ||
             currentRun == null ||
             currentRun.Status != RunStatus.Active ||
-            (currentRun.ActiveLeg == null &&
+            (UsesPrototypeOpening && currentRun.ActiveLeg == null &&
                 string.Equals(currentRun.WorldNodeId, OpeningWarmUpOriginNodeId, StringComparison.Ordinal)) ||
             !TryEnsureWorldMap())
         {
@@ -362,7 +362,7 @@ public class GameManager : MonoBehaviour, IBoardOutcomeSink
             return HandleBoardOutcome(pendingBoardOutcome);
         if (worldMap?.ChoiceState == RouteChoiceState.RunSavePending)
             return ChooseRoute(pendingChosenEdgeId);
-        if (session?.ActiveRun != null && activeBoardRuntime == null &&
+        if (UsesPrototypeOpening && session?.ActiveRun != null && activeBoardRuntime == null &&
             session.ActiveRun.ActiveLeg == null &&
             string.Equals(session.ActiveRun.WorldNodeId, OpeningWarmUpOriginNodeId, StringComparison.Ordinal))
         {
@@ -380,6 +380,13 @@ public class GameManager : MonoBehaviour, IBoardOutcomeSink
             return BeginRouteChoice();
         return false;
     }
+
+        private bool UsesPrototypeOpening =>
+    #if UNITY_EDITOR
+        authoringContext?.IsExpedition != true;
+    #else
+        true;
+    #endif
 
     private void Awake()
     {
@@ -509,7 +516,8 @@ public class GameManager : MonoBehaviour, IBoardOutcomeSink
                     if (continued.IsFailure) throw new InvalidOperationException("Authoring Continue failed: " + continued.Type);
                 }
                 if (!TryEnterCurrentWorldNode()) throw new InvalidOperationException("Authoring world entry failed.");
-                InitGame();
+                if (session.ActiveRun.ActiveLeg != null) InitGame();
+                else if (!ShowCurrentNodeRoutes()) throw new InvalidOperationException("Authoring route choice failed.");
             }
             catch (Exception exception)
             {
@@ -563,12 +571,15 @@ public class GameManager : MonoBehaviour, IBoardOutcomeSink
         if (session.ActiveRun.ActiveLeg != null)
             InitGame();
         else
-        {
-            PrepareSceneUi();
-            boardStartupInProgress = false;
-            doingSetup = false;
-            BeginRouteChoice();
-        }
+            ShowCurrentNodeRoutes();
+    }
+
+    private bool ShowCurrentNodeRoutes()
+    {
+        PrepareSceneUi();
+        boardStartupInProgress = false;
+        doingSetup = false;
+        return BeginRouteChoice();
     }
 
     private void BlockBoardStartup()
@@ -1341,7 +1352,7 @@ public class GameManager : MonoBehaviour, IBoardOutcomeSink
                 if (!BeginRouteChoice())
                     return false;
 #if UNITY_EDITOR
-                if (authoringLaunchRequired) EndAuthoringTest();
+                if (authoringLaunchRequired && authoringContext?.IsExpedition != true) EndAuthoringTest();
 #endif
                 break;
 

@@ -1279,9 +1279,20 @@ Use the Route Sketch Editor to arrange nodes, connect directed roads, and order 
 segments on each road. Save revisions outside the project. Compare paths by both road count
 and board count: one road may contain several boards. Open a segment in the Board Editor to
 bind a saved template and exact variant to it. Saving a template alone does not assign it to
-any segment. A changed graph can require new assignments; changing only road labels or biome
-choices does not change assignment identity. Keep the final expedition layout and its
-publication separate from these drafts.
+any segment. Changing only road labels or biome choices does not change assignment identity.
+After a structural edit, save a new sketch revision, choose the board library, then use
+`Carry Assignments From Revision` and select the earlier sketch file. The editor copies exact
+template/variant bindings only for segments that retain their directed road, configuration,
+and landmark role. The report lists skipped targets; neither the old files nor existing
+assignments in the new revision are overwritten.
+
+Use `Preview Expedition` in Route Sketch to inspect the whole graph. The preview lists every
+segment without a saved assignment and distinguishes generated boards from the built-in Radio
+Tower landmark. `Play Expedition` uses the captured sketch and assignments, starts at the
+sketch's start node, and lets the player choose roads at every arrival until the goal or death.
+Refresh the preview after saving new assignments. The run and profile are isolated from normal
+play. `Stop Test` ends the sandbox; use a new launch to start over. `Play Path` is still available
+for a fixed itinerary. Neither mode publishes the sketch or requires a ten-day graph.
 
 | Shared-board element | What to account for when placing it |
 | --- | --- |

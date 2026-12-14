@@ -8065,6 +8065,19 @@ For a first comparison, assume 16 accepted turns per board, 3 seconds per accept
 
 ---
 
+### Expedition PoC authoring - 2026-12-14
+
+The next authoring target is an owner-built expedition of about 25 days, not a separate ten-day
+campaign first. Use the Route Sketch and Board Editors to author the world and exact segment
+assignments. `Carry Assignments From Revision` copies compatible bindings without overwriting
+either revision. `Preview Expedition` and `Play Expedition` show unassigned segments and launch
+the whole draft with free route choice, goal-based victory, and isolated saves. Generated boards
+can stand in for unfinished segments. See the [authoring workflow](BoardGeneration.md#expedition-authoring-quick-reference).
+Player comprehension, atlas-informed choice, and balance playtests wait until the PoC is
+playable end to end. This does not publish a campaign or mark M8.1-M8.3 complete.
+
+---
+
 ## `M8.2` — Dwa biomy różniące się regułą
 
 **Status:** `Planned` for campaign integration and human acceptance. The reusable biome definitions and the approved snow behavior are implemented.
