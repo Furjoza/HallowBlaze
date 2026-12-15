@@ -243,7 +243,7 @@ namespace HallowBlaze.Core.Session
         internal WorldMapEdgeView(
             WorldEdgeDefinition edge,
             EdgeDiscoveryState discoveryState, IEnumerable<RouteResourceObservation> observations,
-            IReadOnlyList<WorldMapToolSourceView> toolSources)
+            IReadOnlyList<WorldMapToolSourceView> toolSources, IReadOnlyDictionary<string, string> resourceHints)
         {
             EdgeId = edge.EdgeId;
             FromNodeId = edge.FromNodeId;
@@ -253,6 +253,7 @@ namespace HallowBlaze.Core.Session
             DiscoveryState = discoveryState;
             SegmentCount = edge.SegmentCount;
             ToolSources = toolSources;
+            ResourceHints = resourceHints;
             Resources = observations.SelectMany(sample => sample.Counts.Select(count => (Sample: sample, count.Key, count.Value)))
                 .Where(entry => entry.Sample.Completed || entry.Value > 0)
                 .GroupBy(entry => entry.Key, StringComparer.Ordinal).OrderBy(group => group.Key, StringComparer.Ordinal)
@@ -288,6 +289,8 @@ namespace HallowBlaze.Core.Session
         public int SegmentCount { get; }
         /// <summary>Gets only resource families supported by actual historical evidence.</summary>
         public IReadOnlyList<WorldMapResourceView> Resources { get; }
+        /// <summary>Gets qualitative supply hints for the published route, separate from historical observations.</summary>
+        public IReadOnlyDictionary<string, string> ResourceHints { get; }
         /// <summary>Gets discovered fixed sources on this road only.</summary>
         public IReadOnlyList<WorldMapToolSourceView> ToolSources { get; }
     }
@@ -578,6 +581,9 @@ namespace HallowBlaze.Core.Session
     /// </summary>
     public sealed class WorldMapService
     {
+        private readonly Func<WorldEdgeDefinition, IReadOnlyDictionary<string, string>> resourceHints;
+        private static readonly IReadOnlyDictionary<string, string> NoResourceHints =
+            new ReadOnlyDictionary<string, string>(new Dictionary<string, string>());
         private readonly WorldDefinition world;
         private readonly GameSession session;
         private readonly ISaveStore saveStore;
@@ -604,15 +610,18 @@ namespace HallowBlaze.Core.Session
             new SortedDictionary<string, ToolSourceDefinition>(StringComparer.Ordinal);
 
         /// <param name="fixedToolSources">Optional published sources, each bound to exactly one physical segment.</param>
+        /// <param name="resourceHints">Optional source for qualitative bounds proved by current published content. A null result means unknown.</param>
         public WorldMapService(
             WorldDefinition world,
             GameSession session,
             ISaveStore saveStore,
-            IEnumerable<ToolSourceDefinition> fixedToolSources = null)
+            IEnumerable<ToolSourceDefinition> fixedToolSources = null,
+            Func<WorldEdgeDefinition, IReadOnlyDictionary<string, string>> resourceHints = null)
         {
             this.world = world ?? throw new ArgumentNullException(nameof(world));
             this.session = session ?? throw new ArgumentNullException(nameof(session));
             this.saveStore = saveStore ?? throw new ArgumentNullException(nameof(saveStore));
+            this.resourceHints = resourceHints;
 
             ValidateWorldBinding();
             foreach (ToolSourceDefinition source in fixedToolSources ?? Array.Empty<ToolSourceDefinition>())
@@ -709,15 +718,34 @@ namespace HallowBlaze.Core.Session
                     continue;
                 }
 
+                var hints = MatchesPublishedSupply(edge, session.ActiveRun) ? resourceHints?.Invoke(edge) : null;
                 edges.Add(new WorldMapEdgeView(edge, state, observationsByEdge[edge.EdgeId], sourcesByEdge[edge.EdgeId]
                     .Select(source => new WorldMapToolSourceView(source, session.ActiveRun?.IsToolSourceTakenInCheckpoint(source.SourceId) == true,
                         edge.Segments.ToList().FindIndex(segment => segment.SegmentId == source.SegmentId) + 1))
-                    .ToList().AsReadOnly()));
+                    .ToList().AsReadOnly(), hints == null ? NoResourceHints :
+                        new ReadOnlyDictionary<string, string>(new SortedDictionary<string, string>(
+                            hints.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal), StringComparer.Ordinal))));
             }
 
             return new WorldMapSnapshot(
                 new ReadOnlyCollection<WorldMapNodeView>(nodes),
                 new ReadOnlyCollection<WorldMapEdgeView>(edges));
+        }
+
+        private static bool MatchesPublishedSupply(WorldEdgeDefinition edge, RunState run)
+        {
+            if (run?.RandomAlgorithmId == RunState.LegacyRandomAlgorithmId) return false;
+            ActiveRouteLegState leg = run?.ActiveLeg;
+            if (leg == null || leg.EdgeId != edge.EdgeId) return true;
+            if (leg.BoardPlan != null || leg.Segments.Count != edge.SegmentCount) return false;
+            for (int index = 0; index < leg.Segments.Count; index++)
+            {
+                var saved = leg.Segments[index];
+                var published = edge.Segments[index];
+                if (saved.SegmentId != published.SegmentId || saved.GenerationConfigurationId != published.GenerationConfigurationId ||
+                    saved.GenerationVersion != published.GenerationVersion) return false;
+            }
+            return true;
         }
 
         /// <summary>

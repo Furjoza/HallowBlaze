@@ -1953,6 +1953,7 @@ this version upgrade does not replay the opening or silently repair pinned old b
 - Atlas resource knowledge is keyed by directed edge and stable resource-family ID, not by a destination node or UI label.
 - `Rumored` supply uses truthful authored qualitative bands such as `low`, `medium`, and `high`. Thresholds are defined per resource family, and generation must stay inside the advertised band.
 - `Sighted` may reveal the resource family or icon, but it does not fabricate an exact total.
+- The prototype has no separate rumored road state. A known directed road may show a qualitative hint when all its published segments support the band, or the family alone when the range spans bands. These hints describe visible item supply, not guaranteed collection, effects, or historical totals. Low supply may be zero.
 - One completed traversal contributes at most one sample containing the total initially observable supply across all of that leg's segments. The atlas displays the completed-sample minimum, maximum, and sample count, for example `Observed so far: 9–10 · 2 visits`.
 - A death or abandoned run partway through a leg may persist only a separate lower bound such as `At least 6 · observed 3/5 boards`. Partial data never changes the completed minimum/maximum.
 - Only actually revealed or observable items count. Hidden content is not leaked. Collection, leaving an item, revisiting a depleted board, or reloading does not create a new sample or change the recorded initial observation.

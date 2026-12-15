@@ -13,6 +13,57 @@ namespace HallowBlaze.Tests.EditMode
     public sealed class WorldMapServiceTests
     {
         [Test]
+        public void ResourceHintsAreScopedToKnownRoadsAndDetachedFromTheSource()
+        {
+            var profile = CreateProfile();
+            profile.AdvanceNodeDiscovery(StartNodeId, NodeDiscoveryState.Visited);
+            profile.AdvanceNodeDiscovery(EastNodeId, NodeDiscoveryState.Sighted);
+            profile.AdvanceNodeDiscovery(WestNodeId, NodeDiscoveryState.Sighted);
+            profile.AdvanceEdgeDiscovery(StartEastEdgeId, EdgeDiscoveryState.Sighted);
+            var published = new Dictionary<string, string>(StringComparer.Ordinal) { ["food"] = "Medium", ["stones"] = null };
+            var queried = new List<string>();
+            var service = new WorldMapService(CreateWorld(), CreateSession(profile), new FakeSaveStore(), resourceHints: edge =>
+            {
+                queried.Add(edge.EdgeId);
+                return edge.EdgeId == StartEastEdgeId ? published : null;
+            });
+
+            WorldMapEdgeView east = service.GetAtlasSnapshot().Edges.Single();
+            Assert.That(queried, Is.EqualTo(new[] { StartEastEdgeId }));
+            Assert.That(east.Resources, Is.Empty);
+            Assert.That(east.ResourceHints["stones"], Is.Null);
+            published["food"] = "High";
+            Assert.That(east.ResourceHints["food"], Is.EqualTo("Medium"));
+            profile.AdvanceEdgeDiscovery(StartWestEdgeId, EdgeDiscoveryState.Sighted);
+            Assert.That(service.GetAtlasSnapshot().Edges.Single(edge => edge.EdgeId == StartWestEdgeId).ResourceHints, Is.Empty);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void ReplayOfLegacyOrPinnedRouteDoesNotPromisePublishedSupply(bool legacyRandom)
+        {
+            var profile = CreateProfile();
+            profile.AdvanceNodeDiscovery(StartNodeId, NodeDiscoveryState.Visited);
+            profile.AdvanceNodeDiscovery(EastNodeId, NodeDiscoveryState.Sighted);
+            profile.AdvanceEdgeDiscovery(StartEastEdgeId, EdgeDiscoveryState.Sighted);
+            profile.RecordResourceObservation(new RouteResourceObservation("past", "leg.1", StartEastEdgeId, 1, 1,
+                true, new Dictionary<string, int> { ["food"] = 2 }));
+            var session = new GameSession(profile);
+            var config = new RunStateConfiguration(100, 100, 0, StartNodeId);
+            var run = legacyRandom ? new RunState("legacy", 7, config, RunState.LegacyRandomAlgorithmId, RunState.LegacyRandomAlgorithmVersion)
+                : new RunState("pinned", 7, config);
+            if (!legacyRandom)
+                run.StartLeg(StartEastEdgeId, StartNodeId, EastNodeId,
+                    new[] { new RouteSegmentState("older.segment", "legacy.board.v1", 1) });
+            session.ContinueRun(run);
+            var service = new WorldMapService(CreateWorld(), session, new FakeSaveStore(),
+                resourceHints: _ => new Dictionary<string, string> { ["food"] = "Medium" });
+            WorldMapEdgeView edge = service.GetAtlasSnapshot().Edges.Single();
+            Assert.That(edge.ResourceHints, Is.Empty);
+            Assert.That(edge.Resources.Single().Minimum, Is.EqualTo(2));
+        }
+
+        [Test]
         public void ConstructorRequiresDependenciesAndMatchingValidWorld()
         {
             WorldDefinition world = CreateWorld();

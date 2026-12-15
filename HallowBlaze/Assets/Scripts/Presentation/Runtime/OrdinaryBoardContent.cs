@@ -8,6 +8,7 @@ using HallowBlaze.Core.Generation.Pipeline;
 using HallowBlaze.Core.Generation.Validation;
 using HallowBlaze.Core.State;
 using HallowBlaze.Core.Turns.Resolution;
+using HallowBlaze.Core.World;
 using UnityEngine;
 
 namespace HallowBlaze.Presentation.Runtime
@@ -196,6 +197,48 @@ namespace HallowBlaze.Presentation.Runtime
                 {
                     { Enemy10Id, new ShamblerDefinition(10) }, { Enemy20Id, new ShamblerDefinition(20) }
                 });
+        }
+
+        /// <summary>Classifies initial visible item supply only for wholly ordinary, supported generated roads.</summary>
+        /// <param name="edge">The directed road and its published configuration versions.</param>
+        /// <returns>Family-to-band labels; a null band reveals the family only, and a null result has no supported hint.</returns>
+        public static IReadOnlyDictionary<string, string> GetRouteResourceHints(WorldEdgeDefinition edge)
+        {
+            var totals = new Dictionary<string, (long Minimum, long Maximum)>(StringComparer.Ordinal);
+            foreach (RouteSegmentDefinition segment in edge.Segments)
+            {
+                if (segment.GenerationConfigurationId != OrdinaryBoardGenerator.ConfigurationId || segment.GenerationVersion < 2 ||
+                    segment.GenerationVersion > BoardGenerationPipeline.OrdinaryConfigurationVersion)
+                    return null;
+
+                BoardGenerationConfig ConfigurationAt(int day) => CreateConfiguration(new BoardAddress("hint", "hint", edge.EdgeId,
+                    segment.SegmentId, day, segment.GenerationConfigurationId, segment.GenerationVersion, 0));
+                BoardGenerationConfig opening = ConfigurationAt(1);
+                BoardGenerationConfig normal = ConfigurationAt(2);
+                for (int index = 0; index < normal.ResourceBudgets.Count; index++)
+                {
+                    var budget = normal.ResourceBudgets[index];
+                    GenerationRange openingRange = opening.ResourceBudgets[index].ItemCount;
+                    totals.TryGetValue(budget.ResourceFamilyId, out var total);
+                    totals[budget.ResourceFamilyId] = (total.Minimum + Math.Min(openingRange.Minimum, budget.ItemCount.Minimum),
+                        total.Maximum + Math.Max(openingRange.Maximum, budget.ItemCount.Maximum));
+                }
+            }
+
+            var hints = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var family in totals)
+            {
+                (int Low, int Medium) thresholds = family.Key switch
+                {
+                    "food" => (1, 5), "medical" => (1, 2), "stones" => (2, 4), _ => (0, 0)
+                };
+                if (thresholds.Low == 0 || family.Value.Maximum == 0) continue;
+                string Band(long count) => count <= (long)thresholds.Low * edge.SegmentCount ? "Low" :
+                    count <= (long)thresholds.Medium * edge.SegmentCount ? "Medium" : "High";
+                string minimumBand = Band(family.Value.Minimum);
+                hints.Add(family.Key, minimumBand == Band(family.Value.Maximum) ? minimumBand : null);
+            }
+            return new ReadOnlyDictionary<string, string>(hints);
         }
 
         /// <summary>Preserves versions 1-6; version 7 adds zero to two single-stone pickups without reducing food or medicine.</summary>

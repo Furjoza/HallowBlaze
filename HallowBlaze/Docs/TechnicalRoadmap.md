@@ -8100,7 +8100,8 @@ For a first comparison, assume 16 accepted turns per board, 3 seconds per accept
 
 ## `M8.3` — Archetypy miejsc i prawdziwe wskazówki tras
 
-**Status:** `Planned`  
+**Status:** `Planned` for campaign-specific archetypes and observed player choices. Published prototype route hints are implemented as a separately scoped delivery below.
+
 **Priorytet:** P1  
 **Powiązany kontrakt:** sections 5, 7.3–7.5, 17, 18, and 27.3.
 
@@ -8125,6 +8126,8 @@ For a first comparison, assume 16 accepted turns per board, 3 seconds per accept
 **Wpływ na save i kompatybilność:** Profil zapisuje discovery/hint IDs tylko jeśli potrzebne; definitions używają stable IDs.
 
 **Wymagany handoff:** Rejestr hintów z dowodem źródłowej cechy oraz obserwowane decyzje testerów.
+
+**Prototype atlas delivery (2026-12-10):** The known directed road inspector shows length, published supply hints, actual historical observations, and discovered fixed tool sources separately. It reuses existing place kinds and road clues. For roads made entirely of supported ordinary segments, supply hints sum initial visible item-count bounds from each segment, including opening variations and fallback limits. Bands compare the whole-route count to thresholds multiplied by the number of segments: Food `Low` up to 1 per board and `Medium` up to 5; Medicine 1 and 2; Stones 2 and 4; `High` above the second threshold. Spanning two bands shows the family only. These are supply categories, not a promise of collection or of any quantity above zero. Equivalent published budgets yield equivalent hints. Unknown roads, unsupported content, sandbox plans, and incompatible active or legacy runs do not receive a published forecast. Page keys keep the selected road focused while scrolling the inspector in overlapping pages. No generator, save, or world format change. Closed scope: `WorldMapService.cs`, `OrdinaryBoardContent.cs`, `AtlasScreenController.cs`, `KeyboardMenuFocus.cs`, `WorldMapServiceTests.cs`, `BoardGenerationPipelineTests.cs`, `AtlasScreenTests.cs`, this roadmap and `GameDesignContract.md`. Campaign archetype content and observed hint-informed choices remain open.
 
 ---
 

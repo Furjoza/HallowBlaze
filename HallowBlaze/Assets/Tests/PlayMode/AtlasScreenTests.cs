@@ -77,6 +77,8 @@ namespace HallowBlaze.Tests.PlayMode
             Assert.That((bool)Invoke(atlas, "InspectEdge", edgeId), Is.True);
             string details = GetProperty<string>(atlas, "InspectedDetails");
             Assert.That(details, Does.Contain("Length: ").And.Contain(" boards").And.Contain("Resource observations: Unrecorded")
+                .And.Contain("Supply hints (published route)").And.Contain("Food - Medium")
+                .And.Contain("Medicine - Low").And.Contain("Stones - Low")
                 .And.Contain("Fixed sources: Unknown").And.Contain("Satiety 1/200").And.Contain("Bag: 8/9 free cells")
                 .And.Contain("Left: Raspberries").And.Contain("Tool 1: Shovel / 3 charges").And.Contain("WARNING:"));
             Assert.That(HallowBlaze.Core.Persistence.PersistenceJsonSerializer.SerializeRun(run), Is.EqualTo(before));
@@ -96,7 +98,7 @@ namespace HallowBlaze.Tests.PlayMode
             Assert.That((bool)Invoke(atlas, "InspectEdge", edgeId), Is.True);
             Assert.That(GetProperty<string>(atlas, "InspectedDetails"), Does.Contain("Observed so far: 9\u201310 \u00b7 2 visits")
                 .And.Contain("Stones - Observed so far: 0\u20132 \u00b7 2 visits")
-                .And.Contain("At least 6 \u00b7 observed 1/" + boards).And.Contain("Unknown resource").And.Not.Contain("Medicine"));
+                .And.Contain("At least 6 \u00b7 observed 1/" + boards).And.Contain("Unknown resource").And.Not.Contain("Medicine - Observed"));
         }
 
         /// <summary>Checks atlas presentation and retained discovery using compatible pre-opening checkpoint runs.</summary>
@@ -401,6 +403,36 @@ namespace HallowBlaze.Tests.PlayMode
             Assert.That(order.Invoke(null, new object[] { new[] { second, first } }), Is.EqualTo(new[] { first, second }));
         }
 
+        /// <summary>Menus without an explicit reading area retain quarter-range keyboard paging.</summary>
+        [Test]
+        public void DefaultMenuPagingStillUsesQuarterOfScrollRange()
+        {
+            var root = new GameObject("Default keyboard paging test");
+            var previousEvents = EventSystem.current;
+            try
+            {
+                var scroll = new GameObject("Details", typeof(RectTransform), typeof(ScrollRect), typeof(Selectable)).GetComponent<ScrollRect>();
+                scroll.transform.SetParent(root.transform, false);
+                scroll.viewport = (RectTransform)scroll.transform;
+                scroll.viewport.sizeDelta = new Vector2(200, 100);
+                scroll.content = new GameObject("Content", typeof(RectTransform)).GetComponent<RectTransform>();
+                scroll.content.SetParent(scroll.transform, false);
+                scroll.content.sizeDelta = new Vector2(200, 1000);
+                var focus = KeyboardMenuFocus.Attach(root);
+                focus.HandleKey(KeyCode.Home);
+                focus.HandleKey(KeyCode.PageDown);
+                Assert.That(scroll.verticalNormalizedPosition, Is.EqualTo(0.75f).Within(0.01f));
+                focus.HandleKey(KeyCode.End);
+                Assert.That(scroll.verticalNormalizedPosition, Is.EqualTo(0f).Within(0.01f));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(root);
+                if (previousEvents == null && EventSystem.current != null)
+                    UnityEngine.Object.DestroyImmediate(EventSystem.current.gameObject);
+            }
+        }
+
         /// <summary>Single, paired and extra alternatives remain readable, focused and identity-safe in narrow layouts.</summary>
         [UnityTest]
         public IEnumerator RouteLayoutsRevealEveryAlternativeAndSkipUnavailableButtons()
@@ -500,6 +532,29 @@ namespace HallowBlaze.Tests.PlayMode
                         AssertRouteDestination(atlas, GetField<System.Collections.Generic.Dictionary<Button, string>>(atlas,
                             "routeButtonEdges")[buttons[0]]);
                         Canvas.ForceUpdateCanvases();
+                        if (size.x == 320 && options.Length == legal.Length)
+                        {
+                            Assert.That(detailsBody.text, Does.Contain("Food - Medium").And.Contain("Medicine - Low").And.Contain("Stones - Low"));
+                            float viewportHeight = details.viewport.rect.height;
+                            float scrollRange = details.content.rect.height - viewportHeight;
+                            Assert.That(scrollRange, Is.GreaterThan(4 * viewportHeight), "The inspector must have enough text to expose skipped pages.");
+                            focus.HandleKey(KeyCode.Home);
+                            Assert.That(details.verticalNormalizedPosition, Is.EqualTo(1f).Within(0.001f));
+                            for (int pageIndex = 0; pageIndex < 40 && details.verticalNormalizedPosition > 0.001f; pageIndex++)
+                            {
+                                float beforePage = details.verticalNormalizedPosition;
+                                focus.HandleKey(KeyCode.PageDown);
+                                float distance = (beforePage - details.verticalNormalizedPosition) * scrollRange;
+                                Assert.That(distance, Is.GreaterThan(0f).And.LessThanOrEqualTo(viewportHeight - 20f));
+                                Assert.That(EventSystem.current.currentSelectedGameObject, Is.SameAs(buttons[0].gameObject));
+                            }
+                            Assert.That(details.verticalNormalizedPosition, Is.EqualTo(0f).Within(0.001f));
+                            focus.HandleKey(KeyCode.PageUp);
+                            Assert.That(details.verticalNormalizedPosition * scrollRange,
+                                Is.GreaterThan(0f).And.LessThanOrEqualTo(viewportHeight - 20f));
+                            focus.HandleKey(KeyCode.Home);
+                            Assert.That(GetProperty<GameSession>(manager, "Session").ActiveRun.ActiveLeg, Is.Null);
+                        }
                         camera.Render();
                         Assert.That(detailsBody.canvasRenderer.cull, Is.False);
                         Assert.That(detailsBody.cachedTextGenerator.characterCountVisible, Is.GreaterThan(20));
