@@ -1320,6 +1320,18 @@ collected supplies, effective healing, or net gain after actions.
 With no library selected, the preview states that saved assignments are not included.
 An intentional run without assignments is still allowed. Neither check publishes the world
 or modifies player saves.
+
+For a single directed road, choose its library and use `Preview Atlas Supply`. This does not
+require a complete path or start Play Mode. `Play Path` shows the same preview for each road;
+the saved route-source preview shows it for the entire pool route, not just the seed's draw.
+Unlike gross saved-board supply, the atlas preview counts initially visible items by family,
+not Food points or nominal healing. It ignores hidden caches. Fixed segments use their exact
+saved variant, pools consider one choice per segment across all saved candidates, and supported
+generated segments use their validated budgets. A band is shown only when the full range fits
+it. `Possible` identifies a family whose range spans bands; `Low` can include zero. A segment
+without verified bounds makes the road preview `Unknown`, not zero. With no library, the result
+describes the unassigned route only. Previewing does not publish draft assignments to the atlas.
+
 See the [content-preparation roadmap](TechnicalRoadmap.md#content-preparation-before-owner-authoring---2026-12-09)
 for the status of the current preparation and its separate campaign gates.
 

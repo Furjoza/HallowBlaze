@@ -37,6 +37,45 @@ namespace HallowBlaze.Tests.EditMode
             store = new BoardDocumentStore(root, ProjectRoot);
         }
 
+        [Test]
+        public void SingleRoadSupplyUsesSavedVisibilityAndKeepsUnsupportedSegmentsUnknown()
+        {
+            var draft = NewDraft();
+            string roadId = draft.Connect(draft.World.GoalNodeId, draft.AddNode(2, 8));
+            var world = WorldDefinitionJson.Deserialize(BoardTargetJson(draft));
+            var road = world.Edges.Single(edge => edge.EdgeId == roadId);
+            var catalog = OrdinaryBoardContent.CreateAuthoringCatalog();
+            var board = BoardTemplateDocument.ReadTemplate(UnifiedBoardAuthoringTests.Minimal().ToString(), catalog);
+            var grid = new BoardGridView();
+            grid.ChooseContent(OrdinaryBoardContent.BuriedCacheId);
+            Assert.That(grid.Activate(board, "base", new GridPosition(1, 0)), Is.True);
+            Assert.That(store.Save(board, store.NamedBoardPath("Hidden cache")).Succeeded, Is.True);
+            var template = BoardTemplateJson.ReadCompatible(board.ToJson(), catalog);
+            var binding = new BoardAssignment(world, road.Segments[0].SegmentId, template, "base");
+            var assignment = BoardTemplateDocument.ReadAssignment(binding.ToJson(), world, template);
+            Assert.That(store.Save(assignment, store.NamedAssignmentPath("Hidden cache", binding)).Succeeded, Is.True);
+
+            var preview = typeof(BoardTestPlayLauncher).Assembly.GetType("HallowBlaze.Editor.BoardAuthoring.BoardRouteTestSnapshot", true)
+                .GetMethod("PreviewSketchRoadSupply", BindingFlags.Static | BindingFlags.NonPublic);
+            string Inspect(string edgeId, string library) => (string)preview.Invoke(null, new object[] { draft, edgeId, library });
+            string landmarkRoot = Path.Combine(Application.dataPath, "GameData/Landmarks");
+            File.Copy(Path.Combine(landmarkRoot, "radio-tower-placement.json"), Path.Combine(root, "foreign.placement.json"));
+            Assert.That(Inspect(roadId, root), Does.Contain("Length: 1 board\nAtlas supply preview: No visible resource hints").And.Not.Contain("cache"));
+            Assert.That(Inspect(roadId, null), Does.Contain("Food - Medium").And.Contain("No board library selected"));
+            Assert.That(Inspect(RadioTowerLandmark.ArrivalEdgeId, root), Does.Contain("Unknown (unverified segment supply)"));
+
+            var legacy = BoardTemplateDocument.ReadTemplate(File.ReadAllText(Path.Combine(landmarkRoot, "radio-tower-template.json")), catalog);
+            Assert.That(store.Save(legacy, store.NamedBoardPath("Legacy tower")).Succeeded, Is.True);
+            var legacyTemplate = BoardTemplateJson.ReadCompatible(legacy.ToJson(), catalog);
+            Assert.That(legacyTemplate.IsShared, Is.False);
+            var legacyBinding = new BoardAssignment(world, RadioTowerLandmark.ArrivalSegmentId, legacyTemplate, legacyTemplate.VariantIds.First());
+            var legacyAssignment = BoardTemplateDocument.ReadAssignment(legacyBinding.ToJson(), world, legacyTemplate);
+            Assert.That(store.Save(legacyAssignment, store.NamedAssignmentPath("Legacy tower", legacyBinding)).Succeeded, Is.True);
+            Assert.That(() => Inspect(RadioTowerLandmark.ArrivalEdgeId, root), Throws.TypeOf<TargetInvocationException>()
+                .With.InnerException.Message.Contains("Route snapshots must use the shared board format"));
+            Assert.That(BoardAuthoringTestContext.IsRequested || BoardTestPlayLauncher.HasRecovery, Is.False);
+        }
+
         [TearDown]
         public void TearDown()
         {
@@ -293,6 +332,7 @@ namespace HallowBlaze.Tests.EditMode
                 Assert.That(previewWithoutLibrary, Does.StartWith(noLibraryNotice));
                 Assert.That(previewWithoutLibrary, Does.Contain("Boards with saved assignments: 0/6\n"));
                 Assert.That(previewWithoutLibrary, Does.Contain("Saved-board supply: none known | Unknown board visits: 6\n"));
+                Assert.That(previewWithoutLibrary, Does.Contain("Atlas supply preview: Food - Medium | Medicine - Low | Stones - Low"));
                 Assert.That(previewWithoutLibrary, Does.Contain("2/2 | " + assignedSegment + "\nGenerated | "));
                 Assert.That(previewWithoutLibrary, Does.Not.Contain("Path board | "));
                 Assert.That(BoardAuthoringTestContext.IsRequested || BoardTestPlayLauncher.HasRecovery, Is.False);
@@ -319,6 +359,7 @@ namespace HallowBlaze.Tests.EditMode
                 Assert.That(lines.Count(line => line == "Path board | " + template.Id + "/" + template.Version +
                     " | supplies | ordinary.board.v1/7"), Is.EqualTo(2));
                 Assert.That(lines.Count(line => line == "Floor appearance: Snow"), Is.EqualTo(2));
+                Assert.That(lines.Count(line => line == "Atlas supply preview: Food - Medium | Medicine - Low | Stones - Low"), Is.EqualTo(4));
                 Assert.That(BoardAuthoringTestContext.IsRequested || BoardTestPlayLauncher.HasRecovery, Is.False);
 
                 var menu = EditorSceneManager.OpenScene("Assets/Scenes/Menu.unity", OpenSceneMode.Single);

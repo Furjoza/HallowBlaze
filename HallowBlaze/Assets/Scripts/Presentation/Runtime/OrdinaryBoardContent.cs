@@ -207,25 +207,45 @@ namespace HallowBlaze.Presentation.Runtime
             var totals = new Dictionary<string, (long Minimum, long Maximum)>(StringComparer.Ordinal);
             foreach (RouteSegmentDefinition segment in edge.Segments)
             {
-                if (segment.GenerationConfigurationId != OrdinaryBoardGenerator.ConfigurationId || segment.GenerationVersion < 2 ||
-                    segment.GenerationVersion > BoardGenerationPipeline.OrdinaryConfigurationVersion)
-                    return null;
-
-                BoardGenerationConfig ConfigurationAt(int day) => CreateConfiguration(new BoardAddress("hint", "hint", edge.EdgeId,
-                    segment.SegmentId, day, segment.GenerationConfigurationId, segment.GenerationVersion, 0));
-                BoardGenerationConfig opening = ConfigurationAt(1);
-                BoardGenerationConfig normal = ConfigurationAt(2);
-                for (int index = 0; index < normal.ResourceBudgets.Count; index++)
+                var bounds = GetGeneratedSegmentSupply(edge.EdgeId, segment);
+                if (bounds == null) return null;
+                foreach (var family in bounds)
                 {
-                    var budget = normal.ResourceBudgets[index];
-                    GenerationRange openingRange = opening.ResourceBudgets[index].ItemCount;
-                    totals.TryGetValue(budget.ResourceFamilyId, out var total);
-                    totals[budget.ResourceFamilyId] = (total.Minimum + Math.Min(openingRange.Minimum, budget.ItemCount.Minimum),
-                        total.Maximum + Math.Max(openingRange.Maximum, budget.ItemCount.Maximum));
+                    totals.TryGetValue(family.Key, out var total);
+                    totals[family.Key] = (total.Minimum + family.Value.Minimum, total.Maximum + family.Value.Maximum);
                 }
             }
+            return ClassifyRouteSupply(edge.SegmentCount, totals);
+        }
 
-            var hints = new Dictionary<string, string>(StringComparer.Ordinal);
+        /// <summary>Returns inclusive visible-item bounds across opening and later days, or null for unsupported generation.</summary>
+        public static IReadOnlyDictionary<string, (long Minimum, long Maximum)> GetGeneratedSegmentSupply(string edgeId, RouteSegmentDefinition segment)
+        {
+            if (segment.GenerationConfigurationId != OrdinaryBoardGenerator.ConfigurationId || segment.GenerationVersion < 2 ||
+                segment.GenerationVersion > BoardGenerationPipeline.OrdinaryConfigurationVersion)
+                return null;
+
+            BoardGenerationConfig ConfigurationAt(int day) => CreateConfiguration(new BoardAddress("hint", "hint", edgeId,
+                segment.SegmentId, day, segment.GenerationConfigurationId, segment.GenerationVersion, 0));
+            BoardGenerationConfig opening = ConfigurationAt(1);
+            BoardGenerationConfig normal = ConfigurationAt(2);
+            var bounds = new Dictionary<string, (long Minimum, long Maximum)>(StringComparer.Ordinal);
+            for (int index = 0; index < normal.ResourceBudgets.Count; index++)
+            {
+                var budget = normal.ResourceBudgets[index];
+                GenerationRange openingRange = opening.ResourceBudgets[index].ItemCount;
+                bounds.Add(budget.ResourceFamilyId, (Math.Min(openingRange.Minimum, budget.ItemCount.Minimum),
+                    Math.Max(openingRange.Maximum, budget.ItemCount.Maximum)));
+            }
+            return new ReadOnlyDictionary<string, (long Minimum, long Maximum)>(bounds);
+        }
+
+        /// <summary>Classifies complete route bounds; a null band means supply is possible but spans multiple bands.</summary>
+        public static IReadOnlyDictionary<string, string> ClassifyRouteSupply(int boardCount,
+            IReadOnlyDictionary<string, (long Minimum, long Maximum)> totals)
+        {
+            if (boardCount <= 0) throw new ArgumentOutOfRangeException(nameof(boardCount));
+            var hints = new SortedDictionary<string, string>(StringComparer.Ordinal);
             foreach (var family in totals)
             {
                 (int Low, int Medium) thresholds = family.Key switch
@@ -233,8 +253,8 @@ namespace HallowBlaze.Presentation.Runtime
                     "food" => (1, 5), "medical" => (1, 2), "stones" => (2, 4), _ => (0, 0)
                 };
                 if (thresholds.Low == 0 || family.Value.Maximum == 0) continue;
-                string Band(long count) => count <= (long)thresholds.Low * edge.SegmentCount ? "Low" :
-                    count <= (long)thresholds.Medium * edge.SegmentCount ? "Medium" : "High";
+                string Band(long count) => count <= (long)thresholds.Low * boardCount ? "Low" :
+                    count <= (long)thresholds.Medium * boardCount ? "Medium" : "High";
                 string minimumBand = Band(family.Value.Minimum);
                 hints.Add(family.Key, minimumBand == Band(family.Value.Maximum) ? minimumBand : null);
             }
