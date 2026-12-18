@@ -107,6 +107,8 @@ public class GameManager : MonoBehaviour, IBoardOutcomeSink
     internal bool IsAuthoringSession => authoringLaunchRequired;
     internal WorldDefinition AuthoringWorld => authoringContext != null && !authoringContext.IsDisposed
         ? authoringContext.World : null;
+    internal IReadOnlyDictionary<string, string> GetAuthoringResourceHints(WorldEdgeDefinition edge, RouteBoardPlan plan) =>
+        authoringContext?.GetRouteResourceHints(edge, plan);
 #endif
 
     public GameSession Session
@@ -398,8 +400,7 @@ public class GameManager : MonoBehaviour, IBoardOutcomeSink
             try
             {
                 authoringContext = BoardAuthoringTestContext.Claim(this, PersistenceJsonSerializer.DeserializeTravelRun);
-                session = new GameSession(new ProfileState("authoring-profile", authoringContext.World.WorldDefinitionId,
-                    authoringContext.World.Version));
+                session = new GameSession(authoringContext.CreateInitialProfile());
             }
             catch (Exception exception)
             {
@@ -650,7 +651,9 @@ public class GameManager : MonoBehaviour, IBoardOutcomeSink
             if (request.Address != null && playerView != null)
                 playerView.transform.position = new Vector3(0, 0, playerView.transform.position.z);
             int checkpointToolSequence = run.ToolInstanceSequence;
-            BoardRuntime runtime = boardScript.SetupScene(request, run, playerView);
+            bool snowFloor = request.Address != null && worldDefinition.TryGetEdge(request.Address.EdgeId, out var boardRoad) &&
+                boardRoad.Biome?.CoversOrdinaryFloorWithSnow == true;
+            BoardRuntime runtime = boardScript.SetupSceneForBiome(request, run, playerView, snowFloor);
 
             if (request.Address != null && boardScript.InitialResourceCounts != null)
             {

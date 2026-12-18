@@ -152,36 +152,14 @@ namespace HallowBlaze.Editor.BoardAuthoring
             return template.CreateBoard(address, variantId).Blueprint;
         }
 
-        internal static IReadOnlyDictionary<string, (long Minimum, long Maximum)> VisibleChoiceBounds(IEnumerable<BoardBlueprint> choices)
-        {
-            var counts = choices.Select(blueprint => blueprint.InitialResources.ToDictionary(entry => entry.ResourceFamilyId,
-                entry => (long)entry.ObservableItemCount, StringComparer.Ordinal)).ToArray();
-            if (counts.Length == 0) return null;
-            var bounds = new Dictionary<string, (long Minimum, long Maximum)>(StringComparer.Ordinal);
-            foreach (string family in counts.SelectMany(count => count.Keys).Distinct(StringComparer.Ordinal))
-            {
-                var amounts = counts.Select(count => count.TryGetValue(family, out long amount) ? amount : 0L).ToArray();
-                bounds.Add(family, (amounts.Min(), amounts.Max()));
-            }
-            return bounds;
-        }
-
         internal static string DescribeAtlasHints(WorldEdgeDefinition edge,
             IReadOnlyDictionary<string, IReadOnlyDictionary<string, (long Minimum, long Maximum)>> authored)
+            => DescribeAtlasHints(OrdinaryBoardContent.GetRouteResourceHints(edge, segment =>
+                authored.TryGetValue(segment.SegmentId, out var bounds) ? bounds : OrdinaryBoardContent.GetGeneratedSegmentSupply(edge.EdgeId, segment)));
+
+        private static string DescribeAtlasHints(IReadOnlyDictionary<string, string> hints)
         {
-            var totals = new Dictionary<string, (long Minimum, long Maximum)>(StringComparer.Ordinal);
-            foreach (var segment in edge.Segments)
-            {
-                if (!authored.TryGetValue(segment.SegmentId, out var bounds))
-                    bounds = OrdinaryBoardContent.GetGeneratedSegmentSupply(edge.EdgeId, segment);
-                if (bounds == null) return "Atlas supply preview: Unknown (unverified segment supply)";
-                foreach (var family in bounds)
-                {
-                    totals.TryGetValue(family.Key, out var total);
-                    totals[family.Key] = (total.Minimum + family.Value.Minimum, total.Maximum + family.Value.Maximum);
-                }
-            }
-            var hints = OrdinaryBoardContent.ClassifyRouteSupply(edge.SegmentCount, totals);
+            if (hints == null) return "Atlas supply preview: Unknown (unverified segment supply)";
             return "Atlas supply preview: " + (hints.Count == 0 ? "No visible resource hints" : string.Join(" | ", hints.Select(hint =>
             {
                 string label = hint.Key switch { "food" => "Food", "medical" => "Medicine", "stones" => "Stones", _ => hint.Key };
@@ -189,16 +167,12 @@ namespace HallowBlaze.Editor.BoardAuthoring
             })));
         }
 
-        internal static string DescribePoolAtlasHints(string worldJson, JObject manifest, string[] templates)
+        internal static string DescribePoolAtlasHints(string worldJson, string edgeId, BoardPoolPublication publication)
         {
-            var edge = WorldDefinitionJson.Deserialize(worldJson).Edges.Single(road => road.EdgeId == (string)manifest["edgeId"]);
-            var catalog = OrdinaryBoardContent.CreateAuthoringCatalog();
-            var byTemplate = templates.Select(json => BoardTemplateJson.ReadCompatible(json, catalog))
-                .GroupBy(template => (template.Id, template.Version)).ToDictionary(group => group.Key, group => group.First());
-            var authored = manifest["sources"].ToDictionary(source => (string)source["segmentId"], source =>
-                VisibleChoiceBounds(source["entries"].Select(entry => CreateVariantBlueprint(
-                    byTemplate[((string)entry["templateId"], (int)entry["templateVersion"])], (string)entry["variantId"]))), StringComparer.Ordinal);
-            return DescribeAtlasHints(edge, authored);
+            var edge = WorldDefinitionJson.Deserialize(worldJson).Edges.Single(road => road.EdgeId == edgeId);
+            return DescribeAtlasHints(OrdinaryBoardContent.GetRouteResourceHints(edge, segment =>
+                OrdinaryBoardContent.VisibleChoiceBounds(publication.GetCandidateBlueprints(segment)) ??
+                OrdinaryBoardContent.GetGeneratedSegmentSupply(edgeId, segment)));
         }
 
         /// <summary>Counts a concrete generated/addressed snapshot, not estimates inferred from generation budgets.</summary>

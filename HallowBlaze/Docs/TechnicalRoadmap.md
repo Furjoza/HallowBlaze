@@ -8067,14 +8067,14 @@ For a first comparison, assume 16 accepted turns per board, 3 seconds per accept
 
 ## `M8.2` — Dwa biomy różniące się regułą
 
-**Status:** `Planned` for biome definitions and campaign integration. The owner approved the snow footstep rule on 2026-12-10; its runtime and sandbox implementation is delivered below.
+**Status:** `Planned` for campaign integration and human acceptance. The reusable biome definitions and the approved snow behavior are implemented.
 
 **Priorytet:** P1  
 **Powiązany kontrakt:** sekcje 15, 17 i 20.
 
 **Rationale:** Podróż na północ potrzebuje widocznego postępu geograficznego, ale sam reskin nie zmienia decyzji. Dwa biomy wystarczą do sprawdzenia uczenia i kombinowania reguł bez produkcji pór roku.
 
-**Obecne zachowanie:** Plansze używają jednego zestawu terenu i nie posiadają biome definition.
+**Obecne zachowanie:** Authored roads can reference the shared Forest or Cold zone definition. Both use the current prototype content catalog; Cold zone covers ordinary floor in snow on generated and authored boards. Legacy roads without a biome keep their previous behavior.
 
 **Oczekiwany rezultat:** Forest keeps ordinary footsteps on non-snow ground. Walking onto snow raises the footstep propagation budget by one without changing movement cost, duration, or other noise. The graph leads north toward colder terrain. A biome defines shared appearance, available terrain/content types and accepted rules for several named routes. Each route references a biome; its segments resolve compatible content/configuration from that reference, never from the destination node or route name. Initial authoring does not introduce cross-biome route transitions.
 
@@ -8130,6 +8130,8 @@ For a first comparison, assume 16 accepted turns per board, 3 seconds per accept
 **Prototype atlas delivery (2026-12-10):** The known directed road inspector shows length, published supply hints, actual historical observations, and discovered fixed tool sources separately. It reuses existing place kinds and road clues. For roads made entirely of supported ordinary segments, supply hints sum initial visible item-count bounds from each segment, including opening variations and fallback limits. Bands compare the whole-route count to thresholds multiplied by the number of segments: Food `Low` up to 1 per board and `Medium` up to 5; Medicine 1 and 2; Stones 2 and 4; `High` above the second threshold. Spanning two bands shows the family only. These are supply categories, not a promise of collection or of any quantity above zero. Equivalent published budgets yield equivalent hints. Unknown roads, unsupported content, sandbox plans, and incompatible active or legacy runs do not receive a published forecast. Page keys keep the selected road focused while scrolling the inspector in overlapping pages. No generator, save, or world format change. Closed scope: `WorldMapService.cs`, `OrdinaryBoardContent.cs`, `AtlasScreenController.cs`, `KeyboardMenuFocus.cs`, `WorldMapServiceTests.cs`, `BoardGenerationPipelineTests.cs`, `AtlasScreenTests.cs`, this roadmap and `GameDesignContract.md`. Campaign archetype content and observed hint-informed choices remain open.
 
 **Authoring preview (2026-12-11):** `Preview Atlas Supply` inspects one directed sketch road without launch or a complete path. Path and saved pool launch previews also show a separate atlas supply line. Saved assignments use their exact variant's initially visible manifest; each pool contributes the bounds of one choice across all eligible saved candidates, never the seed's selected result. Supported generated segments reuse the prototype atlas's budget and band rules. Unsupported segments leave the whole road hint unknown; hidden caches do not contribute. This slice changes only `OrdinaryBoardContent.cs`, `BoardResourceAnalysis.cs`, `BoardTestPlayLauncher.cs`, `RouteSketchWindow.cs`, `RouteSketchTests.cs`, `BoardAuthoringTestPlayTests.cs`, `BoardGeneration.md`, and this roadmap. It does not publish the drafts, modify generator presets, or close the campaign and human acceptance gates.
+
+**Captured-route atlas delivery (2026-12-12):** During route, sketch-path and pool Test Play, the atlas shows supply hints for known roads in the frozen launch, separately from historical observations. The isolated profile starts with just the first road and its endpoints sighted. The atlas and authoring preview share item-count bounds and band rules. An active pool plan must match the captured publication fingerprint and all pinned choices; the hint still represents all eligible choices, not the pinned variant. Unknown roads, uncaptured roads and unsupported segment supply do not gain forecasts. Single-board tests and ordinary gameplay are unchanged. No campaign content or production source activation is included; the campaign archetypes and observed player choices remain open.
 
 ---
 

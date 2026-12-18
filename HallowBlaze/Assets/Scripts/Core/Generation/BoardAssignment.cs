@@ -20,7 +20,7 @@ namespace HallowBlaze.Core.Generation
             if (!world.TryGetSegment(segmentId, out segment, out WorldEdgeDefinition edge) || !template.VariantIds.Contains(variantId))
                 throw new ArgumentException("Unknown route segment or template variant.");
             if (!world.TryGetNode(edge.FromNodeId, out WorldNodeDefinition source) || !world.TryGetNode(edge.ToNodeId, out WorldNodeDefinition destination) ||
-                !KnownPrototypeBiome(source.BiomeFamily) || !KnownPrototypeBiome(destination.BiomeFamily))
+                edge.Biome == null && (!KnownPrototypeBiome(source.BiomeFamily) || !KnownPrototypeBiome(destination.BiomeFamily)))
                 throw new NotSupportedException("The selected route has no supported prototype content catalog.");
             WorldId = world.WorldDefinitionId;
             WorldVersion = world.Version;

@@ -32,6 +32,8 @@ namespace HallowBlaze.Presentation.Runtime
         private readonly LandmarkPlacement sketchTowerPlacement;
         private readonly BoardPoolPublication poolPublication;
         private readonly RouteBoardPlan poolPlan;
+        private readonly Dictionary<string, IReadOnlyDictionary<string, string>> routeResourceHints =
+            new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.Ordinal);
         private readonly Func<string, RunState> readRun;
         private object owner;
         private string expectedScene;
@@ -225,8 +227,8 @@ namespace HallowBlaze.Presentation.Runtime
         public bool IsDisposed => disposed;
 
         /// <summary>Reports whether the frozen sketch launch requests a snow appearance for the given road, without changing board content.</summary>
-        public bool UsesSnowFloor(string edgeId) => !disposed && data.ColdFloorRoadIds != null &&
-            data.ColdFloorRoadIds.Contains(edgeId, StringComparer.Ordinal);
+        public bool UsesSnowFloor(string edgeId) => !disposed && World.TryGetEdge(edgeId, out var edge) &&
+            (edge.Biome?.CoversOrdinaryFloorWithSnow ?? (data.ColdFloorRoadIds?.Contains(edgeId, StringComparer.Ordinal) == true));
 
         /// <summary>Gets or sets the sandbox-only high score, never the player's local record.</summary>
         public int HighScore { get; set; }
@@ -522,6 +524,20 @@ namespace HallowBlaze.Presentation.Runtime
             return ReadInitialRun();
         }
 
+        /// <summary>Creates an isolated profile that knows only the starting road and its endpoints for a route launch.</summary>
+        public ProfileState CreateInitialProfile()
+        {
+            RequireActive();
+            var profile = new ProfileState("authoring-profile", World.WorldDefinitionId, World.Version);
+            if (data.RouteEdgeId != null && World.TryGetEdge(data.RouteEdgeId, out var edge))
+            {
+                profile.AdvanceNodeDiscovery(edge.FromNodeId, NodeDiscoveryState.Sighted);
+                profile.AdvanceNodeDiscovery(edge.ToNodeId, NodeDiscoveryState.Sighted);
+                profile.AdvanceEdgeDiscovery(edge.EdgeId, EdgeDiscoveryState.Sighted);
+            }
+            return profile;
+        }
+
         private RunState ReadInitialRun()
         {
             if (!data.Local) return readRun(data.RunJson);
@@ -600,6 +616,33 @@ namespace HallowBlaze.Presentation.Runtime
 
         private bool IsSketchTower(BoardAddress address) => sketchTowerPlacement != null && address.EdgeId == sketchTowerPlacement.EdgeId &&
             address.SegmentId == sketchTowerPlacement.SegmentId && address.GenerationConfigurationId == RadioTowerLandmark.ConfigurationId;
+
+        /// <summary>Gets qualitative supply proved by the complete captured road; a null result means no verified forecast.</summary>
+        /// <param name="edge">The exact road in this sandbox world, not a road in another publication or outside the captured route.</param>
+        /// <param name="plan">The active pinned plan when present. Its identity and choices must match the captured plan; the forecast never exposes its selected variants.</param>
+        public IReadOnlyDictionary<string, string> GetRouteResourceHints(WorldEdgeDefinition edge, RouteBoardPlan plan = null)
+        {
+            if (disposed || edge == null || !World.TryGetEdge(edge.EdgeId, out var captured) || !ReferenceEquals(captured, edge) ||
+                (routeAssignments == null && poolPublication == null) ||
+                !(data.SketchPath?.Contains(edge.EdgeId, StringComparer.Ordinal) ?? edge.EdgeId == data.RouteEdgeId)) return null;
+            if (plan != null && !BoardPoolPublication.MatchesPlan(plan, poolPlan)) return null;
+            if (routeResourceHints.TryGetValue(edge.EdgeId, out var hints)) return hints;
+
+            hints = OrdinaryBoardContent.GetRouteResourceHints(edge, segment =>
+            {
+                var candidates = poolPublication?.GetCandidateBlueprints(segment);
+                if (candidates?.Count > 0) return OrdinaryBoardContent.VisibleChoiceBounds(candidates);
+                if (routeAssignments != null && routeAssignments.TryGetValue(segment.SegmentId, out var mapping))
+                {
+                    var address = new BoardAddress("supply", "supply", edge.EdgeId, segment.SegmentId, 1,
+                        segment.GenerationConfigurationId, segment.GenerationVersion, 0);
+                    return OrdinaryBoardContent.VisibleChoiceBounds(new[] { mapping.CreateBoard(address).Blueprint });
+                }
+                return OrdinaryBoardContent.GetGeneratedSegmentSupply(edge.EdgeId, segment);
+            });
+            routeResourceHints.Add(edge.EdgeId, hints);
+            return hints;
+        }
 
         private string ExpectedEdge(int day) => data.SketchPath?.Length > 0
             ? day >= 1 && day <= data.SketchPath.Length ? data.SketchPath[day - 1] : null : data.RouteEdgeId;

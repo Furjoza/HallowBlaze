@@ -151,6 +151,20 @@ namespace HallowBlaze.Core.Generation
         /// <summary>Writes the normalized schema-1 manifest; snapshots remain separate exact artifacts.</summary>
         public string ToJson() => manifest.ToString(Formatting.Indented);
 
+        /// <summary>Builds detached blueprints for every eligible saved variant of one authored segment, without selecting a seed result.</summary>
+        /// <returns>One blueprint per eligible choice, or an empty list for a generated or unrelated segment.</returns>
+        /// <exception cref="ArgumentNullException">The segment is null.</exception>
+        public IReadOnlyList<BoardBlueprint> GetCandidateBlueprints(RouteSegmentDefinition segment)
+        {
+            if (segment == null) throw new ArgumentNullException(nameof(segment));
+            if (!edge.Segments.Any(published => published.SegmentId == segment.SegmentId &&
+                published.GenerationConfigurationId == segment.GenerationConfigurationId && published.GenerationVersion == segment.GenerationVersion) ||
+                !sources.TryGetValue(segment.SegmentId, out Source source)) return Array.Empty<BoardBlueprint>();
+            var address = new BoardAddress("supply", "supply", edge.EdgeId, segment.SegmentId, 1,
+                segment.GenerationConfigurationId, segment.GenerationVersion, 0);
+            return Array.AsReadOnly(source.Candidates.Select(candidate => candidate.Template.CreateBoard(address, candidate.Variant).Blueprint).ToArray());
+        }
+
         /// <summary>Derives the whole leg's exact plan with a fresh addressed stream per pool; caller-owned RNG is never consumed.</summary>
         /// <returns>A detached plan for fixed and pooled sources; generated segments remain absent.</returns>
         /// <exception cref="ArgumentException">The leg does not match this route and its exact published configurations.</exception>
@@ -173,6 +187,17 @@ namespace HallowBlaze.Core.Generation
             return new RouteBoardPlan(runId, runSeed, leg.LegId, edge.EdgeId, world.WorldDefinitionId, world.Version, Id, Version, ContentHash, selections);
         }
 
+        /// <summary>Checks exact run, route and publication provenance and all ordered selections against a verified plan.</summary>
+        /// <returns>False for absent plans or any difference in provenance or selections.</returns>
+        public static bool MatchesPlan(RouteBoardPlan plan, RouteBoardPlan expected) => plan != null && expected != null &&
+            (ReferenceEquals(plan, expected) ||
+                plan.RunId == expected.RunId && plan.RunSeed == expected.RunSeed && plan.LegId == expected.LegId &&
+                plan.EdgeId == expected.EdgeId && plan.WorldId == expected.WorldId && plan.WorldVersion == expected.WorldVersion &&
+                plan.PublicationId == expected.PublicationId && plan.PublicationVersion == expected.PublicationVersion &&
+                plan.PublicationHash == expected.PublicationHash && plan.SelectionPolicyId == expected.SelectionPolicyId &&
+                plan.SelectionPolicyVersion == expected.SelectionPolicyVersion && plan.Selections.Count == expected.Selections.Count &&
+                !plan.Selections.Where((selection, index) => !Same(selection, expected.Selections[index])).Any());
+
         /// <summary>Recreates only the retained exact authored board; generated segments return null, and missing/changed archives refuse resolution.</summary>
         /// <param name="run">The restored active run and its complete pinned plan.</param>
         /// <param name="address">The current full address from the Session BoardAddressFactory, which owns seed derivation and request validation.</param>
@@ -184,7 +209,7 @@ namespace HallowBlaze.Core.Generation
                 plan.WorldId != world.WorldDefinitionId || plan.WorldVersion != world.Version || plan.RunId != run.RunId || plan.RunSeed != run.RunSeed)
                 throw new InvalidOperationException("The exact captured route publication is required; no reroll or fallback is permitted.");
             RouteBoardPlan expected = Select(run.RunId, run.RunSeed, run.ActiveLeg);
-            if (plan.Selections.Count != expected.Selections.Count || plan.Selections.Where((selection, index) => !Same(selection, expected.Selections[index])).Any())
+            if (!MatchesPlan(plan, expected))
                 throw new InvalidOperationException("Retained choices do not match their immutable publication and selection policy.");
             RouteSegmentState segment = run.ActiveLeg.CurrentSegment;
             if (address == null || address.RunId != run.RunId || address.LegId != run.ActiveLeg.LegId || address.EdgeId != edge.EdgeId ||
