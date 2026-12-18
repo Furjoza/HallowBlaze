@@ -193,11 +193,40 @@ namespace HallowBlaze.Tests.EditMode
             var reopened = store.OpenRouteSketch(revision);
             Assert.That(reopened.RoadBiome(road.EdgeId), Is.EqualTo("cold-zone"));
             Assert.That(reopened.RoadBiome(reverse), Is.EqualTo("temperate-forest"));
-            Assert.That(BoardTargetJson(reopened), Is.EqualTo(target));
+            var before = WorldDefinitionJson.Deserialize(target);
+            var after = WorldDefinitionJson.Deserialize(BoardTargetJson(reopened));
+            Assert.That(after.WorldDefinitionId, Is.EqualTo(before.WorldDefinitionId));
+            Assert.That(after.Edges.SelectMany(edge => edge.Segments).Select(segment => segment.SegmentId),
+                Is.EqualTo(before.Edges.SelectMany(edge => edge.Segments).Select(segment => segment.SegmentId)));
+            Assert.That(after.Edges.Single(edge => edge.EdgeId == road.EdgeId).Biome, Is.SameAs(BiomeDefinition.ColdZone));
+            Assert.That(after.Edges.Single(edge => edge.EdgeId == reverse).Biome, Is.SameAs(BiomeDefinition.Forest));
             Assert.That(reopened.RemoveRoad(reverse), Is.True);
             Assert.That(reopened.RoadBiome(road.EdgeId), Is.EqualTo("cold-zone"));
             reopened.SetRoadBiome(road.EdgeId, null);
             Assert.That(reopened.RoadBiome(road.EdgeId), Is.Null);
+        }
+
+        [Test]
+        public void ExplicitRoadBiomeSupportsSavedAssignmentsRegardlessOfNodeFamilies()
+        {
+            var prototype = NewDraft().World;
+            var source = prototype.Edges.First();
+            var nodes = prototype.Nodes.Select(node => node.NodeId == source.ToNodeId ? new WorldNodeDefinition(node.NodeId,
+                node.AtlasX, node.AtlasY, node.DistanceLayer, node.PlaceKind, "cold-zone") : node).ToArray();
+            var template = BoardTemplateJson.ReadCompatible(UnifiedBoardAuthoringTests.Minimal().ToString(), OrdinaryBoardContent.CreateAuthoringCatalog());
+            var segmentId = source.Segments[0].SegmentId;
+            var legacy = new WorldDefinition(prototype.WorldDefinitionId, prototype.Version, prototype.StartNodeId,
+                prototype.GoalNodeId, nodes, prototype.Edges);
+            Assert.That(() => new BoardAssignment(legacy, segmentId, template, "base"), Throws.TypeOf<NotSupportedException>());
+            var edge = new WorldEdgeDefinition(source.EdgeId, source.FromNodeId, source.ToNodeId, source.WorldDirection,
+                source.ClueKey, source.Segments, BiomeDefinition.ColdZone.Id);
+            var explicitWorld = new WorldDefinition(prototype.WorldDefinitionId, prototype.Version, prototype.StartNodeId,
+                prototype.GoalNodeId, nodes, prototype.Edges.Select(road => road.EdgeId == edge.EdgeId ? edge : road));
+            var binding = new BoardAssignment(explicitWorld, segmentId, template, "base");
+            var document = BoardTemplateDocument.ReadAssignment(binding.ToJson(), explicitWorld, template);
+            string saved = store.NamedAssignmentPath("Cold road", binding);
+            Assert.That(store.Save(document, saved).Succeeded, Is.True);
+            Assert.That(store.OpenAssignment(saved, explicitWorld, template).ToJson(), Is.EqualTo(binding.ToJson()));
         }
 
         private static Type SketchWindowType => typeof(RouteSketch).Assembly.GetType("HallowBlaze.Editor.BoardAuthoring.RouteSketchWindow", true);
@@ -239,7 +268,7 @@ namespace HallowBlaze.Tests.EditMode
                 Assert.That(row.yMax, Is.LessThanOrEqualTo(window.position.height));
                 reopened.SetRoadBiome(road.EdgeId, "temperate-forest");
                 var recovered = JsonUtility.FromJson<BoardAssignmentPanel>(JsonUtility.ToJson(window.Assignment));
-                Assert.That(recovered.WorldJson, Is.EqualTo(BoardTargetJson(draft)));
+                Assert.That(recovered.World.WorldDefinitionId, Is.EqualTo(WorldDefinitionJson.Deserialize(BoardTargetJson(draft)).WorldDefinitionId));
                 Assert.That(label.Invoke(recovered, new object[] { road }), Is.EqualTo("Cold zone"));
                 Assert.That(snowFloor.GetValue(recovered), Is.True);
                 recovered.ClearTarget();

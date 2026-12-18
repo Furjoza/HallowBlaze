@@ -738,6 +738,15 @@ namespace HallowBlaze.Tests.PlayMode
             string worldJson = File.ReadAllText(Path.Combine(Application.dataPath, "GameData/World/prototype-world.json"));
             var world = WorldDefinitionJson.Deserialize(worldJson);
             var edge = world.Edges.Single(candidate => candidate.EdgeId == "road.shelter-warm-up");
+            if (!pooled)
+            {
+                var cold = new WorldEdgeDefinition(edge.EdgeId, edge.FromNodeId, edge.ToNodeId, edge.WorldDirection,
+                    edge.ClueKey, edge.Segments, BiomeDefinition.ColdZone.Id);
+                world = new WorldDefinition(world.WorldDefinitionId, world.Version, world.StartNodeId, world.GoalNodeId,
+                    world.Nodes, world.Edges.Select(road => road.EdgeId == cold.EdgeId ? cold : road));
+                worldJson = WorldDefinitionJson.Serialize(world);
+                edge = cold;
+            }
             Assert.That(edge.SegmentCount, Is.EqualTo(3), "This fixture exercises the existing three-segment opening route.");
             var middle = Newtonsoft.Json.Linq.JObject.Parse(SharedSingleExitJson());
             var final = Newtonsoft.Json.Linq.JObject.Parse(SharedSingleExitJson());
@@ -792,6 +801,10 @@ namespace HallowBlaze.Tests.PlayMode
                     BoardRuntime runtime = Property<BoardRuntime>(manager, "ActiveBoardRuntime");
                     Assert.That(runtime, Is.Not.Null, "Missing runtime for segment " + index);
                     BoardState board = runtime.BoardState;
+                    if (!pooled && index == 0)
+                    {
+                        Assert.That(context.UsesSnowFloor(edge.EdgeId), Is.True);
+                    }
                     if (run == null) run = runtime.RunState;
                     Assert.That(runtime.RunState, Is.SameAs(run));
                     Assert.That(runtime.Request.Address.SegmentId, Is.EqualTo(edge.Segments[index].SegmentId));
@@ -844,13 +857,25 @@ namespace HallowBlaze.Tests.PlayMode
                         Directory.CreateDirectory(checkpointPath);
                         LogAssert.Expect(LogType.Error, "Segment checkpoint failed: IoError");
                     }
+                    bool snowyStep = false;
                     foreach (Direction direction in path)
                     {
-                        var pending = presenter.Coordinator.SubmitAsync(new MoveCommand(direction));
+                        var step = new MoveCommand(direction);
+                        var pickup = runtime.GroundPickups.GetOption(board, run, runtime.PlayerId, step);
+                        var pending = presenter.Coordinator.SubmitAsync(pickup == null ? (PlayerCommand)step : pickup.CreateCommand(GroundPickupChoice.Leave));
                         while (!pending.IsCompleted) yield return null;
                         if (!failCheckpoint || !runtime.Controller.IsTerminal)
                             Assert.That(pending.Result.Status, Is.EqualTo(CommandSubmissionStatus.Presented), "Segment " + index + ": " + pending.Result.Diagnostic?.Error);
+                        if (!pooled)
+                        {
+                            var noise = pending.Result.Result.Events.OfType<NoiseEvent>().Single().Noise;
+                            Assert.That(board.TryGetEntity(BoardLayer.Terrain, noise.Position, out var terrain), Is.True);
+                            bool snow = terrain.Definition.ContentId == "legacy.floor";
+                            Assert.That(noise.Strength, Is.EqualTo(snow ? 3 : 2));
+                            snowyStep |= snow;
+                        }
                     }
+                    if (!pooled) Assert.That(snowyStep, Is.True, "No snowy step on segment " + index);
                     if (failCheckpoint)
                     {
                         Assert.That(run.ActiveLeg.SegmentIndex, Is.EqualTo(1));
@@ -926,7 +951,7 @@ namespace HallowBlaze.Tests.PlayMode
             var entry = new WorldEdgeDefinition(inbound.EdgeId, inbound.FromNodeId, tower, inbound.WorldDirection,
                 inbound.ClueKey, new[] { inbound.Segments.Last() });
             var exit = new WorldEdgeDefinition("draft.finish", tower, goal, "north", "clue.unrecorded",
-                new[] { new RouteSegmentDefinition("draft.finish.board", "ordinary.board.v1", 7) });
+                new[] { new RouteSegmentDefinition("draft.finish.board", "ordinary.board.v1", 7) }, BiomeDefinition.ColdZone.Id);
             var world = new WorldDefinition("sketch.tower-test", 1, entry.FromNodeId, goal,
                 prototype.Nodes.Where(node => node.NodeId == entry.FromNodeId || node.NodeId == tower)
                     .Append(new WorldNodeDefinition(goal, 0, 7, 2, "trail", "temperate-forest")), new[] { entry, exit });
@@ -951,10 +976,8 @@ namespace HallowBlaze.Tests.PlayMode
                 new[] { board }, new[] { binding }, 64, 100, 100, true, root, new[] { "unknown" }), Throws.ArgumentException);
             Assert.That(Directory.Exists(root), Is.False);
             var roads = new[] { entry.EdgeId, exit.EdgeId };
-            var coldRoads = new[] { exit.EdgeId };
-            var context = BoardAuthoringTestContext.PrepareSketchPath(worldJson, roads, new[] { board }, new[] { binding }, 64, 100, 100, true, root, coldRoads);
+            var context = BoardAuthoringTestContext.PrepareSketchPath(worldJson, roads, new[] { board }, new[] { binding }, 64, 100, 100, true, root);
             roads[1] = "unknown";
-            coldRoads[0] = entry.EdgeId;
             Assert.That(context.UsesSnowFloor(entry.EdgeId), Is.False);
             Assert.That(context.UsesSnowFloor(exit.EdgeId), Is.True);
 

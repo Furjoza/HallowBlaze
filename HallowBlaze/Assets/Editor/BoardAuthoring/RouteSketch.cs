@@ -16,12 +16,10 @@ namespace HallowBlaze.Editor.BoardAuthoring
     public sealed class RouteSketch
     {
         internal const string Extension = ".route-sketch.json";
-        internal const string ForestBiome = "temperate-forest";
-        internal const string ColdBiome = "cold-zone";
-        internal static string BiomeName(string biomeId) => biomeId == ForestBiome ? "Forest" :
-            biomeId == ColdBiome ? "Cold zone" : "Not selected";
+        internal static string ForestBiome => BiomeDefinition.Forest.Id;
+        internal static string ColdBiome => BiomeDefinition.ColdZone.Id;
+        internal static string BiomeName(string biomeId) => BiomeDefinition.Resolve(biomeId)?.DisplayName ?? "Not selected";
         private readonly Dictionary<string, string> labels;
-        private readonly Dictionary<string, string> roadBiomes = new Dictionary<string, string>(StringComparer.Ordinal);
 
         private RouteSketch(WorldDefinition world, Dictionary<string, string> labels)
         {
@@ -43,16 +41,15 @@ namespace HallowBlaze.Editor.BoardAuthoring
         public string Label(string id) => labels.TryGetValue(id, out string value) ? value : id;
 
         /// <summary>Gets the explicitly selected biome ID for a directed road, or null when unset.</summary>
-        public string RoadBiome(string edgeId) => roadBiomes.TryGetValue(RequireEdge(edgeId).EdgeId, out string value) ? value : null;
+        public string RoadBiome(string edgeId) => RequireEdge(edgeId).Biome?.Id;
 
         /// <summary>Sets or clears a directed road's draft biome without changing its segments, generation, or assignment identity.</summary>
         /// <exception cref="ArgumentException">The road or non-null biome ID is unknown.</exception>
         public void SetRoadBiome(string edgeId, string biomeId)
         {
-            RequireEdge(edgeId);
-            if (biomeId == null) roadBiomes.Remove(edgeId);
-            else if (biomeId == ForestBiome || biomeId == ColdBiome) roadBiomes[edgeId] = biomeId;
-            else throw new ArgumentException("Unknown sketch biome: " + biomeId, nameof(biomeId));
+            var edge = RequireEdge(edgeId);
+            var updated = CopyRoad(edge, edge.Segments, biomeId);
+            Replace(World.Nodes, World.Edges.Select(road => road.EdgeId == edgeId ? updated : road), World.GoalNodeId);
         }
 
         /// <summary>Changes only the author-facing label; an empty label restores the stable-ID display.</summary>
@@ -102,7 +99,6 @@ namespace HallowBlaze.Editor.BoardAuthoring
         {
             if (!World.TryGetEdge(id, out var road)) return false;
             Replace(World.Nodes, World.Edges.Where(edge => edge.EdgeId != id), World.GoalNodeId, updateDistances: true);
-            roadBiomes.Remove(id);
             foreach (string removedId in road.Segments.Select(segment => segment.SegmentId).Prepend(id))
                 if (!World.TryGetNode(removedId, out _) && !World.TryGetEdge(removedId, out _) && !World.TryGetSegment(removedId, out _, out _))
                     labels.Remove(removedId);
@@ -185,24 +181,30 @@ namespace HallowBlaze.Editor.BoardAuthoring
 
         internal string ToJson()
         {
+            var roadBiomes = new SortedDictionary<string, string>(StringComparer.Ordinal);
+            foreach (var road in World.Edges.Where(road => road.Biome != null)) roadBiomes.Add(road.EdgeId, road.Biome.Id);
             var data = new JObject
             {
                 ["routeSketchVersion"] = roadBiomes.Count == 0 ? 1 : 2,
-                ["world"] = JObject.Parse(WorldDefinitionJson.Serialize(World)),
+                ["world"] = JObject.Parse(WorldDefinitionJson.Serialize(WithoutBiomes())),
                 ["labels"] = JObject.FromObject(new SortedDictionary<string, string>(labels, StringComparer.Ordinal))
             };
-            if (roadBiomes.Count > 0) data["roadBiomes"] = JObject.FromObject(new SortedDictionary<string, string>(roadBiomes, StringComparer.Ordinal));
+            if (roadBiomes.Count > 0) data["roadBiomes"] = JObject.FromObject(roadBiomes);
             return data.ToString(Formatting.Indented);
         }
 
         internal string ToBoardTargetJson()
         {
             using var hash = SHA256.Create();
-            string fingerprint = BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(WorldDefinitionJson.Serialize(World))))
+            string fingerprint = BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(WorldDefinitionJson.Serialize(WithoutBiomes()))))
                 .Replace("-", "").ToLowerInvariant();
             return WorldDefinitionJson.Serialize(new WorldDefinition(World.WorldDefinitionId + "." + fingerprint, World.Version,
                 World.StartNodeId, World.GoalNodeId, World.Nodes, World.Edges));
         }
+
+        private WorldDefinition WithoutBiomes() => new WorldDefinition(World.WorldDefinitionId, World.Version,
+            World.StartNodeId, World.GoalNodeId, World.Nodes, World.Edges.Select(road =>
+                road.Biome == null ? road : CopyRoad(road, road.Segments, null)));
 
         internal static RouteSketch Read(string json)
         {
@@ -214,8 +216,8 @@ namespace HallowBlaze.Editor.BoardAuthoring
                 (version == 2 && !(data["roadBiomes"] is JObject)))
                 throw new JsonSerializationException("Invalid or unsupported route sketch.");
             var definition = WorldDefinitionJson.Deserialize(world.ToString(Formatting.None));
-            if (!definition.WorldDefinitionId.StartsWith("sketch.", StringComparison.Ordinal))
-                throw new JsonSerializationException("Route sketches need a detached world identity.");
+            if (!definition.WorldDefinitionId.StartsWith("sketch.", StringComparison.Ordinal) || definition.Edges.Any(edge => edge.Biome != null))
+                throw new JsonSerializationException("Route sketches need a detached world identity and separate biome choices.");
             var result = new RouteSketch(definition, new Dictionary<string, string>(StringComparer.Ordinal));
             foreach (JProperty label in savedLabels.Properties())
             {
@@ -249,8 +251,11 @@ namespace HallowBlaze.Editor.BoardAuthoring
             OrdinaryBoardGenerator.ConfigurationId, BoardGenerationPipeline.OrdinaryConfigurationVersion);
 
         private void ReplaceSegments(WorldEdgeDefinition edge, IEnumerable<RouteSegmentDefinition> segments) =>
-            Replace(World.Nodes, World.Edges.Select(current => current.EdgeId == edge.EdgeId ? new WorldEdgeDefinition(
-                edge.EdgeId, edge.FromNodeId, edge.ToNodeId, edge.WorldDirection, edge.ClueKey, segments) : current), World.GoalNodeId);
+            Replace(World.Nodes, World.Edges.Select(current => current.EdgeId == edge.EdgeId ?
+                CopyRoad(edge, segments, edge.Biome?.Id) : current), World.GoalNodeId);
+
+        private static WorldEdgeDefinition CopyRoad(WorldEdgeDefinition edge, IEnumerable<RouteSegmentDefinition> segments, string biomeId) =>
+            new WorldEdgeDefinition(edge.EdgeId, edge.FromNodeId, edge.ToNodeId, edge.WorldDirection, edge.ClueKey, segments, biomeId);
 
         private void Replace(IEnumerable<WorldNodeDefinition> nodes, IEnumerable<WorldEdgeDefinition> edges, string goal, bool updateDistances = false)
         {

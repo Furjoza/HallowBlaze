@@ -53,7 +53,7 @@ namespace HallowBlaze.Editor.BoardAuthoring
             WorldDefinition world = WorldDefinitionJson.Deserialize(worldJson);
             WorldEdgeDefinition edge = world.Edges.Single(candidate => candidate.EdgeId == selected.EdgeId);
             return CaptureRoads(store, root, worldJson, world, new[] { edge }, selected, selectedPath,
-                snowFloor ? new[] { edge.EdgeId } : Array.Empty<string>(), out _);
+                snowFloor && edge.Biome == null ? new[] { edge.EdgeId } : Array.Empty<string>(), out _);
         }
 
         internal static BoardRouteTestSnapshot CaptureSketch(RouteSketch sketch, string origin, string[] path, string root)
@@ -64,8 +64,7 @@ namespace HallowBlaze.Editor.BoardAuthoring
             var world = WorldDefinitionJson.Deserialize(worldJson);
             var roads = path.Select(id => world.Edges.Single(edge => edge.EdgeId == id)).ToArray();
             var store = string.IsNullOrEmpty(root) ? null : new BoardDocumentStore(root, Path.GetDirectoryName(Application.dataPath));
-            var coldRoads = path.Where(id => sketch.RoadBiome(id) == RouteSketch.ColdBiome).Distinct(StringComparer.Ordinal).ToArray();
-            return CaptureRoads(store, root, worldJson, world, roads, null, null, coldRoads, out _);
+            return CaptureRoads(store, root, worldJson, world, roads, null, null, Array.Empty<string>(), out _);
         }
 
         internal static string PreviewSketchRoadSupply(RouteSketch sketch, string edgeId, string root)
@@ -150,7 +149,7 @@ namespace HallowBlaze.Editor.BoardAuthoring
             string preview = sourceSummary + world.WorldDefinitionId + "/" + world.Version + "\n" + string.Join("\n\n", roads.Select((edge, day) =>
                 (selected == null ? "Day " + (day + 1) + " | " : "") + edge.EdgeId + "\n" + edge.FromNodeId + " > " + edge.ToNodeId + "\n" +
                 roadHints[day] + "\n" +
-                (coldRoads.Contains(edge.EdgeId, StringComparer.Ordinal) ? "Floor appearance: Snow\n" : "") + "\n" +
+                ((edge.Biome?.CoversOrdinaryFloorWithSnow ?? coldRoads.Contains(edge.EdgeId, StringComparer.Ordinal)) ? "Floor appearance: Snow\n" : "") + "\n" +
                 string.Join("\n\n", edge.Segments.Select((segment, index) => (index + 1) + "/" + edge.SegmentCount + " | " + segment.SegmentId + "\n" +
                     (captured.TryGetValue(segment.SegmentId, out var entry) ? entry.Label + (selected == null ? " | " + GenerationLabel(segment) : "") :
                         (selected == null && segment.GenerationConfigurationId == RadioTowerLandmark.ConfigurationId ? "Landmark | " : "Generated | ") +
@@ -373,7 +372,7 @@ namespace HallowBlaze.Editor.BoardAuthoring
                 }.ToString(Formatting.None);
                 string world = beforeManualConfirmation != null ? manualWorld : route == null && window.Assignment.Enabled ? window.Assignment.WorldJson : null;
                 string segment = beforeManualConfirmation != null ? manualSegment : world != null ? window.Assignment.SegmentId : null;
-                string[] coldRoads = snowFloor && world != null && window.Assignment.World.TryGetSegment(segment, out _, out var assignedRoad)
+                string[] coldRoads = snowFloor && world != null && window.Assignment.World.TryGetSegment(segment, out _, out var assignedRoad) && assignedRoad.Biome == null
                     ? new[] { assignedRoad.EdgeId } : null;
                 var context = route != null ? route.Prepare(settings) : world != null
                     ? BoardAuthoringTestContext.PrepareAssigned(world, json, segment, variant,
