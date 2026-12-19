@@ -33,6 +33,9 @@ namespace HallowBlaze.Core.World
         /// </summary>
         public string ClueKey { get; }
 
+        /// <summary>Gets the explicit road biome, or null for a legacy road; never inferred from its destination.</summary>
+        public BiomeDefinition Biome { get; }
+
         /// <summary>Gets the detached, non-empty authored travel order.</summary>
         public IReadOnlyList<RouteSegmentDefinition> Segments { get; }
 
@@ -63,7 +66,7 @@ namespace HallowBlaze.Core.World
         /// <exception cref="ArgumentException">An ID is invalid or the segment list is empty or duplicated.</exception>
         /// <exception cref="ArgumentNullException">The segment collection or an element is null.</exception>
         public WorldEdgeDefinition(string edgeId, string fromNodeId, string toNodeId,
-            string worldDirection, string clueKey, IEnumerable<RouteSegmentDefinition> segments)
+            string worldDirection, string clueKey, IEnumerable<RouteSegmentDefinition> segments, string biomeId = null)
         {
             if (!IsStableValue(edgeId))
                 throw new ArgumentException("Edge ID must be non-empty and not whitespace.", nameof(edgeId));
@@ -95,6 +98,7 @@ namespace HallowBlaze.Core.World
             WorldDirection = worldDirection;
             ClueKey = clueKey;
             Segments = copy.AsReadOnly();
+            Biome = BiomeDefinition.Resolve(biomeId);
         }
 
         private static bool IsStableValue(string value)

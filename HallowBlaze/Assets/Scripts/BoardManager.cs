@@ -199,14 +199,15 @@ public class BoardManager : MonoBehaviour
     public BoardRuntime SetupScene(
         BoardRequest request,
         RunState runState,
-        GameObject playerView)
+        GameObject playerView) => SetupSceneForBiome(request, runState, playerView, false);
+
+    internal BoardRuntime SetupSceneForBiome(BoardRequest request, RunState runState, GameObject playerView, bool snowFloor)
     {
         if (request == null)
             throw new ArgumentNullException(nameof(request));
         if (runState == null)
             throw new ArgumentNullException(nameof(runState));
         ReleaseCurrentBoard();
-        bool snowFloor = false;
 #if UNITY_EDITOR
         if (BoardAuthoringTestContext.IsRequested)
         {
@@ -318,11 +319,17 @@ public class BoardManager : MonoBehaviour
                     ToGridPosition(playerView.transform.position)));
             }
 
+            if (snowFloor)
+                foreach (LegacyBoardView entry in layout)
+                    if (entry.Kind == LegacyBoardContentKind.Floor)
+                        foreach (var renderer in entry.View.GetComponentsInChildren<SpriteRenderer>(true))
+                            renderer.sprite = OrdinaryBoardContent.ApplyPaintedFloor("ordinary.floor.snow", renderer.sprite);
+
             BoardRuntime runtime = LegacyBoardRuntimeComposer.Compose(
                 request,
                 runState,
                 new GridBounds(0, 0, columns - 1, rows - 1),
-                layout);
+                layout, snowFloor: snowFloor);
 
             boardHolder = stagingHolder;
             activeRequest = request;

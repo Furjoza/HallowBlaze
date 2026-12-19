@@ -26,6 +26,7 @@ namespace HallowBlaze.Presentation.Runtime
         /// <param name="bounds">Inclusive bounds for all mapped gameplay content.</param>
         /// <param name="views">The complete generated layout, including presentation-only views.</param>
         /// <param name="tools">Optional explicit tool dispatch and action-cost policy; null gives placeholders no effects.</param>
+        /// <param name="snowFloor">Whether ordinary floor propagates footsteps as snow.</param>
         /// <returns>A complete, unpublished runtime ready for atomic ownership transfer.</returns>
         /// <exception cref="BoardRuntimeCompositionException">The request or generated layout is invalid.</exception>
         public static BoardRuntime Compose(
@@ -33,7 +34,7 @@ namespace HallowBlaze.Presentation.Runtime
             RunState runState,
             GridBounds bounds,
             IEnumerable<LegacyBoardView> views,
-            ToolUseQuery tools = null)
+            ToolUseQuery tools = null, bool snowFloor = false)
         {
             ValidateIdentity(request, runState);
             if (views == null)
@@ -191,7 +192,7 @@ namespace HallowBlaze.Presentation.Runtime
             IReadOnlyList<string> linkErrors = PlateGateValidator.Validate(boardState, plates, gates);
             if (linkErrors.Count > 0) throw Diagnostic(BoardRuntimeDiagnosticCode.InvalidInput, string.Join("; ", linkErrors));
             boardState.ConfigurePlateGates(plates, gates);
-            return new BoardRuntime(request, runState, boardState, playerId, registry, enemies, listeners, tools);
+            return new BoardRuntime(request, runState, boardState, playerId, registry, enemies, listeners, tools, snowFloor);
         }
 
         private static void ValidateIdentity(BoardRequest request, RunState runState)
