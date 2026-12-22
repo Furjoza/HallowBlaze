@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Linq;
 using HallowBlaze.Core.Board.Primitives;
 using HallowBlaze.Core.Board.State;
 using HallowBlaze.Core.Generation;
@@ -203,11 +204,17 @@ namespace HallowBlaze.Presentation.Runtime
         /// <param name="edge">The directed road and its published configuration versions.</param>
         /// <returns>Family-to-band labels; a null band reveals the family only, and a null result has no supported hint.</returns>
         public static IReadOnlyDictionary<string, string> GetRouteResourceHints(WorldEdgeDefinition edge)
+            => GetRouteResourceHints(edge, segment => GetGeneratedSegmentSupply(edge.EdgeId, segment));
+
+        /// <summary>Combines one complete observable supply range per segment; any unknown segment suppresses the forecast.</summary>
+        /// <param name="getBounds">The verified bounds for one segment, or null if its supply is unknown.</param>
+        public static IReadOnlyDictionary<string, string> GetRouteResourceHints(WorldEdgeDefinition edge,
+            Func<RouteSegmentDefinition, IReadOnlyDictionary<string, (long Minimum, long Maximum)>> getBounds)
         {
             var totals = new Dictionary<string, (long Minimum, long Maximum)>(StringComparer.Ordinal);
             foreach (RouteSegmentDefinition segment in edge.Segments)
             {
-                var bounds = GetGeneratedSegmentSupply(edge.EdgeId, segment);
+                var bounds = getBounds(segment);
                 if (bounds == null) return null;
                 foreach (var family in bounds)
                 {
@@ -216,6 +223,21 @@ namespace HallowBlaze.Presentation.Runtime
                 }
             }
             return ClassifyRouteSupply(edge.SegmentCount, totals);
+        }
+
+        /// <summary>Gets visible item-count bounds for one choice across all eligible snapshots; an empty set has unknown supply.</summary>
+        public static IReadOnlyDictionary<string, (long Minimum, long Maximum)> VisibleChoiceBounds(IEnumerable<BoardBlueprint> choices)
+        {
+            var counts = choices.Select(blueprint => blueprint.InitialResources.ToDictionary(entry => entry.ResourceFamilyId,
+                entry => (long)entry.ObservableItemCount, StringComparer.Ordinal)).ToArray();
+            if (counts.Length == 0) return null;
+            var bounds = new Dictionary<string, (long Minimum, long Maximum)>(StringComparer.Ordinal);
+            foreach (string family in counts.SelectMany(count => count.Keys).Distinct(StringComparer.Ordinal))
+            {
+                var amounts = counts.Select(count => count.TryGetValue(family, out long amount) ? amount : 0L).ToArray();
+                bounds.Add(family, (amounts.Min(), amounts.Max()));
+            }
+            return new ReadOnlyDictionary<string, (long Minimum, long Maximum)>(bounds);
         }
 
         /// <summary>Returns inclusive visible-item bounds across opening and later days, or null for unsupported generation.</summary>

@@ -582,6 +582,7 @@ namespace HallowBlaze.Core.Session
     public sealed class WorldMapService
     {
         private readonly Func<WorldEdgeDefinition, IReadOnlyDictionary<string, string>> resourceHints;
+        private readonly Func<WorldEdgeDefinition, RouteBoardPlan, IReadOnlyDictionary<string, string>> plannedResourceHints;
         private static readonly IReadOnlyDictionary<string, string> NoResourceHints =
             new ReadOnlyDictionary<string, string>(new Dictionary<string, string>());
         private readonly WorldDefinition world;
@@ -611,17 +612,20 @@ namespace HallowBlaze.Core.Session
 
         /// <param name="fixedToolSources">Optional published sources, each bound to exactly one physical segment.</param>
         /// <param name="resourceHints">Optional source for qualitative bounds proved by current published content. A null result means unknown.</param>
+        /// <param name="plannedResourceHints">Optional source for an active pinned publication. It must verify the plan's exact content identity and return null when it cannot prove the bounds.</param>
         public WorldMapService(
             WorldDefinition world,
             GameSession session,
             ISaveStore saveStore,
             IEnumerable<ToolSourceDefinition> fixedToolSources = null,
-            Func<WorldEdgeDefinition, IReadOnlyDictionary<string, string>> resourceHints = null)
+            Func<WorldEdgeDefinition, IReadOnlyDictionary<string, string>> resourceHints = null,
+            Func<WorldEdgeDefinition, RouteBoardPlan, IReadOnlyDictionary<string, string>> plannedResourceHints = null)
         {
             this.world = world ?? throw new ArgumentNullException(nameof(world));
             this.session = session ?? throw new ArgumentNullException(nameof(session));
             this.saveStore = saveStore ?? throw new ArgumentNullException(nameof(saveStore));
             this.resourceHints = resourceHints;
+            this.plannedResourceHints = plannedResourceHints;
 
             ValidateWorldBinding();
             foreach (ToolSourceDefinition source in fixedToolSources ?? Array.Empty<ToolSourceDefinition>())
@@ -718,7 +722,7 @@ namespace HallowBlaze.Core.Session
                     continue;
                 }
 
-                var hints = MatchesPublishedSupply(edge, session.ActiveRun) ? resourceHints?.Invoke(edge) : null;
+                var hints = GetResourceHints(edge);
                 edges.Add(new WorldMapEdgeView(edge, state, observationsByEdge[edge.EdgeId], sourcesByEdge[edge.EdgeId]
                     .Select(source => new WorldMapToolSourceView(source, session.ActiveRun?.IsToolSourceTakenInCheckpoint(source.SourceId) == true,
                         edge.Segments.ToList().FindIndex(segment => segment.SegmentId == source.SegmentId) + 1))
@@ -732,12 +736,22 @@ namespace HallowBlaze.Core.Session
                 new ReadOnlyCollection<WorldMapEdgeView>(edges));
         }
 
-        private static bool MatchesPublishedSupply(WorldEdgeDefinition edge, RunState run)
+        private IReadOnlyDictionary<string, string> GetResourceHints(WorldEdgeDefinition edge)
+        {
+            RunState run = session.ActiveRun;
+            if (!MatchesPublishedSegments(edge, run)) return null;
+            var leg = run?.ActiveLeg;
+            return leg?.EdgeId == edge.EdgeId && leg.BoardPlan != null
+                ? plannedResourceHints?.Invoke(edge, leg.BoardPlan)
+                : resourceHints?.Invoke(edge);
+        }
+
+        private static bool MatchesPublishedSegments(WorldEdgeDefinition edge, RunState run)
         {
             if (run?.RandomAlgorithmId == RunState.LegacyRandomAlgorithmId) return false;
             ActiveRouteLegState leg = run?.ActiveLeg;
             if (leg == null || leg.EdgeId != edge.EdgeId) return true;
-            if (leg.BoardPlan != null || leg.Segments.Count != edge.SegmentCount) return false;
+            if (leg.Segments.Count != edge.SegmentCount) return false;
             for (int index = 0; index < leg.Segments.Count; index++)
             {
                 var saved = leg.Segments[index];

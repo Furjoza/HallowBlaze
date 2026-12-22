@@ -255,10 +255,14 @@ namespace HallowBlaze.Presentation.Atlas
             return false;
         }
 
-        private static string ResourceHintDetails(IReadOnlyDictionary<string, string> hints)
+        private string ResourceHintDetails(IReadOnlyDictionary<string, string> hints)
         {
             if (hints.Count == 0) return string.Empty;
-            var text = new StringBuilder("\n\nSupply hints (published route)");
+            string source = "published route";
+#if UNITY_EDITOR
+            if (gameManager != null && gameManager.IsAuthoringSession) source = "captured route";
+#endif
+            var text = new StringBuilder("\n\nSupply hints (").Append(source).Append(')');
             foreach (var hint in hints)
             {
                 text.Append('\n').Append(ResourceLabel(hint.Key));
@@ -451,13 +455,18 @@ namespace HallowBlaze.Presentation.Atlas
 #endif
                     WorldDefinitionJson.Deserialize(worldDefinitionJson.text);
                 Func<WorldEdgeDefinition, IReadOnlyDictionary<string, string>> resourceHints = OrdinaryBoardContent.GetRouteResourceHints;
+                Func<WorldEdgeDefinition, RouteBoardPlan, IReadOnlyDictionary<string, string>> plannedResourceHints = null;
 #if UNITY_EDITOR
-                if (gameManager.IsAuthoringSession) resourceHints = null;
+                if (gameManager.IsAuthoringSession)
+                {
+                    resourceHints = edge => gameManager.GetAuthoringResourceHints(edge, null);
+                    plannedResourceHints = gameManager.GetAuthoringResourceHints;
+                }
 #endif
                 worldMapService = new WorldMapService(atlasWorld,
                     boundSession,
                     new FileSystemSaveStore(GameManager.GetPersistenceRoot()),
-                    RadioTowerLandmark.CreateToolSources(atlasWorld), resourceHints);
+                    RadioTowerLandmark.CreateToolSources(atlasWorld), resourceHints, plannedResourceHints);
                 return true;
             }
             catch (Exception exception)

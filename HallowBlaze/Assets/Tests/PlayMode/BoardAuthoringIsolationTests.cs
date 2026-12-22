@@ -756,6 +756,15 @@ namespace HallowBlaze.Tests.PlayMode
                 { ["id"] = 74, ["layer"] = "Obstacle", ["contentId"] = "landmark.boulder", ["x"] = 3, ["y"] = 3 });
             ((Newtonsoft.Json.Linq.JArray)final["variants"][0]["entities"]).Add(new Newtonsoft.Json.Linq.JObject
                 { ["id"] = 74, ["layer"] = "Obstacle", ["contentId"] = "landmark.boulder", ["x"] = 4, ["y"] = 4 });
+            ((Newtonsoft.Json.Linq.JArray)final["configuration"]["allowedContentIds"]).Add(OrdinaryBoardContent.BerryFoodId);
+            for (int position = 1; position < 7; position++)
+            {
+                ((Newtonsoft.Json.Linq.JArray)final["variants"][0]["entities"]).Add(new Newtonsoft.Json.Linq.JObject
+                    { ["id"] = 74 + position, ["layer"] = "Item", ["contentId"] = OrdinaryBoardContent.BerryFoodId, ["x"] = position, ["y"] = 6 });
+                ((Newtonsoft.Json.Linq.JArray)final["variants"][0]["items"]).Add(new Newtonsoft.Json.Linq.JObject
+                    { ["instanceId"] = "food." + position, ["entityId"] = 74 + position, ["itemDefinitionId"] = OrdinaryBoardContent.BerryFoodId,
+                        ["resourceFamilyId"] = "food", ["initiallyObservable"] = true });
+            }
             var templates = new[] { middle.ToString(), final.ToString() };
             var assignments = templates.Select((json, index) => new HallowBlaze.Core.Generation.BoardAssignment(world,
                 edge.Segments[index + 1].SegmentId, HallowBlaze.Core.Generation.BoardTemplateJson.ReadCompatible(json,
@@ -782,6 +791,21 @@ namespace HallowBlaze.Tests.PlayMode
             else context = BoardAuthoringTestContext.PrepareRoute(worldJson, edge.EdgeId, templates, assignments, 64, 100, 100, false, root);
             RouteBoardPlan pinned = context.CreateInitialRun().ActiveLeg.BoardPlan;
             templates[0] = assignments[0] = "{}";
+            var capturedRoad = context.World.Edges.Single(road => road.EdgeId == edge.EdgeId);
+            var hints = context.GetRouteResourceHints(capturedRoad, pinned);
+            Assert.That(hints.ContainsKey("food"), Is.True);
+            Assert.That(hints["food"], Is.EqualTo(pooled ? null : "Medium"));
+            Assert.That(context.GetRouteResourceHints(context.World.Edges.First(road => road.EdgeId != edge.EdgeId)), Is.Null);
+            if (pooled)
+            {
+                var otherPlan = new RouteBoardPlan(pinned.RunId, pinned.RunSeed, pinned.LegId, pinned.EdgeId, pinned.WorldId,
+                    pinned.WorldVersion, pinned.PublicationId, pinned.PublicationVersion,
+                    new string(pinned.PublicationHash[0] == '0' ? '1' : '0', 64), pinned.Selections);
+                Assert.That(context.GetRouteResourceHints(capturedRoad, otherPlan), Is.Null);
+                var alteredChoices = new RouteBoardPlan(pinned.RunId, pinned.RunSeed, pinned.LegId, pinned.EdgeId, pinned.WorldId,
+                    pinned.WorldVersion, pinned.PublicationId, pinned.PublicationVersion, pinned.PublicationHash, Array.Empty<RouteBoardSelection>());
+                Assert.That(context.GetRouteResourceHints(capturedRoad, alteredChoices), Is.Null);
+            }
             int reloads = 0;
             UnityEngine.Events.UnityAction<Scene, LoadSceneMode> loaded = (scene, mode) => { if (scene.name == "Main") reloads++; };
             SceneManager.sceneLoaded += loaded;
@@ -790,6 +814,16 @@ namespace HallowBlaze.Tests.PlayMode
                 yield return SceneManager.LoadSceneAsync("Main", LoadSceneMode.Single);
                 yield return null;
                 Component manager = Manager();
+                GameSession session = Property<GameSession>(manager, "Session");
+                Assert.That(session.Profile.GetEdgeDiscoveryState(edge.EdgeId), Is.EqualTo(EdgeDiscoveryState.Sighted));
+                var atlas = manager.GetComponentsInChildren<Component>(true)
+                    .Single(component => component.GetType().Name == "AtlasScreenController");
+                Invoke(atlas, "RefreshAtlas");
+                Assert.That(Invoke(atlas, "InspectEdge", world.Edges.First(road => road.EdgeId != edge.EdgeId).EdgeId), Is.EqualTo(false));
+                Assert.That(Invoke(atlas, "InspectEdge", edge.EdgeId), Is.EqualTo(true));
+                string details = Property<string>(atlas, "InspectedDetails");
+                Assert.That(details, Does.Contain("Supply hints (captured route)").And.Contain("Resource observations: Unrecorded"));
+                Assert.That(details, Does.Contain(pooled ? "\nFood\n" : "\nFood - Medium\n"));
                 BoardRuntime previous = null;
                 BoardState previousBoard = null;
                 RunState run = null;
