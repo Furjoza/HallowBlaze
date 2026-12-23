@@ -195,11 +195,22 @@ namespace HallowBlaze.Editor.BoardAuthoring
 
         internal string ToBoardTargetJson()
         {
+            var identityWorld = new WorldDefinition(World.WorldDefinitionId, World.Version, World.StartNodeId, World.GoalNodeId,
+                World.Nodes, World.Edges.Select(road => CopyRoad(road, road.Segments.Select(segment =>
+                    new RouteSegmentDefinition(segment.SegmentId, segment.GenerationConfigurationId, segment.GenerationVersion)), null)));
             using var hash = SHA256.Create();
-            string fingerprint = BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(WorldDefinitionJson.Serialize(WithoutBiomes()))))
+            string fingerprint = BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(WorldDefinitionJson.Serialize(identityWorld))))
                 .Replace("-", "").ToLowerInvariant();
             return WorldDefinitionJson.Serialize(new WorldDefinition(World.WorldDefinitionId + "." + fingerprint, World.Version,
                 World.StartNodeId, World.GoalNodeId, World.Nodes, World.Edges));
+        }
+
+        internal void SetLessons(string segmentId, SegmentLessons lessons)
+        {
+            if (!World.TryGetSegment(segmentId, out var selected, out var edge))
+                throw new ArgumentException("Unknown segment: " + segmentId, nameof(segmentId));
+            ReplaceSegments(edge, edge.Segments.Select(segment => segment == selected ?
+                new RouteSegmentDefinition(segmentId, segment.GenerationConfigurationId, segment.GenerationVersion, lessons) : segment));
         }
 
         private WorldDefinition WithoutBiomes() => new WorldDefinition(World.WorldDefinitionId, World.Version,

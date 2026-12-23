@@ -123,9 +123,17 @@ namespace HallowBlaze.Core.Generation
                     throw new ArgumentException("Unsupported unassigned generator: " + segment.SegmentId);
             manifest = (JObject)data.DeepClone();
             manifest["sources"] = new JArray(normalized.OfType<JObject>().OrderBy(row => (string)row["segmentId"], StringComparer.Ordinal));
+            var addressWorld = ReadObject(worldJson);
+            foreach (var road in addressWorld["edges"].OfType<JObject>())
+                if (road["segments"] is JArray segmentRows)
+                    foreach (var segmentRow in segmentRows.OfType<JObject>())
+                    {
+                        segmentRow.Remove("teachMovement");
+                        segmentRow.Remove("teachFood");
+                    }
             ContentHash = Hash(new JObject
             {
-                ["world"] = ReadObject(worldJson), ["publication"] = manifest.DeepClone(),
+                ["world"] = addressWorld, ["publication"] = manifest.DeepClone(),
                 ["templates"] = new JArray(sources.Values.SelectMany(source => source.Candidates)
                     .GroupBy(candidate => (candidate.Template.Id, candidate.Template.Version)).Select(group => group.First())
                     .OrderBy(candidate => candidate.Template.Id, StringComparer.Ordinal).ThenBy(candidate => candidate.Template.Version)

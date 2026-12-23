@@ -38,6 +38,59 @@ namespace HallowBlaze.Tests.EditMode
         }
 
         [Test]
+        public void SingleOpeningRoadCanLaunchBeforeTheSketchGoal()
+        {
+            var draft = NewDraft();
+            const string opening = "road.shelter-warm-up";
+            var road = draft.World.Edges.Single(edge => edge.EdgeId == opening);
+            Assert.That(draft.World.GoalNodeId, Is.Not.EqualTo(road.ToNodeId));
+
+            var snapshotType = typeof(BoardTestPlayLauncher).Assembly.GetType("HallowBlaze.Editor.BoardAuthoring.BoardRouteTestSnapshot", true);
+            var capture = snapshotType.GetMethod("CaptureSketch", BindingFlags.Static | BindingFlags.NonPublic);
+            object snapshot = capture.Invoke(null, new object[] { draft, road.FromNodeId, new[] { opening }, null });
+            var context = (BoardAuthoringTestContext)snapshotType.GetMethod("Prepare", Instance)
+                .Invoke(snapshot, new object[] { new BoardTestPlaySettings() });
+            try
+            {
+                Assert.That(context.World.GoalNodeId, Is.EqualTo(draft.World.GoalNodeId));
+                Assert.That(context.IsSketchPath, Is.True);
+                var run = context.CreateInitialRun();
+                var leg = run.ActiveLeg;
+                Assert.That(leg.EdgeId, Is.EqualTo(opening));
+                Assert.That(leg.Segments, Has.Count.EqualTo(3));
+                Assert.That(run.TryConsumeIntro(leg.LegId), Is.True);
+                for (int index = 0; index < leg.Segments.Count - 1; index++)
+                    Assert.That(run.TryAdvanceSegment(leg.LegId, run.ActiveLeg.CurrentSegment.SegmentId), Is.True);
+                Assert.That(run.TryCompleteLeg(leg.LegId, run.ActiveLeg.CurrentSegment.SegmentId), Is.True);
+                Assert.That(run.WorldNodeId, Is.EqualTo(road.ToNodeId));
+                Assert.That(context.NextSketchRoad(run), Is.Null);
+            }
+            finally
+            {
+                BoardAuthoringTestContext.Cancel();
+                Directory.Delete(context.RetainedSaveRoot, true);
+            }
+        }
+
+        [Test]
+        public void TutorialFlagsRoundTripWithoutChangingAssignmentIdentity()
+        {
+            var draft = NewDraft();
+            var segment = draft.World.Edges.SelectMany(road => road.Segments).First(candidate => candidate.Lessons == SegmentLessons.None);
+            var before = WorldDefinitionJson.Deserialize(BoardTargetJson(draft));
+            typeof(RouteSketch).GetMethod("SetLessons", Instance).Invoke(draft, new object[] { segment.SegmentId, SegmentLessons.Movement | SegmentLessons.Food });
+            store.SaveRouteSketch(draft, path);
+            var reopened = store.OpenRouteSketch(path);
+            var after = WorldDefinitionJson.Deserialize(BoardTargetJson(reopened));
+            Assert.That(after.WorldDefinitionId, Is.EqualTo(before.WorldDefinitionId));
+            Assert.That(after.TryGetSegment(segment.SegmentId, out var selected, out _), Is.True);
+            Assert.That(selected.Lessons, Is.EqualTo(SegmentLessons.Movement | SegmentLessons.Food));
+            Assert.That(after.Edges.SelectMany(road => road.Segments).Where(candidate => candidate.SegmentId != segment.SegmentId)
+                .Select(candidate => candidate.Lessons), Is.EqualTo(before.Edges.SelectMany(road => road.Segments)
+                .Where(candidate => candidate.SegmentId != segment.SegmentId).Select(candidate => candidate.Lessons)));
+        }
+
+        [Test]
         public void CarriesExactAssignmentsToAStructuralRevisionWithoutChangingTheSource()
         {
             var draft = NewDraft();

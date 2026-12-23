@@ -408,6 +408,112 @@ namespace HallowBlaze.Tests.PlayMode
         }
 
         [UnityTest]
+        public IEnumerator TutorialCardsOnlyObserveMarkedBoardsAndAcknowledgeIntoTheProfile([Values(0, 1, 2, 3)] int scenario)
+        {
+            bool marked = scenario != 0;
+            bool combined = scenario == 2;
+            bool immediateExit = scenario == 3;
+            const string movementId = "tutorial.movement-cost";
+            const string foodId = "tutorial.eating";
+            string worldJson = File.ReadAllText(Path.Combine(Application.dataPath, "GameData/World/prototype-world.json"));
+            var world = WorldDefinitionJson.Deserialize(worldJson);
+            var road = world.Edges.Single(candidate => candidate.EdgeId == "road.shelter-warm-up");
+            var segment = road.Segments[marked ? 0 : 1];
+            var board = Newtonsoft.Json.Linq.JObject.Parse(SharedSingleExitJson());
+            if (immediateExit)
+            {
+                var tiles = board["variants"][0]["entities"];
+                tiles.Single(entity => (int)entity["id"] == 18)["contentId"] = "ordinary.exit-terrain";
+                tiles.Single(entity => (int)entity["id"] == 73)["contentId"] = "legacy.floor";
+                board["outcomes"][0]["exitEntityId"] = 18;
+            }
+            const string berry = "ordinary.berries";
+            var allowed = (Newtonsoft.Json.Linq.JArray)board["configuration"]["allowedContentIds"];
+            if (!allowed.Values<string>().Contains(berry)) allowed.Add(berry);
+            ((Newtonsoft.Json.Linq.JArray)board["variants"][0]["entities"]).Add(new Newtonsoft.Json.Linq.JObject
+                { ["id"] = 74, ["layer"] = "Item", ["contentId"] = berry, ["x"] = combined ? 1 : 2, ["y"] = 0 });
+            ((Newtonsoft.Json.Linq.JArray)board["variants"][0]["items"]).Add(new Newtonsoft.Json.Linq.JObject
+                { ["instanceId"] = "authoring.item.74", ["entityId"] = 74, ["itemDefinitionId"] = berry,
+                    ["resourceFamilyId"] = "food", ["sourceId"] = Newtonsoft.Json.Linq.JValue.CreateNull(), ["initiallyObservable"] = true });
+            BoardAuthoringTestContext.PrepareAssigned(worldJson, board.ToString(), segment.SegmentId, "base", 64, 100, 100, false, root);
+            yield return SceneManager.LoadSceneAsync("Main", LoadSceneMode.Single);
+            yield return null;
+            var manager = Manager();
+            Invoke(manager, "HideLevelImage");
+            yield return null;
+            var runtime = Property<BoardRuntime>(manager, "ActiveBoardRuntime");
+            var presenter = Property<BoardEventPresenter>(manager, "ActiveBoardPresenter");
+            presenter.AnimationsEnabled = false;
+            var store = new FileSystemSaveStore(root);
+            GameObject Card() => (GameObject)managerType.GetField("tutorialCard", Fields).GetValue(manager);
+            string[] ids = { movementId, foodId };
+            for (int step = 0; step < (immediateExit ? 1 : 2); step++)
+            {
+                if (!combined || step == 0)
+                {
+                    var move = new MoveCommand(Direction.East);
+                    bool eat = combined || step == 1;
+                    if (eat)
+                    {
+                        Assert.That(presenter.PickupDisplay.TryOpen(move), Is.True);
+                        Assert.That(Card(), Is.Null);
+                    }
+                    var submission = eat ? presenter.PickupDisplay.ConfirmAsync(GroundPickupChoice.UseNow) :
+                        presenter.Coordinator.SubmitAsync(move);
+                    while (!submission.IsCompleted) yield return null;
+                    Assert.That(submission.Result.Status, Is.EqualTo(CommandSubmissionStatus.Presented));
+                    yield return null;
+                    yield return null;
+                }
+                Assert.That(store.LoadProfile().Data.HasPersistentNote(ids[step]), Is.False);
+                Assert.That(runtime.RunState.Satiety, Is.EqualTo(combined ? 109 : step == 0 ? 99 : 108));
+                if (!marked)
+                {
+                    Assert.That(Card(), Is.Null);
+                    continue;
+                }
+                var card = Card();
+                Assert.That(card, Is.Not.Null);
+                if (immediateExit) Assert.That(store.LoadRun().Data.ActiveLeg.SegmentIndex, Is.Zero);
+                Assert.That(card.transform.Find("Card/Illustration background/Illustration").GetComponent<UnityEngine.UI.Image>().sprite, Is.Not.Null);
+                var blocked = presenter.Coordinator.SubmitAsync(new WaitCommand());
+                while (!blocked.IsCompleted) yield return null;
+                Assert.That(blocked.Result.Status, Is.EqualTo(CommandSubmissionStatus.Blocked));
+                var button = card.GetComponentInChildren<UnityEngine.UI.Button>();
+                if (combined && step == 0)
+                {
+                    var saveField = managerType.GetField("saveStore", Fields);
+                    var originalStore = saveField.GetValue(manager);
+                    saveField.SetValue(manager, new FileSystemSaveStore(root, (_, _, _) => { throw new IOException("Tutorial checkpoint failure"); }));
+                    button.onClick.Invoke();
+                    Assert.That(Card(), Is.SameAs(card));
+                    Assert.That(button.GetComponentInChildren<UnityEngine.UI.Text>().text, Is.EqualTo("Retry"));
+                    Assert.That(store.LoadProfile().Data.HasPersistentNote(movementId), Is.False);
+                    Assert.That(Property<GameSession>(manager, "Session").Profile.HasPersistentNote(movementId), Is.False);
+                    Assert.That(presenter.Coordinator.CanSubmit, Is.False);
+                    saveField.SetValue(manager, originalStore);
+                }
+                button.onClick.Invoke();
+                Assert.That(store.LoadProfile().Data.HasPersistentNote(ids[step]), Is.True);
+                Assert.That(presenter.Coordinator.CanSubmit, Is.False);
+                yield return null;
+                yield return null;
+            }
+            if (immediateExit)
+            {
+                var checkpoint = store.LoadRun().Data;
+                Assert.That(checkpoint.ActiveLeg.SegmentIndex, Is.EqualTo(1));
+                Assert.That(checkpoint.Satiety, Is.EqualTo(99));
+                yield break;
+            }
+            var again = presenter.Coordinator.SubmitAsync(new MoveCommand(Direction.West));
+            while (!again.IsCompleted) yield return null;
+            Assert.That(again.Result.Status, Is.EqualTo(CommandSubmissionStatus.Presented));
+            yield return null;
+            Assert.That(Card(), Is.Null);
+        }
+
+        [UnityTest]
         public IEnumerator SharedGroundStoneComposesAsOnePickup()
         {
             var data = Newtonsoft.Json.Linq.JObject.Parse(SharedSingleExitJson());

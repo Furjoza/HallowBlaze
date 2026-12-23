@@ -145,6 +145,9 @@ namespace HallowBlaze.Core.State
         /// <summary>Gets stable persistent note IDs in insertion order.</summary>
         public IReadOnlyList<string> PersistentNoteIds => persistentNoteIdsView;
 
+        /// <summary>Checks an exact durable note ID without enumerating the profile's note history.</summary>
+        public bool HasPersistentNote(string noteId) => persistentNoteIdSet.Contains(noteId);
+
         /// <summary>Gets terminal run summaries in completion order.</summary>
         public IReadOnlyList<ProfileRunSummary> RunSummaries => runSummariesView;
 

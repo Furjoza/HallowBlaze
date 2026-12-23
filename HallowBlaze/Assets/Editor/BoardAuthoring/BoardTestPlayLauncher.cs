@@ -61,8 +61,9 @@ namespace HallowBlaze.Editor.BoardAuthoring
 
         internal static BoardRouteTestSnapshot CaptureSketch(RouteSketch sketch, string origin, string[] path, string root)
         {
-            if (path.Length < 2 || !sketch.MeasurePath(origin, path).ReachesGoal)
-                throw new InvalidOperationException("Select at least two consecutive roads ending at the sketch goal.");
+            if (path.Length == 0)
+                throw new InvalidOperationException("Select at least one road to play.");
+            sketch.MeasurePath(origin, path);
             string worldJson = sketch.ToBoardTargetJson();
             var world = WorldDefinitionJson.Deserialize(worldJson);
             var roads = path.Select(id => world.Edges.Single(edge => edge.EdgeId == id)).ToArray();

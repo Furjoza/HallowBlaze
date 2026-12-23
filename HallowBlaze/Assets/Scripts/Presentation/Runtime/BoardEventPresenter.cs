@@ -100,11 +100,12 @@ namespace HallowBlaze.Presentation.Runtime
         /// <param name="itemSprite">Optional read-only lookup of existing item sprites; no new asset or definition is created.</param>
         /// <param name="checkpointTurn">Optional checkpoint callback after resolution, before any presentation animation.</param>
         /// <param name="refreshToolArt">Optional source-aware update of the already bound ground tool view.</param>
+        /// <param name="onTurnPresented">Optional notification after successful turn replay, excluding rejected or recovered turns.</param>
         public BoardEventPresenter(BoardRuntime runtime, IRunHud hud, ITurnFeedback feedback,
             IBoardOutcomeSink outcomes, Action<PresentationDiagnostic> diagnostic, float moveDuration = 0.1f,
             EnemyIntentPresenter intents = null, Func<bool> interactionInputAllowed = null, Action<string> observeFact = null,
             Action<FactObservation> observeObservation = null, Func<string, Sprite> itemSprite = null, Action<TurnResult> checkpointTurn = null,
-            Action<GameObject, GroundToolState> refreshToolArt = null)
+            Action<GameObject, GroundToolState> refreshToolArt = null, Action<TurnResult> onTurnPresented = null)
         {
             this.runtime = runtime ?? throw new ArgumentNullException(nameof(runtime));
             this.hud = hud ?? throw new ArgumentNullException(nameof(hud));
@@ -134,7 +135,7 @@ namespace HallowBlaze.Presentation.Runtime
                     ObstacleDisplay.Refresh();
                     DiggingDisplay.Refresh();
                     GroundToolsDisplay.Refresh();
-                }, accepted: checkpointTurn);
+                }, accepted: checkpointTurn, presented: onTurnPresented);
             InventoryDisplay = new InventorySessionPresenter(runtime, Coordinator, interactionInputAllowed);
             var quickOwner = new GameObject("Quick pockets") { hideFlags = HideFlags.DontSave };
             QuickDisplay = quickOwner.AddComponent<QuickPocketPresenter>();

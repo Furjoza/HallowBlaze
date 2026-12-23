@@ -399,6 +399,10 @@ namespace HallowBlaze.Editor.BoardAuthoring
             var segment = road.Segments[segmentIndex];
             DrawLabel(segment.SegmentId);
             EditorGUILayout.LabelField(segment.GenerationConfigurationId + " / " + segment.GenerationVersion, EditorStyles.miniLabel);
+            var lessons = (EditorGUILayout.Toggle("Teach Movement Cost", (segment.Lessons & SegmentLessons.Movement) != 0) ?
+                SegmentLessons.Movement : SegmentLessons.None) |
+                (EditorGUILayout.Toggle("Teach Eating", (segment.Lessons & SegmentLessons.Food) != 0) ? SegmentLessons.Food : SegmentLessons.None);
+            if (lessons != segment.Lessons) Run(() => { sketch.SetLessons(segment.SegmentId, lessons); Changed(); });
             if (GUILayout.Button("Target in Board Editor"))
                 Run(() => BoardAuthoringWindow.OpenSketchTarget(sketch, segment.SegmentId));
             if (GUILayout.Button(new GUIContent("Remove Road", "Remove only the selected direction and its boards")))
@@ -522,7 +526,7 @@ namespace HallowBlaze.Editor.BoardAuthoring
                     if (selected > 0) { path.Add(roads[selected - 1]); Repaint(); }
                 }
                 if (Icon("Toolbar Minus", "Remove last road", path.Count > 0)) { path.RemoveAt(path.Count - 1); Repaint(); }
-                using (new EditorGUI.DisabledScope(!measure.ReachesGoal || path.Count < 2))
+                using (new EditorGUI.DisabledScope(path.Count == 0))
                     if (GUILayout.Button("Play Path " + name, GUILayout.Width(92f))) Run(() => LaunchPath(path));
             }
             if (path.Count > 0)

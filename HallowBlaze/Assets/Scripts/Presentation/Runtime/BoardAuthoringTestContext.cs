@@ -334,7 +334,7 @@ namespace HallowBlaze.Presentation.Runtime
 
         /// <summary>Validates an exact, ordered path and its board sources before creating an isolated authoring run.</summary>
         /// <param name="worldJson">The detached sketch world including the explicit goal.</param>
-        /// <param name="edgeIds">At least two contiguous directed roads ending at the goal, copied before validation.</param>
+        /// <param name="edgeIds">One or more contiguous directed roads, copied before validation. The last road ends the test.</param>
         /// <param name="templateJsons">Captured shared templates in parallel with the assignments; may be empty.</param>
         /// <param name="assignmentJsons">Captured exact segment assignments on the selected path; may be empty.</param>
         /// <param name="seed">The run seed shared by every road.</param>
@@ -348,9 +348,9 @@ namespace HallowBlaze.Presentation.Runtime
         {
             if (IsRequested) throw new InvalidOperationException("An authoring launch already owns the Editor context.");
             ValidateRoot(saveRoot, false, null);
-            if (edgeIds == null || edgeIds.Length < 2 || string.IsNullOrWhiteSpace(edgeIds[0]) ||
+            if (edgeIds == null || edgeIds.Length == 0 || string.IsNullOrWhiteSpace(edgeIds[0]) ||
                 templateJsons == null || assignmentJsons == null || templateJsons.Length != assignmentJsons.Length)
-                throw new ArgumentException("A multi-road path and parallel assignment inputs are required.");
+                throw new ArgumentException("A nonempty path and parallel assignment inputs are required.");
             var data = new LaunchData
             {
                 Local = true, WorldJson = worldJson, RouteEdgeId = edgeIds[0], SketchPath = edgeIds.ToArray(), ColdFloorRoadIds = coldFloorRoadIds?.ToArray(),
@@ -425,11 +425,10 @@ namespace HallowBlaze.Presentation.Runtime
                 if (!World.TryGetEdge(data.SketchPath[index], out var edge) ||
                     !World.TryGetNode(edge.FromNodeId, out _) || !World.TryGetNode(edge.ToNodeId, out _) ||
                     (index == 0 ? edge.EdgeId != data.RouteEdgeId : edge.FromNodeId != from) || edge.FromNodeId == World.GoalNodeId)
-                    throw new ArgumentException("Path must follow known directed roads and stop at the sketch goal.");
+                    throw new ArgumentException("Path must follow known directed roads and cannot continue past the sketch goal.");
                 path[index] = edge;
                 from = edge.ToNodeId;
             }
-            if (from != World.GoalNodeId) throw new ArgumentException("The path does not reach the sketch goal.");
             return path;
         }
 
@@ -690,13 +689,13 @@ namespace HallowBlaze.Presentation.Runtime
         private string ExpectedEdge(int day) => data.SketchPath?.Length > 0
             ? day >= 1 && day <= data.SketchPath.Length ? data.SketchPath[day - 1] : null : data.RouteEdgeId;
 
-        /// <summary>Gets whether arrival should follow the captured sketch path instead of ending a one-road test.</summary>
+        /// <summary>Gets whether arrivals follow an explicitly selected sketch itinerary until its last road ends.</summary>
         public bool IsSketchPath => data.SketchPath?.Length > 0;
 
         /// <summary>Gets whether travel exposes all sketch route choices and ends only at the goal or death.</summary>
         public bool IsExpedition => data.Expedition;
 
-        /// <summary>Returns the next exact road at a committed arrival, or null only at the captured goal.</summary>
+        /// <summary>Returns the next selected road at a committed arrival, or null after the final selected road.</summary>
         public string NextSketchRoad(RunState run)
         {
             RequireActive();

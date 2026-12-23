@@ -8076,6 +8076,12 @@ can stand in for unfinished segments. See the [authoring workflow](BoardGenerati
 Player comprehension, atlas-informed choice, and balance playtests wait until the PoC is
 playable end to end. This does not publish a campaign or mark M8.1-M8.3 complete.
 
+**Tutorial cards (2026-12-15):** Per-segment opt-in enables the movement-cost and eating
+cards. Successful presented turns qualify only when a player step incurred a satiety cost or food
+actually restored it. Closing a card records its stable ID in the existing profile, not the
+run. The first prototype board enables both. Final illustrations can replace the sprite
+fallbacks without changing rules or assignments.
+
 ---
 
 ## `M8.2` — Dwa biomy różniące się regułą

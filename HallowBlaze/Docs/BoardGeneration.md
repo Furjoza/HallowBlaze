@@ -1294,6 +1294,13 @@ Refresh the preview after saving new assignments. The run and profile are isolat
 play. `Stop Test` ends the sandbox; use a new launch to start over. `Play Path` is still available
 for a fixed itinerary. Neither mode publishes the sketch or requires a ten-day graph.
 
+In the selected segment's inspector, enable `Teach Movement Cost` or `Teach Eating` where
+the board gives the player a chance to take a step or eat. The cards appear only after a
+successful turn with the matching effect, and closing a card acknowledges it in the current
+profile. The prototype's first board has both options. The flags do not change saved
+assignments, generation, or pool choices. For custom art, import sprites at Resources keys
+`Tutorial/Movement` and `Tutorial/Food`; without them, the cards use existing game sprites.
+
 | Shared-board element | What to account for when placing it |
 | --- | --- |
 | Snow, Desert, Swamp, Asphalt | Walkable floors with the same movement cost. Stepping onto Snow increases footstep noise range by one; the other painted floors do not. |
@@ -1318,8 +1325,10 @@ Tiles painted with Snow, Desert, Swamp, or Asphalt keep their own appearance. Th
 do not establish four route biomes, generation rules, or resource expectations. Legacy
 landmark templates retain their own palette and validation rules.
 
-Use isolated one-road play for a single route, or run a complete contiguous path across
-multiple roads to check cumulative costs and transitions. Before `Play Path`, use
+In `Compare Paths`, select an origin and add one or more consecutive roads. `Play Path` ends
+after the last selected road, even if it stops before the sketch goal. For example, select only
+the road from Shelter to Forest Start to play its three opening boards without changing the
+goal at Radio Tower. Full graph validation still applies to `Preview Expedition`. Before `Play Path`, use
 `Choose Board Library` to select the library containing the saved assignments. In the preview,
 check how many board visits use saved assignments, then verify the expected template and
 exact variant on each intended authored segment. Repeated visits count separately. A

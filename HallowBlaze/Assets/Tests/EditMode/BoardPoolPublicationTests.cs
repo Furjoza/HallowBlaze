@@ -86,6 +86,21 @@ namespace HallowBlaze.Tests.EditMode
             Assert.That(stream.DrawCount, Is.Zero);
         }
 
+        [Test]
+        public void TutorialFlagsDoNotChangePublicationIdentity()
+        {
+            string worldJson = WorldJson();
+            var markedWorld = JObject.Parse(worldJson);
+            var segment = markedWorld["edges"][0]["segments"][0];
+            segment["teachMovement"] = true;
+            segment["teachFood"] = true;
+            var catalog = OrdinaryBoardContent.CreateAuthoringCatalog();
+            string manifest = Manifest().ToString();
+            var before = BoardPoolPublication.Read(worldJson, manifest, Templates(), catalog);
+            var after = BoardPoolPublication.Read(markedWorld.ToString(), manifest, Templates(), catalog);
+            Assert.That(after.ContentHash, Is.EqualTo(before.ContentHash));
+        }
+
         /// <summary>No configured source means generation, while one exact entry remains fixed.</summary>
         [TestCase(false)]
         [TestCase(true)]
