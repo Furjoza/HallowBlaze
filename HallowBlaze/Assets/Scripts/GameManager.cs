@@ -25,6 +25,8 @@ public class GameManager : MonoBehaviour, IBoardOutcomeSink
     private const string OpeningWarmUpOriginNodeId = "shelter.warm-up";
     private const string OpeningWarmUpEdgeId = "road.shelter-warm-up";
     private const string MenuSceneName = "Menu";
+    private const string MovementCardId = "tutorial.movement-cost";
+    private const string FoodCardId = "tutorial.eating";
     private static readonly IReadOnlyList<WorldMapExitOption> NoRouteChoices =
         Array.AsReadOnly(new WorldMapExitOption[0]);
 
@@ -67,6 +69,10 @@ public class GameManager : MonoBehaviour, IBoardOutcomeSink
     private WorldDefinition worldDefinition;
     private WorldMapService worldMap;
     private BoardRequest activeBoardRequest;
+    private SegmentLessons unseenLessons;
+    private SegmentLessons pendingLessons;
+    private GameObject tutorialCard;
+    private BoardOutcome tutorialExit;
     private BoardRuntime activeBoardRuntime;
     private BoardEventPresenter activeBoardPresenter;
     private GameObject activeIntentOwner;
@@ -176,7 +182,7 @@ public class GameManager : MonoBehaviour, IBoardOutcomeSink
     public bool IsGameplayInputBlocked
     {
         get { return !enabled || doingSetup || boardStartupInProgress || gameplayInputBlocked || pendingToolSourceCheckpoint
-            || fieldNotesInputBlocked || IsRouteChoiceActive || boardOutcomeHandled || terminalActionRequested; }
+            || fieldNotesInputBlocked || tutorialCard != null || IsRouteChoiceActive || boardOutcomeHandled || terminalActionRequested; }
     }
 
     /// <summary>Requests another run in the current profile.</summary>
@@ -205,6 +211,7 @@ public class GameManager : MonoBehaviour, IBoardOutcomeSink
             return enabled
                 && !doingSetup
                 && !gameplayInputBlocked
+                && tutorialCard == null && pendingLessons == SegmentLessons.None && Time.frameCount > gameplayInputResumeFrame
                 && !pendingToolSourceCheckpoint
                 && session != null
                 && session.ActiveRun != null
@@ -273,7 +280,7 @@ public class GameManager : MonoBehaviour, IBoardOutcomeSink
         if (session == null ||
             currentRun == null ||
             currentRun.Status != RunStatus.Active ||
-            (currentRun.ActiveLeg == null &&
+            (UsesPrototypeOpening && currentRun.ActiveLeg == null &&
                 string.Equals(currentRun.WorldNodeId, OpeningWarmUpOriginNodeId, StringComparison.Ordinal)) ||
             !TryEnsureWorldMap())
         {
@@ -362,7 +369,7 @@ public class GameManager : MonoBehaviour, IBoardOutcomeSink
             return HandleBoardOutcome(pendingBoardOutcome);
         if (worldMap?.ChoiceState == RouteChoiceState.RunSavePending)
             return ChooseRoute(pendingChosenEdgeId);
-        if (session?.ActiveRun != null && activeBoardRuntime == null &&
+        if (UsesPrototypeOpening && session?.ActiveRun != null && activeBoardRuntime == null &&
             session.ActiveRun.ActiveLeg == null &&
             string.Equals(session.ActiveRun.WorldNodeId, OpeningWarmUpOriginNodeId, StringComparison.Ordinal))
         {
@@ -380,6 +387,13 @@ public class GameManager : MonoBehaviour, IBoardOutcomeSink
             return BeginRouteChoice();
         return false;
     }
+
+        private bool UsesPrototypeOpening =>
+    #if UNITY_EDITOR
+        authoringContext?.IsExpedition != true;
+    #else
+        true;
+    #endif
 
     private void Awake()
     {
@@ -441,6 +455,7 @@ public class GameManager : MonoBehaviour, IBoardOutcomeSink
     private void OnDisable()
     {
         SceneManager.sceneLoaded -= OnSceneLoaded;
+        HideTutorialCard();
 
         if (session != null)
         {
@@ -509,7 +524,8 @@ public class GameManager : MonoBehaviour, IBoardOutcomeSink
                     if (continued.IsFailure) throw new InvalidOperationException("Authoring Continue failed: " + continued.Type);
                 }
                 if (!TryEnterCurrentWorldNode()) throw new InvalidOperationException("Authoring world entry failed.");
-                InitGame();
+                if (session.ActiveRun.ActiveLeg != null) InitGame();
+                else if (!ShowCurrentNodeRoutes()) throw new InvalidOperationException("Authoring route choice failed.");
             }
             catch (Exception exception)
             {
@@ -563,12 +579,15 @@ public class GameManager : MonoBehaviour, IBoardOutcomeSink
         if (session.ActiveRun.ActiveLeg != null)
             InitGame();
         else
-        {
-            PrepareSceneUi();
-            boardStartupInProgress = false;
-            doingSetup = false;
-            BeginRouteChoice();
-        }
+            ShowCurrentNodeRoutes();
+    }
+
+    private bool ShowCurrentNodeRoutes()
+    {
+        PrepareSceneUi();
+        boardStartupInProgress = false;
+        doingSetup = false;
+        return BeginRouteChoice();
     }
 
     private void BlockBoardStartup()
@@ -834,6 +853,8 @@ public class GameManager : MonoBehaviour, IBoardOutcomeSink
 
     private void PublishBoardRuntime(BoardRuntime runtime)
     {
+        HideTutorialCard();
+        unseenLessons = UnseenLessons(runtime);
         fieldNotesGameplayScene = true;
         EnsureFieldNotes();
         if (activeBoardPresenter != null)
@@ -855,7 +876,7 @@ public class GameManager : MonoBehaviour, IBoardOutcomeSink
             () => !IsGameplayInputBlocked && Time.frameCount > gameplayInputResumeFrame &&
                 activePlayerView != null && activePlayerView.isActiveAndEnabled,
             observeObservation: ObservePresentedObservation, itemSprite: InventorySprite, checkpointTurn: CheckpointToolPickup,
-            refreshToolArt: boardScript.RefreshSourceToolArt);
+            refreshToolArt: boardScript.RefreshSourceToolArt, onTurnPresented: unseenLessons == SegmentLessons.None ? null : ObserveTutorialTurn);
         activeBoardPresenter.AnimationsEnabled = activePlayerView.animationsEnabled;
         activeBoardPresenter.SynchronizeFromState();
         intentViewport = new Vector2(Screen.width, Screen.height);
@@ -968,6 +989,14 @@ public class GameManager : MonoBehaviour, IBoardOutcomeSink
 
     private void LateUpdate()
     {
+        TryShowTutorialCard();
+        if (tutorialExit != null && pendingLessons == SegmentLessons.None && tutorialCard == null &&
+            activeBoardPresenter?.Coordinator.Gate.State == PresentationGateState.Idle)
+        {
+            var exit = tutorialExit;
+            tutorialExit = null;
+            HandleBoardOutcome(exit);
+        }
         UpdateBoardVisibility();
         activeToolHud?.Refresh();
         if (activeIntentLegend == null || activeBoardRuntime == null || activeBoardRuntime.IsDisposed)
@@ -1002,6 +1031,91 @@ public class GameManager : MonoBehaviour, IBoardOutcomeSink
             DisposeIntentUi();
             Debug.LogError("Intent UI layout failed: " + exception.Message);
         }
+    }
+
+    private SegmentLessons UnseenLessons(BoardRuntime runtime)
+    {
+        if (worldDefinition == null || runtime.Request.Address == null ||
+            !worldDefinition.TryGetSegment(runtime.Request.Address.SegmentId, out var segment, out _)) return SegmentLessons.None;
+        SegmentLessons lessons = segment.Lessons;
+        if ((lessons & SegmentLessons.Movement) != 0 && session.Profile.HasPersistentNote(MovementCardId)) lessons &= ~SegmentLessons.Movement;
+        if ((lessons & SegmentLessons.Food) != 0 && session.Profile.HasPersistentNote(FoodCardId)) lessons &= ~SegmentLessons.Food;
+        return lessons;
+    }
+
+    private void ObserveTutorialTurn(TurnResult result)
+    {
+        if (unseenLessons == SegmentLessons.None || pendingBoardOutcome != null ||
+            activeBoardRuntime.Controller.IsTerminal && tutorialExit == null) return;
+        var player = activeBoardRuntime.PlayerId;
+        if ((unseenLessons & SegmentLessons.Movement) != 0 &&
+            result.Events.Any(change => change is EntityMovedEvent step && step.EntityId.Equals(player)) &&
+            result.Events.Any(change => change is ActionCostAppliedEvent cost && cost.EntityId.Equals(player)))
+            pendingLessons |= SegmentLessons.Movement;
+        if ((unseenLessons & SegmentLessons.Food) != 0 && result.Events.Any(change => change switch
+        {
+            GroundPickupResolvedEvent pickup => pickup.PlayerId.Equals(player) && pickup.ResourceId == InventoryItemActionEvent.Satiety && pickup.Applied > 0,
+            InventoryItemActionEvent item => item.PlayerId.Equals(player) && item.ResourceId == InventoryItemActionEvent.Satiety && item.Applied > 0,
+            QuickItemUsedEvent quick => quick.PlayerId.Equals(player) && quick.ResourceId == InventoryItemActionEvent.Satiety && quick.Applied > 0,
+            FoodRestoredEvent food => food.PlayerId.Equals(player) && food.Amount > 0,
+            _ => false
+        })) pendingLessons |= SegmentLessons.Food;
+        unseenLessons &= ~pendingLessons;
+        if (pendingLessons != SegmentLessons.None) UpdatePresentationBlocks();
+    }
+
+    private void TryShowTutorialCard()
+    {
+        if (pendingLessons == SegmentLessons.None || IsGameplayInputBlocked || Time.frameCount <= gameplayInputResumeFrame ||
+            activeBoardPresenter == null || activeBoardRuntime.Controller.IsTerminal && tutorialExit == null ||
+            session.ActiveRun?.Status != RunStatus.Active) return;
+        var gate = activeBoardPresenter.Coordinator.Gate;
+        if (gate.State != PresentationGateState.Idle || (gate.Blocks & ~PresentationInputBlock.Modal) != PresentationInputBlock.None) return;
+        bool movement = (pendingLessons & SegmentLessons.Movement) != 0;
+        pendingLessons &= ~(movement ? SegmentLessons.Movement : SegmentLessons.Food);
+        var fallback = movement ? activePlayerView.GetComponentInChildren<SpriteRenderer>()?.sprite :
+            (boardScript.groundFoodTiles ?? Array.Empty<GameObject>()).Select(prefab => prefab?.GetComponentInChildren<SpriteRenderer>()?.sprite)
+                .FirstOrDefault(sprite => sprite != null);
+        string id = movement ? MovementCardId : FoodCardId;
+        tutorialCard = TutorialCardView.Open(transform, movement ? "Moving costs satiety" : "Food restores satiety",
+            movement ? "Each step uses some satiety. At zero satiety, you starve." :
+                "Eat food to regain satiety. You can eat it now or carry it for later.",
+            movement ? "Tutorial/Movement" : "Tutorial/Food", fallback, levelText != null ? levelText.font : null,
+            () => DismissTutorialCard(id));
+        UpdatePresentationBlocks();
+    }
+
+    private void DismissTutorialCard(string id)
+    {
+        if (tutorialCard == null) return;
+        var profile = session.Profile;
+        if (!profile.HasPersistentNote(id))
+        {
+            var snapshot = PersistenceJsonSerializer.DeserializeProfile(PersistenceJsonSerializer.SerializeProfile(profile));
+            snapshot.AddPersistentNote(id);
+            if (saveStore.SaveProfile(snapshot).IsFailure)
+            {
+                TutorialCardView.ShowSaveFailure(tutorialCard);
+                return;
+            }
+            profile.AddPersistentNote(id);
+        }
+        var shown = tutorialCard;
+        tutorialCard = null;
+        shown.SetActive(false);
+        Destroy(shown);
+        gameplayInputResumeFrame = Time.frameCount;
+        UpdatePresentationBlocks();
+    }
+
+    private void HideTutorialCard()
+    {
+        pendingLessons = SegmentLessons.None;
+        tutorialExit = null;
+        if (tutorialCard == null) return;
+        tutorialCard.SetActive(false);
+        Destroy(tutorialCard);
+        tutorialCard = null;
     }
 
     private void LayoutFieldNotesFeedback()
@@ -1076,7 +1190,8 @@ public class GameManager : MonoBehaviour, IBoardOutcomeSink
     private bool MayOpenFieldNotes()
     {
         if ((!enabled && !fieldNotesAfterDeath) || !fieldNotesGameplayScene || doingSetup ||
-            boardStartupInProgress || terminalActionRequested || gameplayInputBlocked && !fieldNotesAfterDeath)
+            boardStartupInProgress || terminalActionRequested || tutorialCard != null || pendingLessons != SegmentLessons.None ||
+            gameplayInputBlocked && !fieldNotesAfterDeath)
             return false;
         if (activeBoardPresenter == null) return true;
         PresentationGate gate = activeBoardPresenter.Coordinator.Gate;
@@ -1150,7 +1265,8 @@ public class GameManager : MonoBehaviour, IBoardOutcomeSink
             return;
         PresentationGate gate = activeBoardPresenter.Coordinator.Gate;
         gate.SetBlocked(PresentationInputBlock.Setup, doingSetup || boardStartupInProgress);
-        gate.SetBlocked(PresentationInputBlock.Modal, gameplayInputBlocked || pendingToolSourceCheckpoint || IsRouteChoiceActive);
+        gate.SetBlocked(PresentationInputBlock.Modal, gameplayInputBlocked || pendingToolSourceCheckpoint || IsRouteChoiceActive ||
+            tutorialCard != null || pendingLessons != SegmentLessons.None);
         gate.SetBlocked(PresentationInputBlock.FieldNotes, fieldNotesInputBlocked);
         gate.SetBlocked(PresentationInputBlock.Disabled, !enabled || boardOutcomeHandled ||
             terminalActionRequested || Time.frameCount <= gameplayInputResumeFrame);
@@ -1210,7 +1326,7 @@ public class GameManager : MonoBehaviour, IBoardOutcomeSink
     public bool TryNotify(BoardRequest request, GameEvent outcome)
     {
         if (!ReferenceEquals(request, activeBoardRequest) || boardOutcomeHandled ||
-            activeBoardRuntime == null || activeBoardRuntime.IsDisposed)
+            activeBoardRuntime == null || activeBoardRuntime.IsDisposed || tutorialExit != null)
             return false;
         BoardOutcome boardOutcome;
         if (outcome is ExitReachedEvent reached)
@@ -1218,6 +1334,13 @@ public class GameManager : MonoBehaviour, IBoardOutcomeSink
             LandmarkRecord landmark = ResolveLandmarkExit(reached);
             if (session.ActiveRun.ActiveLandmark != null && landmark == null) return false;
             boardOutcome = BoardOutcome.ExitReached(request, landmark);
+            if (unseenLessons != SegmentLessons.None && activeBoardRuntime.Controller.IsTerminal &&
+                activeBoardPresenter?.Coordinator.Gate.State == PresentationGateState.Presenting)
+            {
+                tutorialExit = boardOutcome;
+                activePlayerView?.ShowEvent(outcome);
+                return true;
+            }
         }
         else if (outcome is PlayerStarvedEvent)
             boardOutcome = BoardOutcome.PlayerDied(request, DeathReason.Starvation);
@@ -1341,7 +1464,7 @@ public class GameManager : MonoBehaviour, IBoardOutcomeSink
                 if (!BeginRouteChoice())
                     return false;
 #if UNITY_EDITOR
-                if (authoringLaunchRequired) EndAuthoringTest();
+                if (authoringLaunchRequired && authoringContext?.IsExpedition != true) EndAuthoringTest();
 #endif
                 break;
 
@@ -1688,6 +1811,7 @@ public class GameManager : MonoBehaviour, IBoardOutcomeSink
 
     private void DisposeActiveBoardRuntime()
     {
+        HideTutorialCard();
         fieldNotes?.ClearDiscoveryFeedback();
         if (activeBoardPresenter != null)
             activeBoardPresenter.Dispose();

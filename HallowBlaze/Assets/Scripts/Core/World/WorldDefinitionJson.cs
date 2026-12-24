@@ -43,7 +43,9 @@ namespace HallowBlaze.Core.World
                     Segments = edge.Segments.Select(segment => new RouteSegmentDto
                     {
                         SegmentId = segment.SegmentId, GenerationConfigurationId = segment.GenerationConfigurationId,
-                        GenerationVersion = segment.GenerationVersion
+                        GenerationVersion = segment.GenerationVersion,
+                        TeachMovement = (segment.Lessons & SegmentLessons.Movement) != 0,
+                        TeachFood = (segment.Lessons & SegmentLessons.Food) != 0
                     }).ToList()
                 }).ToList()
             };
@@ -109,7 +111,9 @@ namespace HallowBlaze.Core.World
                             if (!(segmentRow is JObject row))
                                 throw new JsonSerializationException("Segment rows must be objects.");
                             foreach (JProperty field in row.Properties())
-                                if (field.Name != "segmentId" && field.Name != "generationConfigurationId" && field.Name != "generationVersion")
+                                if (field.Name == "teachMovement" || field.Name == "teachFood")
+                                    RequireSegmentToken(row, field.Name, JTokenType.Boolean);
+                                else if (field.Name != "segmentId" && field.Name != "generationConfigurationId" && field.Name != "generationVersion")
                                     throw new JsonSerializationException("Unknown segment field: " + field.Name);
                             RequireSegmentToken(row, "segmentId", JTokenType.String);
                             RequireSegmentToken(row, "generationConfigurationId", JTokenType.String);
@@ -153,7 +157,9 @@ namespace HallowBlaze.Core.World
                         if (segment == null)
                             throw new JsonSerializationException("Segment rows cannot be null.");
                         segments.Add(new RouteSegmentDefinition(segment.SegmentId,
-                            segment.GenerationConfigurationId, segment.GenerationVersion));
+                            segment.GenerationConfigurationId, segment.GenerationVersion,
+                            (segment.TeachMovement ? SegmentLessons.Movement : SegmentLessons.None) |
+                            (segment.TeachFood ? SegmentLessons.Food : SegmentLessons.None)));
                     }
                     edges.Add(new WorldEdgeDefinition(edge.EdgeId, edge.FromNodeId, edge.ToNodeId,
                         edge.Direction, edge.ClueKey, segments, edge.BiomeId));
@@ -264,6 +270,12 @@ namespace HallowBlaze.Core.World
 
             [JsonProperty("generationVersion", Required = Required.Always)]
             public int GenerationVersion { get; set; }
+
+            [JsonProperty("teachMovement", DefaultValueHandling = DefaultValueHandling.Ignore)]
+            public bool TeachMovement { get; set; }
+
+            [JsonProperty("teachFood", DefaultValueHandling = DefaultValueHandling.Ignore)]
+            public bool TeachFood { get; set; }
         }
     }
 }

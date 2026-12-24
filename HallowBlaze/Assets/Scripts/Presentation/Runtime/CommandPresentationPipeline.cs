@@ -258,6 +258,7 @@ namespace HallowBlaze.Presentation.Runtime
         private readonly OrderedEventDispatcher dispatcher;
         private readonly Action<CommandRejectionCode> rejected;
         private readonly Action<TurnResult> completed;
+        private readonly Action<TurnResult> presented;
         private readonly CancellationTokenSource lifetime = new CancellationTokenSource();
         private bool disposed;
 
@@ -272,9 +273,10 @@ namespace HallowBlaze.Presentation.Runtime
         /// Callback failure diagnoses and recovers without resolving again; the gate is still released in finally.
         /// </param>
         /// <param name="accepted">Optional synchronous lifecycle checkpoint before any accepted event is presented.</param>
+        /// <param name="presented">Optional callback after successful replay and completion, before releasing the gate.</param>
         public CommandPresentationCoordinator(BoardRuntime runtime, PresentationGate gate,
             OrderedEventDispatcher dispatcher, Action<CommandRejectionCode> rejected, Action<TurnResult> completed = null,
-            Action<TurnResult> accepted = null)
+            Action<TurnResult> accepted = null, Action<TurnResult> presented = null)
         {
             this.runtime = runtime ?? throw new ArgumentNullException(nameof(runtime));
             Gate = gate ?? throw new ArgumentNullException(nameof(gate));
@@ -282,6 +284,7 @@ namespace HallowBlaze.Presentation.Runtime
             this.rejected = rejected ?? throw new ArgumentNullException(nameof(rejected));
             this.completed = completed;
             this.accepted = accepted;
+            this.presented = presented;
         }
 
         private readonly Action<TurnResult> accepted;
@@ -358,11 +361,12 @@ namespace HallowBlaze.Presentation.Runtime
                 using (var replayCancellation = CancellationTokenSource.CreateLinkedTokenSource(token, lifetime.Token))
                 {
                     PresentationDiagnostic diagnostic = await dispatcher.ReplayAsync(result.Events, replayCancellation.Token);
-                    if (!disposed && !runtime.IsDisposed && completed != null)
+                    if (!disposed && !runtime.IsDisposed)
                     {
                         try
                         {
-                            completed(result);
+                            completed?.Invoke(result);
+                            if (diagnostic == null && !disposed && !runtime.IsDisposed) presented?.Invoke(result);
                         }
                         catch (Exception error)
                         {

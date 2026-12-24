@@ -37,14 +37,17 @@ namespace HallowBlaze.Editor.BoardAuthoring
         private readonly string preview;
         private readonly string[] sketchPath;
         private readonly string[] coldFloorRoadIds;
+        private readonly bool expedition;
+        internal string MissingAssignments { get; }
         private string poolJson;
         private Dictionary<(string, int, string), string> poolLabels;
 
         private BoardRouteTestSnapshot(string worldJson, string edgeId, string[] templates, string[] assignments, string preview,
-            string[] sketchPath = null, string[] coldFloorRoadIds = null)
+            string[] sketchPath = null, string[] coldFloorRoadIds = null, bool expedition = false, string missingAssignments = null)
         {
             this.worldJson = worldJson; this.edgeId = edgeId; this.templates = templates; this.assignments = assignments;
             this.preview = preview; this.sketchPath = sketchPath; this.coldFloorRoadIds = coldFloorRoadIds;
+            this.expedition = expedition; MissingAssignments = missingAssignments;
         }
 
         internal static BoardRouteTestSnapshot Capture(BoardDocumentStore store, string root, string worldJson,
@@ -58,8 +61,9 @@ namespace HallowBlaze.Editor.BoardAuthoring
 
         internal static BoardRouteTestSnapshot CaptureSketch(RouteSketch sketch, string origin, string[] path, string root)
         {
-            if (path.Length < 2 || !sketch.MeasurePath(origin, path).ReachesGoal)
-                throw new InvalidOperationException("Select at least two consecutive roads ending at the sketch goal.");
+            if (path.Length == 0)
+                throw new InvalidOperationException("Select at least one road to play.");
+            sketch.MeasurePath(origin, path);
             string worldJson = sketch.ToBoardTargetJson();
             var world = WorldDefinitionJson.Deserialize(worldJson);
             var roads = path.Select(id => world.Edges.Single(edge => edge.EdgeId == id)).ToArray();
@@ -78,9 +82,21 @@ namespace HallowBlaze.Editor.BoardAuthoring
             return "Length: " + edge.SegmentCount + (edge.SegmentCount == 1 ? " board" : " boards") + "\n" + hints[0] + "\n\n" + source;
         }
 
+        internal static BoardRouteTestSnapshot CaptureExpedition(RouteSketch sketch, string root)
+        {
+            var validation = sketch.Validate();
+            if (!validation.IsValid) throw new InvalidOperationException("Invalid expedition graph: " + validation.Diagnostics[0].Reason);
+            if (sketch.World.StartNodeId == sketch.World.GoalNodeId)
+                throw new InvalidOperationException("Set an expedition goal separate from the start.");
+            string worldJson = sketch.ToBoardTargetJson();
+            var world = WorldDefinitionJson.Deserialize(worldJson);
+            var store = string.IsNullOrEmpty(root) ? null : new BoardDocumentStore(root, Path.GetDirectoryName(Application.dataPath));
+            return CaptureRoads(store, root, worldJson, world, world.Edges.ToArray(), null, null, Array.Empty<string>(), out _, sketch);
+        }
+
         private static BoardRouteTestSnapshot CaptureRoads(BoardDocumentStore store, string root, string worldJson,
             WorldDefinition world, WorldEdgeDefinition[] roads, BoardAssignment selected, string selectedPath, string[] coldRoads,
-            out string[] atlasHints)
+            out string[] atlasHints, RouteSketch expeditionSketch = null)
         {
             var catalog = OrdinaryBoardContent.CreateAuthoringCatalog();
             IReadOnlyList<string> diagnostics = Array.Empty<string>();
@@ -123,6 +139,7 @@ namespace HallowBlaze.Editor.BoardAuthoring
                 if (captured.ContainsKey(assignment.SegmentId))
                     throw new InvalidOperationException("More than one saved assignment targets segment: " + assignment.SegmentId);
                 captured.Add(assignment.SegmentId, (json, binding, board.Name + " | " + template.Id + "/" + template.Version + " | " + assignment.VariantId));
+                if (expeditionSketch != null) continue;
                 var blueprint = BoardResourceAnalysis.CreateVariantBlueprint(template, assignment.VariantId);
                 authored.Add(assignment.SegmentId, OrdinaryBoardContent.VisibleChoiceBounds(new[] { blueprint }));
                 if (selected == null)
@@ -135,6 +152,20 @@ namespace HallowBlaze.Editor.BoardAuthoring
             if (!includesSelected) throw new InvalidOperationException("The selected saved board assignment is missing from this route library.");
             var ordered = roads.SelectMany(edge => edge.Segments).Select(segment => segment.SegmentId)
                 .Distinct(StringComparer.Ordinal).Where(captured.ContainsKey).Select(id => captured[id]).ToArray();
+            if (expeditionSketch != null)
+            {
+                var missing = roads.SelectMany(edge => edge.Segments.Where(segment => !captured.ContainsKey(segment.SegmentId)).Select(segment =>
+                    expeditionSketch.Label(edge.EdgeId) + " | " + segment.SegmentId + " | " +
+                    (edge.EdgeId == RadioTowerLandmark.ArrivalEdgeId && segment.SegmentId == RadioTowerLandmark.ArrivalSegmentId ? "Built-in landmark" : "Generated"))).ToArray();
+                string summary = "Start: " + expeditionSketch.Label(world.StartNodeId) + "\nGoal: " + expeditionSketch.Label(world.GoalNodeId) +
+                    "\n" + roads.Length + " directed roads | " + ordered.Length + "/" + roads.Sum(road => road.SegmentCount) +
+                    " boards with saved assignments | " + missing.Length + " unassigned" +
+                    (store == null ? "\nNo board library selected." : "");
+                atlasHints = Array.Empty<string>();
+                return new BoardRouteTestSnapshot(worldJson, null, ordered.Select(entry => entry.Template).ToArray(),
+                    ordered.Select(entry => entry.Assignment).ToArray(), summary, expedition: true,
+                    missingAssignments: string.Join("\n", missing));
+            }
             string sourceSummary = "";
             if (selected == null)
             {
@@ -183,7 +214,9 @@ namespace HallowBlaze.Editor.BoardAuthoring
         internal string Describe(BoardTestPlaySettings settings) => preview + "\n\nSeed " + settings.Seed + " | Health " + settings.Health +
             " | Satiety " + settings.Food + " | Axe " + (settings.EquipAxe ? "Yes" : "No") + DescribePool(settings);
 
-        internal BoardAuthoringTestContext Prepare(BoardTestPlaySettings settings) => sketchPath != null
+        internal BoardAuthoringTestContext Prepare(BoardTestPlaySettings settings) => expedition
+            ? BoardAuthoringTestContext.PrepareExpedition(worldJson, templates, assignments, settings.Seed, settings.Health, settings.Food, settings.EquipAxe, BoardAuthoringTestContext.CreateSaveRootPath())
+            : sketchPath != null
             ? BoardAuthoringTestContext.PrepareSketchPath(worldJson, sketchPath, templates, assignments, settings.Seed, settings.Health, settings.Food, settings.EquipAxe, BoardAuthoringTestContext.CreateSaveRootPath(), coldFloorRoadIds)
             : poolJson == null
             ? BoardAuthoringTestContext.PrepareRoute(worldJson, edgeId, templates, assignments, settings.Seed, settings.Health, settings.Food, settings.EquipAxe, BoardAuthoringTestContext.CreateSaveRootPath(), coldFloorRoadIds)

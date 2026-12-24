@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using HallowBlaze.Core.World;
 using HallowBlaze.Core.World.Validation;
+using HallowBlaze.Presentation.Runtime;
 using UnityEditor;
 using UnityEngine;
 
@@ -48,6 +49,8 @@ namespace HallowBlaze.Editor.BoardAuthoring
         private bool panning;
         private bool diagnosticsOpen = true;
         private string error;
+        private BoardRouteTestSnapshot expeditionPreview;
+        private Vector2 expeditionScroll;
 
         [MenuItem("HallowBlaze/Authoring/Route Sketch")]
         private static void ShowWindow() => GetWindow<RouteSketchWindow>("Route Sketch").Show();
@@ -396,6 +399,10 @@ namespace HallowBlaze.Editor.BoardAuthoring
             var segment = road.Segments[segmentIndex];
             DrawLabel(segment.SegmentId);
             EditorGUILayout.LabelField(segment.GenerationConfigurationId + " / " + segment.GenerationVersion, EditorStyles.miniLabel);
+            var lessons = (EditorGUILayout.Toggle("Teach Movement Cost", (segment.Lessons & SegmentLessons.Movement) != 0) ?
+                SegmentLessons.Movement : SegmentLessons.None) |
+                (EditorGUILayout.Toggle("Teach Eating", (segment.Lessons & SegmentLessons.Food) != 0) ? SegmentLessons.Food : SegmentLessons.None);
+            if (lessons != segment.Lessons) Run(() => { sketch.SetLessons(segment.SegmentId, lessons); Changed(); });
             if (GUILayout.Button("Target in Board Editor"))
                 Run(() => BoardAuthoringWindow.OpenSketchTarget(sketch, segment.SegmentId));
             if (GUILayout.Button(new GUIContent("Remove Road", "Remove only the selected direction and its boards")))
@@ -454,14 +461,51 @@ namespace HallowBlaze.Editor.BoardAuthoring
                 if (GUILayout.Button("Choose Board Library", GUILayout.Width(150f)))
                 {
                     string folder = EditorUtility.OpenFolderPanel("Sandbox Board Library", boardLibrary ?? DialogDirectory, "");
-                    if (!string.IsNullOrEmpty(folder)) boardLibrary = folder;
+                    if (!string.IsNullOrEmpty(folder)) { boardLibrary = folder; expeditionPreview = null; }
                 }
-                if (!string.IsNullOrEmpty(boardLibrary) && GUILayout.Button("Clear", GUILayout.Width(48f))) boardLibrary = null;
+                if (!string.IsNullOrEmpty(boardLibrary) && GUILayout.Button("Clear", GUILayout.Width(48f)))
+                { boardLibrary = null; expeditionPreview = null; }
             }
+            using (new EditorGUI.DisabledScope(string.IsNullOrEmpty(boardLibrary) || string.IsNullOrEmpty(sourcePath) || dirty))
+                if (GUILayout.Button("Carry Assignments From Revision")) Run(CarryAssignments);
             pathSettings.Seed = EditorGUILayout.IntField("Seed", pathSettings.Seed);
             pathSettings.Health = EditorGUILayout.IntField("Health", pathSettings.Health);
             pathSettings.Food = EditorGUILayout.IntField("Food", pathSettings.Food);
             pathSettings.EquipAxe = EditorGUILayout.Toggle("Start With Axe", pathSettings.EquipAxe);
+            DrawExpedition();
+        }
+
+        private void DrawExpedition()
+        {
+            if (GUILayout.Button("Preview Expedition")) Run(() =>
+            {
+                expeditionPreview = null;
+                expeditionPreview = BoardRouteTestSnapshot.CaptureExpedition(sketch, boardLibrary);
+                expeditionScroll = Vector2.zero;
+            });
+            if (expeditionPreview == null) return;
+            EditorGUILayout.LabelField(expeditionPreview.Describe(pathSettings), EditorStyles.wordWrappedLabel);
+            if (!string.IsNullOrEmpty(expeditionPreview.MissingAssignments))
+            {
+                EditorGUILayout.LabelField("Segments Without Saved Assignments", EditorStyles.boldLabel);
+                using (var view = new EditorGUILayout.ScrollViewScope(expeditionScroll, GUILayout.Height(110f)))
+                {
+                    expeditionScroll = view.scrollPosition;
+                    EditorGUILayout.SelectableLabel(expeditionPreview.MissingAssignments, EditorStyles.wordWrappedLabel,
+                        GUILayout.Height(Mathf.Max(102f, EditorStyles.wordWrappedLabel.CalcHeight(
+                            new GUIContent(expeditionPreview.MissingAssignments), Mathf.Max(200f, position.width - 44f)))));
+                }
+            }
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                if (GUILayout.Button("Play Expedition")) Run(() =>
+                {
+                    if (BoardTestPlayLauncher.TryLaunchSketch(expeditionPreview, pathSettings, _ => true,
+                        UnityEditor.SceneManagement.EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo)) expeditionPreview = null;
+                    else error = BoardTestPlayLauncher.LastMessage;
+                });
+                if (GUILayout.Button("Close Preview")) expeditionPreview = null;
+            }
         }
 
         private void DrawPath(string name, List<string> path)
@@ -482,7 +526,7 @@ namespace HallowBlaze.Editor.BoardAuthoring
                     if (selected > 0) { path.Add(roads[selected - 1]); Repaint(); }
                 }
                 if (Icon("Toolbar Minus", "Remove last road", path.Count > 0)) { path.RemoveAt(path.Count - 1); Repaint(); }
-                using (new EditorGUI.DisabledScope(!measure.ReachesGoal || path.Count < 2))
+                using (new EditorGUI.DisabledScope(path.Count == 0))
                     if (GUILayout.Button("Play Path " + name, GUILayout.Width(92f))) Run(() => LaunchPath(path));
             }
             if (path.Count > 0)
@@ -495,6 +539,17 @@ namespace HallowBlaze.Editor.BoardAuthoring
         private string RoadBiomeLabel(string id) => RouteSketch.BiomeName(sketch.RoadBiome(id));
 
         private static bool SketchPlayBlocked => BoardTestPlayLauncher.HasRecovery || EditorApplication.isPlayingOrWillChangePlaymode;
+
+        private void CarryAssignments()
+        {
+            string path = EditorUtility.OpenFilePanel("Choose Earlier Route Sketch Revision", DialogDirectory, "json");
+            if (string.IsNullOrEmpty(path)) return;
+            var previous = Store(path).OpenRouteSketch(path);
+            var library = new BoardDocumentStore(boardLibrary, Path.GetDirectoryName(Application.dataPath));
+            string report = library.CarrySketchAssignments(previous, sketch, OrdinaryBoardContent.CreateAuthoringCatalog());
+            expeditionPreview = null;
+            EditorUtility.DisplayDialog("Carry Sketch Assignments", report, "OK");
+        }
 
         private void LaunchPath(List<string> path)
         {
@@ -555,6 +610,7 @@ namespace HallowBlaze.Editor.BoardAuthoring
 
         private void UpdateState(bool modified)
         {
+            expeditionPreview = null;
             serializedSketch = sketch.ToJson();
             validation = sketch.Validate();
             dirty = hasUnsavedChanges = modified;

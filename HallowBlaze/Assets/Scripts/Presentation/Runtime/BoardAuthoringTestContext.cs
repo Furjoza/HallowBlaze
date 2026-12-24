@@ -8,6 +8,7 @@ using HallowBlaze.Core.Generation.Landmarks;
 using HallowBlaze.Core.Session;
 using HallowBlaze.Core.State;
 using HallowBlaze.Core.World;
+using HallowBlaze.Core.World.Validation;
 using UnityEditor;
 using UnityEngine;
 
@@ -59,6 +60,7 @@ namespace HallowBlaze.Presentation.Runtime
             public bool Assigned;
             public string RouteEdgeId;
             public string[] SketchPath;
+            public bool Expedition;
             public string[] ColdFloorRoadIds;
             public RouteEntry[] RouteEntries;
             public string PoolJson;
@@ -143,11 +145,11 @@ namespace HallowBlaze.Presentation.Runtime
                 Template = data.PoolTemplates.Length == 0 ? null : BoardTemplateJson.ReadCompatible(data.PoolTemplates[0], OrdinaryBoardContent.CreateAuthoringCatalog());
                 return;
             }
-            if (!string.IsNullOrEmpty(data.RouteEdgeId))
+            if (data.Expedition || !string.IsNullOrEmpty(data.RouteEdgeId))
             {
-                if (data.SketchPath?.Length > 0)
+                if (data.Expedition || IsSketchPath)
                 {
-                    var path = ValidateSketchPath();
+                    var path = data.Expedition ? ValidateExpedition() : ValidateSketchPath();
                     RadioTowerLandmark.CreateToolSources(World);
                     if (path.Any(edge => edge.Segments.Any(segment => segment.GenerationConfigurationId == RadioTowerLandmark.ConfigurationId)))
                     {
@@ -332,7 +334,7 @@ namespace HallowBlaze.Presentation.Runtime
 
         /// <summary>Validates an exact, ordered path and its board sources before creating an isolated authoring run.</summary>
         /// <param name="worldJson">The detached sketch world including the explicit goal.</param>
-        /// <param name="edgeIds">At least two contiguous directed roads ending at the goal, copied before validation.</param>
+        /// <param name="edgeIds">One or more contiguous directed roads, copied before validation. The last road ends the test.</param>
         /// <param name="templateJsons">Captured shared templates in parallel with the assignments; may be empty.</param>
         /// <param name="assignmentJsons">Captured exact segment assignments on the selected path; may be empty.</param>
         /// <param name="seed">The run seed shared by every road.</param>
@@ -346,12 +348,38 @@ namespace HallowBlaze.Presentation.Runtime
         {
             if (IsRequested) throw new InvalidOperationException("An authoring launch already owns the Editor context.");
             ValidateRoot(saveRoot, false, null);
-            if (edgeIds == null || edgeIds.Length < 2 || string.IsNullOrWhiteSpace(edgeIds[0]) ||
+            if (edgeIds == null || edgeIds.Length == 0 || string.IsNullOrWhiteSpace(edgeIds[0]) ||
                 templateJsons == null || assignmentJsons == null || templateJsons.Length != assignmentJsons.Length)
-                throw new ArgumentException("A multi-road path and parallel assignment inputs are required.");
+                throw new ArgumentException("A nonempty path and parallel assignment inputs are required.");
             var data = new LaunchData
             {
                 Local = true, WorldJson = worldJson, RouteEdgeId = edgeIds[0], SketchPath = edgeIds.ToArray(), ColdFloorRoadIds = coldFloorRoadIds?.ToArray(),
+                RouteEntries = templateJsons.Select((json, index) => new RouteEntry { TemplateJson = json, AssignmentJson = assignmentJsons[index] }).ToArray(),
+                Root = Path.GetFullPath(saveRoot), Token = Guid.NewGuid().ToString("N"), RunId = "authoring-" + Guid.NewGuid().ToString("N"),
+                Seed = seed, Health = health, Food = food, EquipAxe = equipAxe
+            };
+            return Publish(new BoardAuthoringTestContext(data, null));
+        }
+
+        /// <summary>Starts an isolated sketch at its start node with free route choice and frozen exact segment assignments.</summary>
+        /// <param name="worldJson">The detached world with its start and goal nodes.</param>
+        /// <param name="templateJsons">Captured shared templates in parallel with the assignments; may be empty.</param>
+        /// <param name="assignmentJsons">Captured exact segment bindings for any road in the sketch.</param>
+        /// <param name="seed">The run seed shared by every road.</param>
+        /// <param name="health">Positive initial Health.</param>
+        /// <param name="food">Positive initial Food.</param>
+        /// <param name="equipAxe">Whether the sandbox starts with a basic axe.</param>
+        /// <param name="saveRoot">A new isolated temporary directory created only after preflight succeeds.</param>
+        public static BoardAuthoringTestContext PrepareExpedition(string worldJson, string[] templateJsons, string[] assignmentJsons,
+            int seed, int health, int food, bool equipAxe, string saveRoot)
+        {
+            if (IsRequested) throw new InvalidOperationException("An authoring launch already owns the Editor context.");
+            ValidateRoot(saveRoot, false, null);
+            if (templateJsons == null || assignmentJsons == null || templateJsons.Length != assignmentJsons.Length)
+                throw new ArgumentException("Parallel template and assignment inputs are required.");
+            var data = new LaunchData
+            {
+                Local = true, WorldJson = worldJson, Expedition = true,
                 RouteEntries = templateJsons.Select((json, index) => new RouteEntry { TemplateJson = json, AssignmentJson = assignmentJsons[index] }).ToArray(),
                 Root = Path.GetFullPath(saveRoot), Token = Guid.NewGuid().ToString("N"), RunId = "authoring-" + Guid.NewGuid().ToString("N"),
                 Seed = seed, Health = health, Food = food, EquipAxe = equipAxe
@@ -397,21 +425,28 @@ namespace HallowBlaze.Presentation.Runtime
                 if (!World.TryGetEdge(data.SketchPath[index], out var edge) ||
                     !World.TryGetNode(edge.FromNodeId, out _) || !World.TryGetNode(edge.ToNodeId, out _) ||
                     (index == 0 ? edge.EdgeId != data.RouteEdgeId : edge.FromNodeId != from) || edge.FromNodeId == World.GoalNodeId)
-                    throw new ArgumentException("Path must follow known directed roads and stop at the sketch goal.");
+                    throw new ArgumentException("Path must follow known directed roads and cannot continue past the sketch goal.");
                 path[index] = edge;
                 from = edge.ToNodeId;
             }
-            if (from != World.GoalNodeId) throw new ArgumentException("The path does not reach the sketch goal.");
             return path;
         }
 
-        private Dictionary<string, BoardAssignment> ValidateRoute(WorldEdgeDefinition[] sketchPath = null)
+        private WorldEdgeDefinition[] ValidateExpedition()
         {
-            if (!data.Local || data.RouteEntries == null || (sketchPath == null && data.RouteEntries.Length == 0) || data.Health < 1 || data.Food < 1)
+            if (!data.Local || !World.WorldDefinitionId.StartsWith("sketch.", StringComparison.Ordinal) || World.StartNodeId == World.GoalNodeId)
+                throw new ArgumentException("An expedition requires a detached sketch with a separate start and goal.");
+            var graph = WorldGraphValidator.Validate(World);
+            if (!graph.IsValid) throw new ArgumentException("Invalid expedition graph: " + graph.Diagnostics[0].Reason);
+            return World.Edges.ToArray();
+        }
+
+        private Dictionary<string, BoardAssignment> ValidateRoute(WorldEdgeDefinition[] sketchRoads = null)
+        {
+            if (!data.Local || data.RouteEntries == null || (sketchRoads == null && data.RouteEntries.Length == 0) || data.Health < 1 || data.Food < 1)
                 throw new ArgumentException("Invalid captured route inputs.");
-            WorldEdgeDefinition edge = World.Edges.SingleOrDefault(candidate => candidate.EdgeId == data.RouteEdgeId)
-                ?? throw new ArgumentException("Unknown route.");
-            var path = sketchPath ?? new[] { edge };
+            var path = sketchRoads ?? new[] { World.Edges.SingleOrDefault(candidate => candidate.EdgeId == data.RouteEdgeId)
+                ?? throw new ArgumentException("Unknown route.") };
             var edgeIds = new HashSet<string>(path.Select(candidate => candidate.EdgeId), StringComparer.Ordinal);
             var mappings = new Dictionary<string, BoardAssignment>(StringComparer.Ordinal);
             var publications = new Dictionary<(string, int), string>();
@@ -428,7 +463,7 @@ namespace HallowBlaze.Presentation.Runtime
                     throw new ArgumentException("Wrong route or duplicate segment assignment: " + mapping.SegmentId);
                 mappings.Add(mapping.SegmentId, mapping);
             }
-            if (sketchPath != null)
+            if (sketchRoads != null)
             {
                 for (int day = 0; day < path.Length; day++)
                 {
@@ -448,6 +483,7 @@ namespace HallowBlaze.Presentation.Runtime
                 }
                 return mappings;
             }
+            var edge = path[0];
             RunState run = ReadInitialRun();
             run.TryConsumeIntro(run.ActiveLeg.LegId);
             for (int index = 0; index < edge.SegmentCount; index++)
@@ -469,7 +505,7 @@ namespace HallowBlaze.Presentation.Runtime
         public bool IsSharedBoard(BoardRequest request) => poolPlan != null
             ? request?.Address?.EdgeId == data.RouteEdgeId && poolPlan.Selections.Any(selection => selection.SegmentId == request.Address.SegmentId)
             : routeAssignments != null
-            ? request?.Address != null && ExpectedEdge(request.Address.DayNumber) == request.Address.EdgeId && routeAssignments.ContainsKey(request.Address.SegmentId)
+            ? MatchesRouteAddress(request?.Address) && routeAssignments.ContainsKey(request.Address.SegmentId)
             : assignment != null && request?.Address?.SegmentId == data.SegmentId;
 
         private static BoardAuthoringTestContext Publish(BoardAuthoringTestContext candidate)
@@ -541,6 +577,12 @@ namespace HallowBlaze.Presentation.Runtime
         private RunState ReadInitialRun()
         {
             if (!data.Local) return readRun(data.RunJson);
+            if (data.Expedition)
+            {
+                var expedition = new RunState(data.RunId, data.Seed, new RunStateConfiguration(data.Health, data.Food, 0, World.StartNodeId));
+                if (data.EquipAxe) expedition.EquipTool(0, expedition.CreateToolInstance(ToolContentCatalog.Load()["axe.basic"]));
+                return expedition;
+            }
             WorldEdgeDefinition edge = World.Edges[0];
             if (!string.IsNullOrEmpty(data.RouteEdgeId)) edge = World.Edges.Single(candidate => candidate.EdgeId == data.RouteEdgeId);
             if (data.Assigned && !World.TryGetSegment(data.SegmentId, out _, out edge)) throw new ArgumentException("Unknown assigned segment.");
@@ -624,7 +666,7 @@ namespace HallowBlaze.Presentation.Runtime
         {
             if (disposed || edge == null || !World.TryGetEdge(edge.EdgeId, out var captured) || !ReferenceEquals(captured, edge) ||
                 (routeAssignments == null && poolPublication == null) ||
-                !(data.SketchPath?.Contains(edge.EdgeId, StringComparer.Ordinal) ?? edge.EdgeId == data.RouteEdgeId)) return null;
+                (!data.Expedition && (IsSketchPath ? !data.SketchPath.Contains(edge.EdgeId, StringComparer.Ordinal) : edge.EdgeId != data.RouteEdgeId))) return null;
             if (plan != null && !BoardPoolPublication.MatchesPlan(plan, poolPlan)) return null;
             if (routeResourceHints.TryGetValue(edge.EdgeId, out var hints)) return hints;
 
@@ -647,10 +689,13 @@ namespace HallowBlaze.Presentation.Runtime
         private string ExpectedEdge(int day) => data.SketchPath?.Length > 0
             ? day >= 1 && day <= data.SketchPath.Length ? data.SketchPath[day - 1] : null : data.RouteEdgeId;
 
-        /// <summary>Gets whether arrival should follow the captured sketch path instead of ending a one-road test.</summary>
+        /// <summary>Gets whether arrivals follow an explicitly selected sketch itinerary until its last road ends.</summary>
         public bool IsSketchPath => data.SketchPath?.Length > 0;
 
-        /// <summary>Returns the next exact road at a committed arrival, or null only at the captured goal.</summary>
+        /// <summary>Gets whether travel exposes all sketch route choices and ends only at the goal or death.</summary>
+        public bool IsExpedition => data.Expedition;
+
+        /// <summary>Returns the next selected road at a committed arrival, or null after the final selected road.</summary>
         public string NextSketchRoad(RunState run)
         {
             RequireActive();
@@ -663,11 +708,14 @@ namespace HallowBlaze.Presentation.Runtime
 
         private void ValidateRouteAddress(BoardAddress address)
         {
-            if (address == null || ExpectedEdge(address.DayNumber) != address.EdgeId || !World.TryGetSegment(address.SegmentId, out var segment, out var edge) ||
-                edge.EdgeId != address.EdgeId || segment.GenerationConfigurationId != address.GenerationConfigurationId ||
-                segment.GenerationVersion != address.GenerationVersion)
+            if (!MatchesRouteAddress(address))
                 throw new ArgumentException("Board address does not match the captured route publication.");
         }
+
+        private bool MatchesRouteAddress(BoardAddress address) => address != null &&
+            (data.Expedition ? address.RunId == data.RunId : ExpectedEdge(address.DayNumber) == address.EdgeId) &&
+            World.TryGetSegment(address.SegmentId, out var segment, out var edge) && edge.EdgeId == address.EdgeId &&
+            segment.GenerationConfigurationId == address.GenerationConfigurationId && segment.GenerationVersion == address.GenerationVersion;
 
         /// <summary>Marks the single expected gameplay scene reload without releasing publication or root ownership.</summary>
         public void ExpectSceneReload(string sceneName)

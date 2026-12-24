@@ -38,6 +38,158 @@ namespace HallowBlaze.Tests.EditMode
         }
 
         [Test]
+        public void SingleOpeningRoadCanLaunchBeforeTheSketchGoal()
+        {
+            var draft = NewDraft();
+            const string opening = "road.shelter-warm-up";
+            var road = draft.World.Edges.Single(edge => edge.EdgeId == opening);
+            Assert.That(draft.World.GoalNodeId, Is.Not.EqualTo(road.ToNodeId));
+
+            var snapshotType = typeof(BoardTestPlayLauncher).Assembly.GetType("HallowBlaze.Editor.BoardAuthoring.BoardRouteTestSnapshot", true);
+            var capture = snapshotType.GetMethod("CaptureSketch", BindingFlags.Static | BindingFlags.NonPublic);
+            object snapshot = capture.Invoke(null, new object[] { draft, road.FromNodeId, new[] { opening }, null });
+            var context = (BoardAuthoringTestContext)snapshotType.GetMethod("Prepare", Instance)
+                .Invoke(snapshot, new object[] { new BoardTestPlaySettings() });
+            try
+            {
+                Assert.That(context.World.GoalNodeId, Is.EqualTo(draft.World.GoalNodeId));
+                Assert.That(context.IsSketchPath, Is.True);
+                var run = context.CreateInitialRun();
+                var leg = run.ActiveLeg;
+                Assert.That(leg.EdgeId, Is.EqualTo(opening));
+                Assert.That(leg.Segments, Has.Count.EqualTo(3));
+                Assert.That(run.TryConsumeIntro(leg.LegId), Is.True);
+                for (int index = 0; index < leg.Segments.Count - 1; index++)
+                    Assert.That(run.TryAdvanceSegment(leg.LegId, run.ActiveLeg.CurrentSegment.SegmentId), Is.True);
+                Assert.That(run.TryCompleteLeg(leg.LegId, run.ActiveLeg.CurrentSegment.SegmentId), Is.True);
+                Assert.That(run.WorldNodeId, Is.EqualTo(road.ToNodeId));
+                Assert.That(context.NextSketchRoad(run), Is.Null);
+            }
+            finally
+            {
+                BoardAuthoringTestContext.Cancel();
+                Directory.Delete(context.RetainedSaveRoot, true);
+            }
+        }
+
+        [Test]
+        public void TutorialFlagsRoundTripWithoutChangingAssignmentIdentity()
+        {
+            var draft = NewDraft();
+            var segment = draft.World.Edges.SelectMany(road => road.Segments).First(candidate => candidate.Lessons == SegmentLessons.None);
+            var before = WorldDefinitionJson.Deserialize(BoardTargetJson(draft));
+            typeof(RouteSketch).GetMethod("SetLessons", Instance).Invoke(draft, new object[] { segment.SegmentId, SegmentLessons.Movement | SegmentLessons.Food });
+            store.SaveRouteSketch(draft, path);
+            var reopened = store.OpenRouteSketch(path);
+            var after = WorldDefinitionJson.Deserialize(BoardTargetJson(reopened));
+            Assert.That(after.WorldDefinitionId, Is.EqualTo(before.WorldDefinitionId));
+            Assert.That(after.TryGetSegment(segment.SegmentId, out var selected, out _), Is.True);
+            Assert.That(selected.Lessons, Is.EqualTo(SegmentLessons.Movement | SegmentLessons.Food));
+            Assert.That(after.Edges.SelectMany(road => road.Segments).Where(candidate => candidate.SegmentId != segment.SegmentId)
+                .Select(candidate => candidate.Lessons), Is.EqualTo(before.Edges.SelectMany(road => road.Segments)
+                .Where(candidate => candidate.SegmentId != segment.SegmentId).Select(candidate => candidate.Lessons)));
+        }
+
+        [Test]
+        public void CarriesExactAssignmentsToAStructuralRevisionWithoutChangingTheSource()
+        {
+            var draft = NewDraft();
+            string keptRoad = draft.Connect(draft.World.GoalNodeId, draft.AddNode(2, 8));
+            string removedRoad = draft.Connect(draft.World.GoalNodeId, draft.AddNode(3, 8));
+            store.SaveRouteSketch(draft, path);
+            var previous = store.OpenRouteSketch(path);
+            var world = WorldDefinitionJson.Deserialize(BoardTargetJson(previous));
+            var catalog = OrdinaryBoardContent.CreateAuthoringCatalog();
+            var board = BoardTemplateDocument.ReadTemplate(UnifiedBoardAuthoringTests.Minimal().ToString(), catalog);
+            Assert.That(store.Save(board, store.NamedBoardPath("Draft board")).Succeeded, Is.True);
+            var template = BoardTemplateJson.ReadCompatible(board.ToJson(), catalog);
+            string SaveBinding(string roadId)
+            {
+                var segment = world.Edges.Single(edge => edge.EdgeId == roadId).Segments[0];
+                var binding = new BoardAssignment(world, segment.SegmentId, template, "base");
+                string assignmentPath = store.NamedAssignmentPath("Draft board", binding);
+                Assert.That(store.Save(BoardTemplateDocument.ReadAssignment(binding.ToJson(), world, template), assignmentPath).Succeeded, Is.True);
+                return assignmentPath;
+            }
+            string oldPath = SaveBinding(keptRoad);
+            string original = File.ReadAllText(oldPath);
+            SaveBinding(removedRoad);
+            draft.RemoveRoad(removedRoad);
+            draft.Connect(draft.World.GoalNodeId, draft.AddNode(4, 8));
+
+            var carry = typeof(BoardDocumentStore).GetMethod("CarrySketchAssignments", Instance);
+            string Carry(BoardDocumentStore library = null) => (string)carry.Invoke(library ?? store, new object[] { previous, draft, catalog });
+            string duplicate = store.NamedBoardPath("Draft board copy");
+            File.Copy(store.NamedBoardPath("Draft board"), duplicate);
+            Assert.That(Carry(), Does.Contain("Copied: 1 | Already present: 0 | Skipped: 1").And.Contain("removed or incompatible"));
+            File.Delete(duplicate);
+            var target = WorldDefinitionJson.Deserialize(BoardTargetJson(draft));
+            var copied = store.ListBoards(target, catalog, out var errors).Single();
+            Assert.That(errors, Is.Empty);
+            Assert.That(copied.Assignment.EdgeId, Is.EqualTo(keptRoad));
+            Assert.That(copied.Assignment.VariantId, Is.EqualTo("base"));
+            Assert.That(File.ReadAllText(oldPath), Is.EqualTo(original));
+            Assert.That(Carry(), Does.Contain("Copied: 0 | Already present: 1 | Skipped: 1"));
+
+            var otherJson = UnifiedBoardAuthoringTests.Minimal();
+            otherJson["templateId"] = "draft.replacement";
+            var otherBoard = BoardTemplateDocument.ReadTemplate(otherJson.ToString(), catalog);
+            Assert.That(store.Save(otherBoard, store.NamedBoardPath("Replacement")).Succeeded, Is.True);
+            var otherTemplate = BoardTemplateJson.ReadCompatible(otherBoard.ToJson(), catalog);
+            var replacement = new BoardAssignment(target, copied.Assignment.SegmentId, otherTemplate, "base");
+            string replacementPath = store.NamedAssignmentPath("Replacement", replacement);
+            Assert.That(store.Save(BoardTemplateDocument.ReadAssignment(replacement.ToJson(), target, otherTemplate), replacementPath).Succeeded, Is.True);
+            File.Delete(copied.AssignmentPath);
+            Assert.That(Carry(), Does.Contain("Copied: 0 | Already present: 0 | Skipped: 2").And.Contain("destination already has an assignment"));
+            Assert.That(File.ReadAllText(replacementPath), Is.EqualTo(replacement.ToJson()));
+            Assert.That(File.ReadAllText(oldPath), Is.EqualTo(original));
+
+            File.Delete(replacementPath);
+            var concurrent = new BoardDocumentStore(root, ProjectRoot, writeTemporary: (temporary, bytes) =>
+            {
+                File.WriteAllBytes(temporary, bytes);
+                File.WriteAllText(copied.AssignmentPath, "concurrent author file");
+            });
+            Assert.That(Carry(concurrent), Does.Contain("Copied: 0 | Already present: 0 | Skipped: 2").And.Contain("destination already has an assignment"));
+            Assert.That(File.ReadAllText(copied.AssignmentPath), Is.EqualTo("concurrent author file"));
+            File.Delete(copied.AssignmentPath);
+
+            var concurrentReplacement = new BoardDocumentStore(root, ProjectRoot, writeTemporary: (temporary, bytes) =>
+            {
+                File.WriteAllBytes(temporary, bytes);
+                File.WriteAllText(replacementPath, replacement.ToJson());
+            });
+            Assert.That(Carry(concurrentReplacement), Does.Contain("Copied: 0 | Already present: 0 | Skipped: 2").And.Contain("destination already has an assignment"));
+            Assert.That(File.Exists(copied.AssignmentPath), Is.False);
+            Assert.That(File.ReadAllText(replacementPath), Is.EqualTo(replacement.ToJson()));
+        }
+
+        [Test]
+        public void ExpeditionPreviewListsUnassignedSegmentsAcrossTheGraph()
+        {
+            var draft = NewDraft();
+            var world = WorldDefinitionJson.Deserialize(BoardTargetJson(draft));
+            var segment = world.Edges.First().Segments[0];
+            var catalog = OrdinaryBoardContent.CreateAuthoringCatalog();
+            var document = BoardTemplateDocument.ReadTemplate(UnifiedBoardAuthoringTests.Minimal().ToString(), catalog);
+            Assert.That(store.Save(document, store.NamedBoardPath("Opening board")).Succeeded, Is.True);
+            var template = BoardTemplateJson.ReadCompatible(document.ToJson(), catalog);
+            var assignment = new BoardAssignment(world, segment.SegmentId, template, "base");
+            Assert.That(store.Save(BoardTemplateDocument.ReadAssignment(assignment.ToJson(), world, template),
+                store.NamedAssignmentPath("Opening board", assignment)).Succeeded, Is.True);
+
+            var snapshotType = typeof(BoardTestPlayLauncher).Assembly.GetType("HallowBlaze.Editor.BoardAuthoring.BoardRouteTestSnapshot", true);
+            var capture = snapshotType.GetMethod("CaptureExpedition", BindingFlags.Static | BindingFlags.NonPublic);
+            object snapshot = capture.Invoke(null, new object[] { draft, root });
+            string missing = (string)snapshotType.GetProperty("MissingAssignments", Instance).GetValue(snapshot);
+            var lines = missing.Split('\n');
+            var unassigned = world.Edges.SelectMany(road => road.Segments).Where(candidate => candidate.SegmentId != segment.SegmentId).ToArray();
+            Assert.That(lines.Select(line => line.Split('|')[1].Trim()), Is.EquivalentTo(unassigned.Select(candidate => candidate.SegmentId)));
+            Assert.That(lines.Single(line => line.Contains(RadioTowerLandmark.ArrivalSegmentId)), Does.EndWith("Built-in landmark"));
+            Assert.That(BoardAuthoringTestContext.IsRequested || BoardTestPlayLauncher.HasRecovery, Is.False);
+        }
+
+        [Test]
         public void SingleRoadSupplyUsesSavedVisibilityAndKeepsUnsupportedSegmentsUnknown()
         {
             var draft = NewDraft();
