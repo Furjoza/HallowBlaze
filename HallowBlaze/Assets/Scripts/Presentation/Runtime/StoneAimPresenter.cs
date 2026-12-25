@@ -266,7 +266,7 @@ namespace HallowBlaze.Presentation.Runtime
                 (bag != null && bag.Layout.TryGetPlacement(bagInstance, out InventoryPlacement owned) ? owned.Item.Quantity : 0);
             status.text = "Stones " + quantity + "/5   " + SelectedCell.X + "." + SelectedCell.Y + "   Range " + StoneThrowQuery.Range + "   " +
                 (bag != null ? "Finish 1 turn" : "1 turn") + "\nNoise " + StoneThrowQuery.NoiseStrength + "/" + StoneThrowQuery.NoiseLifetime + "t   -1 stone   -" +
-                runtime.Tools.ActionCosts.GetCost(runtime.RunState) + " satiety";
+                runtime.Tools.ActionCosts.GetCost(runtime.RunState) + " Food";
             confirm.interactable = Preview != null;
             ready.interactable = Preview != null;
             confirm.GetComponentInChildren<Text>().text = bag != null ? "Stage throw" : ground != null ? "Use now" : "Throw";

@@ -259,7 +259,7 @@ namespace HallowBlaze.Tests.PlayMode
         {
             if (status == null || Runtime == null) return;
             string intent = Runtime.Listeners.Single().LockedIntent?.Kind.ToString() ?? "None";
-            status.text = (finished ? Completed ? "PASSAGE COMPLETE" : "RUN ENDED" : "STONE PASSAGE") + "   Seed 511\nHealth " + health + "   Satiety " + food +
+            status.text = (finished ? Completed ? "PASSAGE COMPLETE" : "RUN ENDED" : "STONE PASSAGE") + "   Seed 511\nHealth " + health + "   Food " + food +
                 "   Stones " + Run.Inventory.Placements.Sum(placement => placement.Item.Quantity) + "   Turns " + Presenter.Coordinator.ResolutionCount + "\nListener: " + intent;
             foreach (var entry in pileViews)
             {

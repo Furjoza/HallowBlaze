@@ -46,7 +46,7 @@ namespace HallowBlaze.Tests.PlayMode
                 var picker = fixture.Presenter.InteractionDisplay;
                 Assert.That(picker.Open(), Is.True);
                 Assert.That(picker.Options.Single().EffectLabel, Is.EqualTo("Clear by hand: 3 actions left"));
-                Assert.That(picker.GetOptionLabel(0), Does.Contain("Satiety -1").And.Contain("Charge 0").And.Contain("Noise 1 / 2"));
+                Assert.That(picker.GetOptionLabel(0), Does.Contain("Food -1").And.Contain("Charge 0").And.Contain("Noise 1 / 2"));
                 Assert.That(picker.ToolOptions.Count, Is.EqualTo(axe ? 1 : 0));
                 int selected = axe ? picker.Options.Count : 0;
                 if (axe) Assert.That(picker.GetOptionLabel(selected), Does.Contain("Chop: clear obstacle").And.Not.Contain("Charge")

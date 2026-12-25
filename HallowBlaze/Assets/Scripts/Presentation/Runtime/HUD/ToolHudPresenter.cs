@@ -137,7 +137,7 @@ namespace HallowBlaze.Presentation.Runtime
             }
             backpack.interactable = inputAllowed?.Invoke() == true;
             var preview = new InventoryUiModel(run, new HallowBlaze.Core.Turns.Resolution.ActionCostPolicy()).PreviewQuick(quick?.Selection);
-            costLabel.text = preview.WouldStarve ? "WARNING: next action reaches 0 satiety" : "Next action: -" + preview.Cost + " satiety";
+            costLabel.text = preview.WouldStarve ? "WARNING: next action empties Food" : "Next action: -" + preview.Cost + " Food";
         }
 
         /// <summary>Places Left, Tool 1, Tool 2, Right in a bottom band without overlapping resource or board space.</summary>

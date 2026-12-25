@@ -405,18 +405,18 @@ namespace HallowBlaze.Tests.PlayMode
             Assert.That(TrySubmit(player, new MoveCommand(Direction.East), out Task<CommandSubmission> pending), Is.True);
             Assert.That(session.ActiveRun.Satiety, Is.EqualTo(OrdinaryBoardContent.RaspberryFoodReward));
             Assert.That(food.activeSelf, Is.True);
-            Assert.That(foodText.text, Is.EqualTo("Satiety: 1"));
+            Assert.That(foodText.text, Is.EqualTo("Food: 1"));
             while (!pending.IsCompleted)
                 yield return null;
             Assert.That(pending.Result.Status, Is.EqualTo(CommandSubmissionStatus.Presented));
             Assert.That(session.ActiveRun.Satiety, Is.EqualTo(OrdinaryBoardContent.RaspberryFoodReward));
             Assert.That(session.ActiveRun.Status, Is.EqualTo(RunStatus.Active));
             Assert.That(food.activeSelf, Is.False);
-            Assert.That(foodText.text, Is.EqualTo("Satiety: 5 +5"));
+            Assert.That(foodText.text, Is.EqualTo("Food: 5 +5"));
             Assert.That(runtime.BoardState.Count, Is.EqualTo(runtime.Views.Count - 1));
             Assert.That(TrySubmit(player, new MoveCommand(Direction.South), out Task<CommandSubmission> rejected), Is.True);
             Assert.That(rejected.Result.Status, Is.EqualTo(CommandSubmissionStatus.Rejected));
-            Assert.That(foodText.text, Is.EqualTo("Satiety: 5 +5"));
+            Assert.That(foodText.text, Is.EqualTo("Food: 5 +5"));
             session.RestoreSatiety(13);
             session.ConsumeSatiety(1);
             BoardEventPresenter presenter = GetProperty<BoardEventPresenter>(gameManager, "ActiveBoardPresenter");
@@ -428,13 +428,13 @@ namespace HallowBlaze.Tests.PlayMode
             });
             while (!replay.IsCompleted) yield return null;
             Assert.That(replay.Result, Is.Null);
-            Assert.That(foodText.text, Is.EqualTo("Satiety: 17 +13"));
+            Assert.That(foodText.text, Is.EqualTo("Food: 17 +13"));
             Assert.That(TrySubmit(player, new WaitCommand(), out Task<CommandSubmission> accepted), Is.True);
             while (!accepted.IsCompleted) yield return null;
-            Assert.That(foodText.text, Is.EqualTo("Satiety: 16"));
+            Assert.That(foodText.text, Is.EqualTo("Food: 16"));
             ((ITurnResourceGains)player).AddResourceGains(0, 5);
             presenter.SynchronizeFromState();
-            Assert.That(foodText.text, Is.EqualTo("Satiety: 16"));
+            Assert.That(foodText.text, Is.EqualTo("Food: 16"));
         }
 
         [UnityTest]
@@ -461,7 +461,7 @@ namespace HallowBlaze.Tests.PlayMode
             Assert.That(gain.Wasted, Is.EqualTo(OrdinaryBoardContent.RaspberryFoodReward));
             Assert.That(eating.Result.Result.Events.OfType<ActionCostAppliedEvent>().Single().CostAmount, Is.EqualTo(2));
             Assert.That(session.ActiveRun.Satiety, Is.EqualTo(198));
-            Assert.That(satietyText.text, Is.EqualTo("Satiety: 198"));
+            Assert.That(satietyText.text, Is.EqualTo("Food: 198"));
             Assert.That(food.activeSelf, Is.False);
             Assert.That(TrySubmit(player, new MoveCommand(Direction.South), out Task<CommandSubmission> rejected), Is.True);
             Assert.That(rejected.Result.Status, Is.EqualTo(CommandSubmissionStatus.Rejected));
@@ -469,7 +469,7 @@ namespace HallowBlaze.Tests.PlayMode
             Assert.That(TrySubmit(player, new WaitCommand(), out Task<CommandSubmission> waiting), Is.True);
             while (!waiting.IsCompleted) yield return null;
             Assert.That(session.ActiveRun.Satiety, Is.EqualTo(196));
-            Assert.That(satietyText.text, Is.EqualTo("Satiety: 196"));
+            Assert.That(satietyText.text, Is.EqualTo("Food: 196"));
             Assert.That(runtime.RunState.GetType().GetProperty("Food"), Is.Null);
         }
 
@@ -557,7 +557,7 @@ namespace HallowBlaze.Tests.PlayMode
                 Assert.That(pixels.GetPixels32().Count(pixel => pixel.r > 180 && pixel.g > 180 && pixel.b > 180), Is.GreaterThan(100));
                 File.WriteAllBytes(Path.Combine(Path.GetTempPath(), "HB-M75-gains-" + width + "x" + height + ".png"), pixels.EncodeToPNG());
                 ((ITurnResourceGains)player).ClearResourceGains();
-                Assert.That(labels[0].text, Is.EqualTo("Satiety: 173"));
+                Assert.That(labels[0].text, Is.EqualTo("Food: 173"));
                 Assert.That(labels[1].text, Is.EqualTo("Health: 88"));
             }
             finally
@@ -764,7 +764,7 @@ namespace HallowBlaze.Tests.PlayMode
                     yield return null;
                 Assert.That(pending.Result.Status, Is.EqualTo(CommandSubmissionStatus.Presented));
                 Assert.That(session.ActiveRun.Satiety, Is.EqualTo(initialSatiety + 19));
-                Assert.That(foodText.text, Is.EqualTo("Satiety: " + (initialSatiety + 19) + " +20"));
+                Assert.That(foodText.text, Is.EqualTo("Food: " + (initialSatiety + 19) + " +20"));
                 Assert.That(playerObject.transform.position, Is.EqualTo(Vector3.right));
                 Assert.That(soda.activeSelf, Is.False);
                 Assert.That(GetProperty<int>(player, "PresentedSoundCount"), Is.EqualTo(animated ? 2 : 1));

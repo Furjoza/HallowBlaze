@@ -45,7 +45,7 @@ namespace HallowBlaze.Tests.PlayMode
                 Assert.That(fixture.Runtime.BoardState.TryGetGroundTool(fixture.ToolEntityId, out GroundToolState ground), Is.True);
                 Assert.That(picker.Open(), Is.True);
                 Assert.That(picker.PickupOptions.Single().Tool, Is.SameAs(ground));
-                Assert.That(picker.GetOptionLabel(0), Does.Contain("Shovel (3 charges)").And.Contain("Satiety -1"));
+                Assert.That(picker.GetOptionLabel(0), Does.Contain("Shovel (3 charges)").And.Contain("Food -1"));
                 Assert.That(picker.Select(0), Is.True);
                 Assert.That(picker.ConfirmAsync().Result.Status, Is.EqualTo(CommandSubmissionStatus.Presented));
                 Assert.That(picker.IsReplacing, Is.False);

@@ -221,7 +221,7 @@ namespace HallowBlaze.Tests.PlayMode
             {
                 var screen = fixture.Presenter.InventoryScreen;
                 screen.TryOpen();
-                Assert.That(screen.FeedbackText, Does.Contain("0 satiety"));
+                Assert.That(screen.FeedbackText, Does.Contain("Finish empties Food"));
                 KeyboardMenuFocus focus = screen.Root.GetComponentInChildren<KeyboardMenuFocus>();
                 Assert.That(EventSystem.current.currentSelectedGameObject, Is.Not.Null);
                 focus.HandleKey(KeyCode.Tab);
@@ -230,7 +230,7 @@ namespace HallowBlaze.Tests.PlayMode
                 Button use = screen.Root.GetComponentsInChildren<Button>().Single(button => button.name == "Use");
                 ExecuteEvents.Execute(use.gameObject, new BaseEventData(EventSystem.current), ExecuteEvents.submitHandler);
                 Assert.That(fixture.Presenter.InventoryDisplay.Draft.Actions, Has.Count.EqualTo(1));
-                Assert.That(screen.FeedbackText, Does.Not.Contain("0 satiety"));
+                Assert.That(screen.FeedbackText, Does.Not.Contain("Finish empties Food"));
                 Assert.That(fixture.Run.Satiety, Is.EqualTo(1));
                 ExecuteEvents.Execute(screen.FinishButton.gameObject, new BaseEventData(EventSystem.current), ExecuteEvents.submitHandler);
                 Assert.That(screen.IsOpen, Is.False);
@@ -300,7 +300,9 @@ namespace HallowBlaze.Tests.PlayMode
                 screen.Refresh();
                 Assert.That(fixture.Presenter.PickupDisplay.ResourcesBeforeChoice.SatietyBeforeCost, Is.EqualTo(200));
                 Assert.That(fixture.Presenter.PickupDisplay.ResourcesBeforeChoice.Cost, Is.EqualTo(2));
-                Assert.That(screen.Root.GetComponentsInChildren<Text>().Any(label => label.text.Contains("Satiety +0 / wasted 5")), Is.True);
+                string resourcePreview = screen.Root.GetComponentsInChildren<Text>()
+                    .Single(label => label.text.Contains("wasted 5")).text;
+                Assert.That(resourcePreview, Does.Contain("Food +0 / wasted 5").And.Not.Contain("Satiety"));
                 Assert.That(fixture.Run.Satiety, Is.EqualTo(198));
                 CommandSubmission submission = fixture.Presenter.PickupDisplay.ConfirmAsync(GroundPickupChoice.UseNow).Result;
                 Assert.That(submission.Status, Is.EqualTo(CommandSubmissionStatus.Presented));
@@ -362,10 +364,10 @@ namespace HallowBlaze.Tests.PlayMode
                 Text error = screen.Root.GetComponentsInChildren<Text>().Single(label => label.name == "Feedback");
                 Text warning = screen.Root.GetComponentsInChildren<Text>().Single(label => label.name == "Starvation warning");
                 Assert.That(error.text, Does.Contain("Invalid placement"));
-                Assert.That(warning.text, Does.Contain("0 satiety"));
+                Assert.That(warning.text, Does.Contain("Finish empties Food"));
                 Assert.That(error.isActiveAndEnabled && warning.isActiveAndEnabled, Is.True);
                 Assert.That(screen.FinishButton.interactable, Is.True);
-                Assert.That(screen.FeedbackText, Does.Contain("Invalid placement").And.Contain("0 satiety"));
+                Assert.That(screen.FeedbackText, Does.Contain("Invalid placement").And.Contain("Finish empties Food"));
                 Assert.That(fixture.Run.Satiety, Is.EqualTo(1));
                 Assert.That(fixture.Presenter.Coordinator.ResolutionCount, Is.Zero);
             }
@@ -413,7 +415,7 @@ namespace HallowBlaze.Tests.PlayMode
                 Assert.That(cost.text, Does.Contain("WARNING"));
                 fixture.Presenter.QuickDisplay.TrySelect(InventoryLayoutEntry.LeftPocket);
                 hud.Refresh();
-                Assert.That(cost.text, Is.EqualTo("Next action: -1 satiety"));
+                Assert.That(cost.text, Is.EqualTo("Next action: -1 Food"));
                 fixture.Presenter.QuickDisplay.TrySelect(InventoryLayoutEntry.RightPocket);
                 hud.Refresh();
                 Assert.That(cost.text, Does.Contain("WARNING"));

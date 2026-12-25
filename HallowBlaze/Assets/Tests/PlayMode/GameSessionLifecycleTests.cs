@@ -465,7 +465,7 @@ namespace HallowBlaze.Tests.PlayMode
             BoardEventPresenter oldPresenter = GetProperty<BoardEventPresenter>(manager, "ActiveBoardPresenter");
             oldPresenter.SynchronizeFromState();
             int firstPlayerInstanceId = firstPlayer.GetInstanceID();
-            Assert.That(GetField<Text>(firstPlayer, "foodText").text, Is.EqualTo("Satiety: " + expectedFood));
+            Assert.That(GetField<Text>(firstPlayer, "foodText").text, Is.EqualTo("Food: " + expectedFood));
             Assert.That(GetField<Text>(firstPlayer, "healthText").text, Is.EqualTo("Health: 89"));
 
             AsyncOperation reload = SceneManager.LoadSceneAsync("Main", LoadSceneMode.Single);
@@ -488,7 +488,7 @@ namespace HallowBlaze.Tests.PlayMode
             Assert.That(oldRuntime.IsDisposed, Is.True);
             Assert.That(oldPresenter.Coordinator.CanSubmit, Is.False);
             Assert.That(GetProperty<BoardEventPresenter>(manager, "ActiveBoardPresenter").Coordinator.ResolutionCount, Is.Zero);
-            Assert.That(GetField<Text>(replacementPlayer, "foodText").text, Is.EqualTo("Satiety: " + expectedFood));
+            Assert.That(GetField<Text>(replacementPlayer, "foodText").text, Is.EqualTo("Food: " + expectedFood));
             Assert.That(GetField<Text>(replacementPlayer, "healthText").text, Is.EqualTo("Health: 89"));
             Assert.That(GetField<GameObject>(manager, "levelImage").activeSelf, Is.False,
                 "Reload of Consumed must not repeat the intro.");
@@ -2377,7 +2377,7 @@ namespace HallowBlaze.Tests.PlayMode
             session.TakeDamage(18);
 
             Component firstPlayer = CreatePlayer("M1.4 First Player", out Text firstFood, out Text firstHealth);
-            Assert.That(firstFood.text, Is.EqualTo("Satiety: 73"));
+            Assert.That(firstFood.text, Is.EqualTo("Food: 73"));
             Assert.That(firstHealth.text, Is.EqualTo("Health: 82"));
 
             ((Behaviour)firstPlayer).enabled = false;
@@ -2389,7 +2389,7 @@ namespace HallowBlaze.Tests.PlayMode
             ((Behaviour)firstPlayer).enabled = true;
             Invoke(firstPlayer, "Refresh", session.ActiveRun.Health, session.ActiveRun.Satiety);
 
-            Assert.That(firstFood.text, Is.EqualTo("Satiety: 70"));
+            Assert.That(firstFood.text, Is.EqualTo("Food: 70"));
             Assert.That(firstHealth.text, Is.EqualTo("Health: 80"));
             Assert.That(playerType.GetField("food", InstanceFlags), Is.Null);
             Assert.That(playerType.GetField("health", InstanceFlags), Is.Null);
@@ -2401,7 +2401,7 @@ namespace HallowBlaze.Tests.PlayMode
             Assert.That(GetProperty<GameSession>(manager, "Session"), Is.SameAs(session));
             Assert.That(session.ActiveRun.Satiety, Is.EqualTo(70));
             Assert.That(session.ActiveRun.Health, Is.EqualTo(80));
-            Assert.That(replacementFood.text, Is.EqualTo("Satiety: 70"));
+            Assert.That(replacementFood.text, Is.EqualTo("Food: 70"));
             Assert.That(replacementHealth.text, Is.EqualTo("Health: 80"));
 
             UnityEngine.Object.DestroyImmediate(replacement.gameObject);

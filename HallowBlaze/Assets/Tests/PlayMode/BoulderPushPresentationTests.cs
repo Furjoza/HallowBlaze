@@ -46,7 +46,7 @@ namespace HallowBlaze.Tests.PlayMode
                 var picker = fixture.Presenter.InteractionDisplay;
                 Assert.That(picker.Open(), Is.True);
                 Assert.That(picker.Options.Single().ActionId, Is.EqualTo(BoulderPushAction.ActionId));
-                Assert.That(picker.GetOptionLabel(0), Does.Contain("advance one cell").And.Contain("Satiety -1").And.Contain("Noise 4 / 2"));
+                Assert.That(picker.GetOptionLabel(0), Does.Contain("advance one cell").And.Contain("Food -1").And.Contain("Noise 4 / 2"));
                 Assert.That(picker.Select(0), Is.True);
                 var operation = picker.ConfirmAsync();
                 Assert.That(fixture.PlayerCell, Is.EqualTo(new GridPosition(2, 1)));
