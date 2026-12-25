@@ -408,7 +408,7 @@ namespace HallowBlaze.Tests.PlayMode
                         Assert.That(pending.Result.Status, Is.EqualTo(CommandSubmissionStatus.Presented));
                         int reward = foodId == OrdinaryBoardContent.BerryFoodId ? 10 : 15;
                         Assert.That(runtime.RunState.Satiety, Is.EqualTo(beforePickup + reward - 1));
-                        Assert.That(foodText.text, Is.EqualTo("Satiety: " + (beforePickup + reward - 1) + " +" + reward));
+                        Assert.That(foodText.text, Is.EqualTo("Food: " + (beforePickup + reward - 1) + " +" + reward));
                         Assert.That(itemView.activeSelf, Is.False);
                         Assert.That(runtime.BoardState.TryGetEntity(item.Id, out _), Is.False);
                         Assert.That(sinks.Events.OfType<FoodRestoredEvent>().Single().Amount, Is.EqualTo(reward));
@@ -418,7 +418,7 @@ namespace HallowBlaze.Tests.PlayMode
                         presenter.SynchronizeFromState();
                         Assert.That(runtime.RunState.Satiety, Is.EqualTo(before));
                         Assert.That(itemView.activeSelf, Is.False);
-                        Assert.That(foodText.text, Is.EqualTo("Satiety: " + before));
+                        Assert.That(foodText.text, Is.EqualTo("Food: " + before));
                         CaptureLandmark(runtime, new Vector2Int(1280, 720), prefab + "-after-" + animations, "HB-M715");
                     }
                 }
@@ -494,7 +494,7 @@ namespace HallowBlaze.Tests.PlayMode
                     }
                     Assert.That(picker.SelectedIndex, Is.GreaterThanOrEqualTo(0));
                     Assert.That(picker.Options[picker.SelectedIndex].ActionId, Is.EqualTo(FirstAidInteractionAction.ActionId));
-                    Assert.That(picker.GetOptionLabel(picker.SelectedIndex), Does.Contain("Health").And.Contain("Satiety -1").And.Contain("Noise 4"));
+                    Assert.That(picker.GetOptionLabel(picker.SelectedIndex), Does.Contain("Health").And.Contain("Food -1").And.Contain("Noise 4"));
                     Assert.That(runtime.RunState.Health, Is.EqualTo(95));
                     player.GetComponent<Animator>().Update(0f);
                     CaptureLandmark(runtime, new Vector2Int(1280, 720), "aid-before-" + animations, "HB-M716");

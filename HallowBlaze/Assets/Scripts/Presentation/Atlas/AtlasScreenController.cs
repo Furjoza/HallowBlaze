@@ -1220,7 +1220,7 @@ namespace HallowBlaze.Presentation.Atlas
                     run.InventoryContent.Items.TryGetDefinition(placement.Item.DefinitionId, out ItemDefinition item)) used += item.Width * item.Height;
             int cost = new HallowBlaze.Core.Turns.Resolution.ActionCostPolicy().GetCost(run);
             string text = "\n\nCURRENT RUN\nHealth " + run.Health + "/" + run.ResourceRules.MaximumHealth +
-                "\nSatiety " + run.Satiety + "/" + run.ResourceRules.MaximumSatiety + " / action cost " + cost +
+                "\nFood " + run.Satiety + "/" + run.ResourceRules.MaximumSatiety + " / action cost " + cost +
                 "\nBag: " + (9 - used) + "/9 free cells" +
                 "\nLeft: " + InventoryScreenPresenter.ItemName(run.Inventory.GetPocketItem(InventoryContainer.LeftPocket)?.DefinitionId) +
                 "\nRight: " + InventoryScreenPresenter.ItemName(run.Inventory.GetPocketItem(InventoryContainer.RightPocket)?.DefinitionId);
@@ -1233,7 +1233,7 @@ namespace HallowBlaze.Presentation.Atlas
                 text += "\nTool " + (index + 1) + ": " + (slot.IsEmpty ? "Empty" : (definition?.DisplayName ?? "Unknown tool") +
                     (definition?.IsReusable == true ? "" : " / " + slot.RemainingUses + " charges"));
             }
-            if (run.Satiety <= cost) text += "\nWARNING: next action without food reaches 0 satiety";
+            if (run.Satiety <= cost) text += "\nWARNING: next action empties Food";
             return text;
         }
 
@@ -1246,7 +1246,7 @@ namespace HallowBlaze.Presentation.Atlas
                 if (placement.Container == InventoryContainer.MainGrid && run.InventoryContent.Items.TryGetDefinition(placement.Item.DefinitionId, out ItemDefinition item))
                     used += item.Width * item.Height;
             int cost = new HallowBlaze.Core.Turns.Resolution.ActionCostPolicy().GetCost(run);
-            string text = "Health " + run.Health + "/" + run.ResourceRules.MaximumHealth + "   Satiety " + run.Satiety + "/" + run.ResourceRules.MaximumSatiety +
+            string text = "Health " + run.Health + "/" + run.ResourceRules.MaximumHealth + "   Food " + run.Satiety + "/" + run.ResourceRules.MaximumSatiety +
                 "   Cost " + cost + "\nBag " + (9 - used) + "/9 free   L: " + InventoryScreenPresenter.ItemName(run.Inventory.GetPocketItem(InventoryContainer.LeftPocket)?.DefinitionId) +
                 "   R: " + InventoryScreenPresenter.ItemName(run.Inventory.GetPocketItem(InventoryContainer.RightPocket)?.DefinitionId);
             var catalog = ToolContentCatalog.Load();
@@ -1258,7 +1258,7 @@ namespace HallowBlaze.Presentation.Atlas
                 text += (index == 0 ? "" : "   ") + "Tool " + (index + 1) + ": " + (slot.IsEmpty ? "Empty" :
                     (definition?.DisplayName ?? "Unknown") + (definition?.IsReusable == true ? "" : " " + slot.RemainingUses));
             }
-            return text + (run.Satiety <= cost ? "\nWARNING: next action without food reaches 0 satiety" : "");
+            return text + (run.Satiety <= cost ? "\nWARNING: next action empties Food" : "");
         }
 
         private void ClearFactRows()

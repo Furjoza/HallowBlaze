@@ -79,7 +79,7 @@ namespace HallowBlaze.Tests.PlayMode
             Assert.That(details, Does.Contain("Length: ").And.Contain(" boards").And.Contain("Resource observations: Unrecorded")
                 .And.Contain("Supply hints (published route)").And.Contain("Food - Medium")
                 .And.Contain("Medicine - Low").And.Contain("Stones - Low")
-                .And.Contain("Fixed sources: Unknown").And.Contain("Satiety 1/200").And.Contain("Bag: 8/9 free cells")
+                .And.Contain("Fixed sources: Unknown").And.Contain("Food 1/200").And.Contain("Bag: 8/9 free cells")
                 .And.Contain("Left: Raspberries").And.Contain("Tool 1: Shovel / 3 charges").And.Contain("WARNING:"));
             Assert.That(HallowBlaze.Core.Persistence.PersistenceJsonSerializer.SerializeRun(run), Is.EqualTo(before));
 

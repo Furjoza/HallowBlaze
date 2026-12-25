@@ -784,7 +784,7 @@ namespace HallowBlaze.Tests.PlayMode
             Assert.That(picker.Open(), Is.True);
             int toolIndex = picker.Options.Count;
             Assert.That(picker.ToolOptions.Count, Is.EqualTo(1));
-            Assert.That(picker.GetOptionLabel(toolIndex), Does.Contain("Tool 2: Move target").And.Contain("Satiety -2")
+            Assert.That(picker.GetOptionLabel(toolIndex), Does.Contain("Tool 2: Move target").And.Contain("Food -2")
                 .And.Contain("Charge -1 (3 left)").And.Contain("Noise 3 / 2 turns").And.Contain("1 turn"));
             Assert.That(picker.Select(toolIndex), Is.True);
             picker.Cancel();

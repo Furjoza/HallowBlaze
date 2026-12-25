@@ -1077,9 +1077,9 @@ public class GameManager : MonoBehaviour, IBoardOutcomeSink
             (boardScript.groundFoodTiles ?? Array.Empty<GameObject>()).Select(prefab => prefab?.GetComponentInChildren<SpriteRenderer>()?.sprite)
                 .FirstOrDefault(sprite => sprite != null);
         string id = movement ? MovementCardId : FoodCardId;
-        tutorialCard = TutorialCardView.Open(transform, movement ? "Moving costs satiety" : "Food restores satiety",
-            movement ? "Each step uses some satiety. At zero satiety, you starve." :
-                "Eat food to regain satiety. You can eat it now or carry it for later.",
+        tutorialCard = TutorialCardView.Open(transform, movement ? "Moving costs Food" : "Food keeps you moving",
+            movement ? "Each step uses some food. At zero Food, you starve." :
+                "Food keeps you going. Eat it to restore your supply, or carry it for later.",
             movement ? "Tutorial/Movement" : "Tutorial/Food", fallback, levelText != null ? levelText.font : null,
             () => DismissTutorialCard(id));
         UpdatePresentationBlocks();

@@ -212,7 +212,7 @@ namespace HallowBlaze.Editor.BoardAuthoring
         private static string GenerationLabel(RouteSegmentDefinition segment) => segment.GenerationConfigurationId + "/" + segment.GenerationVersion;
 
         internal string Describe(BoardTestPlaySettings settings) => preview + "\n\nSeed " + settings.Seed + " | Health " + settings.Health +
-            " | Satiety " + settings.Food + " | Axe " + (settings.EquipAxe ? "Yes" : "No") + DescribePool(settings);
+            " | Food " + settings.Food + " | Axe " + (settings.EquipAxe ? "Yes" : "No") + DescribePool(settings);
 
         internal BoardAuthoringTestContext Prepare(BoardTestPlaySettings settings) => expedition
             ? BoardAuthoringTestContext.PrepareExpedition(worldJson, templates, assignments, settings.Seed, settings.Health, settings.Food, settings.EquipAxe, BoardAuthoringTestContext.CreateSaveRootPath())

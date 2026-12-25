@@ -32,7 +32,7 @@ namespace HallowBlaze.Core.Turns.Resolution
         /// <inheritdoc />
         public string DescribeEffect(BoardState board, BoardEntityState target) =>
             (useShovel ? "Unearth cache: 1 action" : "Uncover by hand: " + (rules.CacheWork - board.GetCacheWork(target.Id)) + " actions left") +
-            "; " + rules.RewardDefinition.ContentId + " Satiety +" + rules.RewardDefinition.AutomaticFoodReward;
+            "; " + rules.RewardDefinition.ContentId + " Food +" + rules.RewardDefinition.AutomaticFoodReward;
         /// <inheritdoc />
         public InteractionAvailability Evaluate(BoardState board, RunState run, BoardEntityState player, BoardEntityState target)
         {

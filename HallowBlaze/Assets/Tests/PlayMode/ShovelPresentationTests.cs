@@ -46,7 +46,7 @@ namespace HallowBlaze.Tests.PlayMode
                 Assert.That(fixture.Labels, Does.Contain("CACHE 0/3"));
                 Assert.That(picker.Open(), Is.True);
                 Assert.That(picker.Options.Single().ActionId, Is.EqualTo("uncover"));
-                Assert.That(picker.GetOptionLabel(0), Does.Contain("3 actions left").And.Contain("Satiety -1").And.Contain("Charge 0"));
+                Assert.That(picker.GetOptionLabel(0), Does.Contain("3 actions left").And.Contain("Food -1").And.Contain("Charge 0"));
                 picker.Cancel();
                 Assert.That(fixture.Run.Satiety, Is.EqualTo(20));
                 Assert.That(fixture.Runtime.BoardState.GetCacheWork(fixture.CacheId), Is.Zero);

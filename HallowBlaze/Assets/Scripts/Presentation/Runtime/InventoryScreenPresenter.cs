@@ -227,11 +227,11 @@ namespace HallowBlaze.Presentation.Runtime
             int cost = runtime.Tools.ActionCosts.GetCost(runtime.RunState);
             var preview = presenter.InventoryDisplay.Preview;
             summary.text = pickupMode ? "Health " + runtime.RunState.Health + "/" + runtime.RunState.ResourceRules.MaximumHealth +
-                "    Satiety " + runtime.RunState.Satiety + "/" + runtime.RunState.ResourceRules.MaximumSatiety + "    Cost " + cost :
-                "Health " + runtime.RunState.Health + " > " + preview.Health + "    Satiety " + runtime.RunState.Satiety + " > " + preview.Satiety +
-                "\nWasted: health " + preview.HealthWaste + ", satiety " + preview.SatietyWaste;
-            finishLabel.text = "Finish: 1 turn / -" + cost + " satiety";
-            actionCount.text = pickupMode ? "1 turn / -" + cost + " satiety" : "ACTIONS " + presenter.InventoryDisplay.Draft.Actions.Count + "/2";
+                "    Food " + runtime.RunState.Satiety + "/" + runtime.RunState.ResourceRules.MaximumSatiety + "    Cost " + cost :
+                "Health " + runtime.RunState.Health + " > " + preview.Health + "    Food " + runtime.RunState.Satiety + " > " + preview.Satiety +
+                "\nWasted: health " + preview.HealthWaste + ", Food " + preview.SatietyWaste;
+            finishLabel.text = "Finish: 1 turn / -" + cost + " Food";
+            actionCount.text = pickupMode ? "1 turn / -" + cost + " Food" : "ACTIONS " + presenter.InventoryDisplay.Draft.Actions.Count + "/2";
             bagActions.SetActive(!pickupMode); pickupActions.SetActive(pickupMode);
             finish.gameObject.SetActive(!pickupMode);
             bool editable = CanEdit();
@@ -390,7 +390,7 @@ namespace HallowBlaze.Presentation.Runtime
             clear = Command("X", bagActions.transform, () => { selected = pendingDiscard = null; error = null; Refresh(); });
             feedback = Label("Feedback", panel, 14);
             starvationWarning = Label("Starvation warning", panel, 14);
-            starvationWarning.text = "WARNING: Finish reaches 0 satiety";
+            starvationWarning.text = "WARNING: Finish empties Food";
             starvationWarning.color = ErrorColor;
             storeTarget = Label("Committed Store target", panel, 14);
             confirmDiscard = Command("Discard permanently", panel, () => ConfirmDiscard(true));
@@ -508,7 +508,7 @@ namespace HallowBlaze.Presentation.Runtime
                     presenter.InventoryDisplay.IsOpen ? presenter.InventoryDisplay.Preview : null;
                 var gain = new ResourceGain(health ? projected?.Health ?? runtime.RunState.Health : projected?.SatietyBeforeCost ?? runtime.RunState.Satiety, effect.Amount,
                     health ? runtime.RunState.ResourceRules.MaximumHealth : runtime.RunState.ResourceRules.MaximumSatiety);
-                text += "\n" + effect.Resource + " +" + gain.Applied + " / wasted " + gain.Wasted;
+                text += "\n" + (health ? "Health" : "Food") + " +" + gain.Applied + " / wasted " + gain.Wasted;
             }
             return text;
         }

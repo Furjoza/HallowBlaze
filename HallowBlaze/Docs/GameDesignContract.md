@@ -2003,7 +2003,7 @@ The small grid makes packing a readable resource decision without turning the ga
 
 #### Decision
 
-- M9 replaces the player-facing `Food` concept with `Satiety` as the single runtime resource.
+- M9 uses `Satiety` as the single runtime resource, displayed to players as `Food`.
 - Health is clamped to `0..100` and can never be healed above `100`.
 - Satiety is clamped to `0..200` and starts at `100` in the initial M9 balance configuration.
 - Every accepted board command, including `Move`, `Wait`, interaction, tool use, and inventory management, pays the resource cost. Rejected commands remain free.
