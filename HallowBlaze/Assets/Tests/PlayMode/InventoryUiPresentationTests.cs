@@ -1,5 +1,6 @@
 using HallowBlaze.Core.State;
 using HallowBlaze.Core.Board.Primitives;
+using HallowBlaze.Core.Board.State;
 using HallowBlaze.Core.Session;
 using HallowBlaze.Core.Turns.Contracts;
 using HallowBlaze.Core.Turns.Resolution;
@@ -289,17 +290,28 @@ namespace HallowBlaze.Tests.PlayMode
         }
 
         /// <summary>Ground UseNow gain/waste starts after the frozen quick effect and agrees with accepted resolver events.</summary>
-        [Test]
-        public void PickupCapPreviewIncludesTheFrozenQuickItem()
+        [TestCase(false, 2)]
+        [TestCase(true, 4)]
+        public void PickupCapPreviewIncludesTheFrozenQuickItem(bool desert, int cost)
         {
             using (var fixture = new Fixture(satiety: 198, ground: true))
             {
+                if (desert)
+                {
+                    var destination = new GridPosition(1, 0);
+                    BoardState board = fixture.Runtime.BoardState;
+                    Assert.That(board.TryGetEntity(BoardLayer.Terrain, destination, out BoardEntityState floor), Is.True);
+                    Assert.That(board.TryRemove(floor.Id), Is.True);
+                    Assert.That(board.TryAdd(new BoardEntityState(floor.Id, new BoardEntityDefinition(BoardLayer.Terrain,
+                        floor.Definition.Kind, "ordinary.floor.sand", floor.Definition.Traits), destination)), Is.True);
+                }
                 var screen = fixture.Presenter.InventoryScreen;
                 Assert.That(screen.HandleKey(PcInputBindings.LeftPocket), Is.True);
                 fixture.Presenter.SubmitAsync(new MoveCommand(Direction.East)).GetAwaiter().GetResult();
                 screen.Refresh();
                 Assert.That(fixture.Presenter.PickupDisplay.ResourcesBeforeChoice.SatietyBeforeCost, Is.EqualTo(200));
-                Assert.That(fixture.Presenter.PickupDisplay.ResourcesBeforeChoice.Cost, Is.EqualTo(2));
+                Assert.That(fixture.Presenter.PickupDisplay.ResourcesBeforeChoice.Cost, Is.EqualTo(cost));
+                Assert.That(screen.Root.GetComponentsInChildren<Text>().Any(label => label.text == "1 turn / -" + cost + " Food"), Is.True);
                 string resourcePreview = screen.Root.GetComponentsInChildren<Text>()
                     .Single(label => label.text.Contains("wasted 5")).text;
                 Assert.That(resourcePreview, Does.Contain("Food +0 / wasted 5").And.Not.Contain("Satiety"));
@@ -312,7 +324,8 @@ namespace HallowBlaze.Tests.PlayMode
                 Assert.That(quick.Wasted, Is.EqualTo(3));
                 Assert.That(ground.Applied, Is.Zero);
                 Assert.That(ground.Wasted, Is.EqualTo(5));
-                Assert.That(fixture.Run.Satiety, Is.EqualTo(198));
+                Assert.That(submission.Result.Events.OfType<ActionCostAppliedEvent>().Single().CostAmount, Is.EqualTo(cost));
+                Assert.That(fixture.Run.Satiety, Is.EqualTo(200 - cost));
             }
         }
 

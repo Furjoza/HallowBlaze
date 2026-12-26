@@ -405,7 +405,9 @@ namespace HallowBlaze.Presentation.Runtime.Interaction
             {
                 InteractionOption interaction = Options[index];
                 if (interaction.EffectLabel == null) return ActionLabel(interaction.ActionId) + target;
-                return interaction.EffectLabel + target + "\n1 turn; Food -" + runtime.Tools.ActionCosts.GetCost(runtime.RunState) +
+                int cost = ActionCostPolicy.GetInteractionCost(runtime.Tools.ActionCosts.GetCost(runtime.RunState),
+                    runtime.BoardState, interaction.ActionId, interaction.TargetPosition);
+                return interaction.EffectLabel + target + "\n1 turn; Food -" + cost +
                     "; Charge 0; Noise " + interaction.NoiseStrength + " / " + interaction.NoiseLifetimeTurns + " turns";
             }
             if (index >= Options.Count + ToolOptions.Count)

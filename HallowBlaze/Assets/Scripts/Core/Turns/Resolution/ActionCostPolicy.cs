@@ -1,4 +1,6 @@
 using System;
+using HallowBlaze.Core.Board.Primitives;
+using HallowBlaze.Core.Board.State;
 using HallowBlaze.Core.State;
 
 namespace HallowBlaze.Core.Turns.Resolution
@@ -27,5 +29,14 @@ namespace HallowBlaze.Core.Turns.Resolution
             if (run == null) throw new ArgumentNullException(nameof(run));
             return fixedCost ?? run.ResourceRules.SelectActionCost(run.Satiety);
         }
+
+        internal static int GetMovementCost(int baseCost, BoardEntityState destinationTerrain) =>
+            destinationTerrain.Definition.ContentId == "ordinary.floor.sand"
+                ? (int)Math.Min(int.MaxValue, 2L * baseCost) : baseCost;
+
+        /// <summary>Applies the entered terrain cost when a boulder push advances the player into the target cell.</summary>
+        public static int GetInteractionCost(int baseCost, BoardState board, string actionId, GridPosition targetPosition) =>
+            actionId == BoulderPushAction.ActionId && board.TryGetEntity(BoardLayer.Terrain, targetPosition, out BoardEntityState terrain)
+                ? GetMovementCost(baseCost, terrain) : baseCost;
     }
 }

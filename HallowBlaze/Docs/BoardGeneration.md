@@ -1303,11 +1303,11 @@ assignments, generation, or pool choices. For custom art, import sprites at Reso
 
 | Shared-board element | What to account for when placing it |
 | --- | --- |
-| Snow, Desert, Swamp, Asphalt | Walkable floors with the same movement cost. Stepping onto Snow increases footstep noise range by one; the other painted floors do not. |
+| Snow, Desert, Swamp, Asphalt | Each step takes one turn. Stepping onto Desert doubles the normal Food cost. Stepping onto Snow increases footstep noise range by one; the other painted floors do not. |
 | Shambler and Listener | The Listener reacts to noise. The bounded solver does not model its behavior; a direct replay can still prove an exit. |
 | Ground Stone | A finite pickup. Do not count the same spawn as both starting inventory and board supply. |
 | Blueberries, raspberries, carrot | Visible Food pickups worth 10, 5, and 15 Food respectively. Placed supply is not guaranteed collection. |
-| Shovel, Buried cache, Diggable ground | The shovel must be picked up and has finite charges. A cache is hidden until excavated. Diggable ground is walkable and digging can create a temporary pit. Cache rewards are conditional, not starting Food. |
+| Shovel, Buried cache, Diggable ground | The shovel must be picked up and has finite charges. It cannot dig on Asphalt; a blocked attempt spends no turn, Food, or charge. A cache is hidden until excavated. Diggable ground is walkable and digging can create a temporary pit. Cache rewards are conditional, not starting Food. |
 | Exit | Check that at least one exit can actually be reached with the chosen starting resources. A mandatory exit cannot depend on a randomly found tool. |
 
 `Check board` evaluates the selected variant with its current starting settings. An exit
@@ -1400,8 +1400,8 @@ and resolve the board edits before continuing.
   cold segment. Verify that `Play route` is enabled without saving a new assignment.
 3. **Assigned variant and one road.** With the exact saved assignment open, use
   `Play selected variant`. Expect the ordinary floor to be snowy and the Desert tile to
-  remain orange. Walk on both: they are still ordinary walkable terrain and do not impose an
-  extra action or movement penalty. The snowy step has a one-cell larger noise budget than
+  remain orange. Walk on both: each step takes one turn. The Desert step spends twice its
+  normal Food cost. The snowy step has a one-cell larger noise budget than
   the Desert step. Use `Stop local test`, then use `Play route` from the saved
   assigned board. Check that the preview names the exact template/version and variant for
   the first board and `Generated` for the second. Start, exit the first board, and check

@@ -1124,7 +1124,9 @@ Plate/gate state is board-local and adds no save fields or mid-board persistence
 
 Pierwszy vertical slice posiada dwa biomy różniące się regułą, nie tylko grafiką. Kierunek północny prowadzi do chłodniejszego środowiska. Pogoda może zmieniać warunki bieżącego runu. Pełne pory roku nie należą do MVP.
 
-**Accepted (2026-12-10):** An accepted player step onto snow increases its movement-noise propagation budget by one (normally 2 to 3). The destination determines the bonus. Sound follows the existing walkable propagation paths; walls, lifetime, turn cost, Satiety cost, and other noise sources are unchanged. Forest uses the ordinary footstep budget on non-snow terrain. A painted Snow tile and ordinary floor covered by a Cold zone road use the same rule; other explicit floor types and legacy landmark layouts are not converted. Snow remains the only approved new biome mechanic. Other proposed rules remain hypotheses; seasons are deferred.
+**Accepted (2026-12-10):** An accepted player step onto snow increases its movement-noise propagation budget by one (normally 2 to 3). The destination determines the bonus. Sound follows the existing walkable propagation paths; walls, lifetime, turn cost, Satiety cost, and other noise sources are unchanged. Forest uses the ordinary footstep budget on non-snow terrain. A painted Snow tile and ordinary floor covered by a Cold zone road use the same rule; other explicit floor types and legacy landmark layouts are not converted.
+
+**Accepted (2026-12-26):** Each accepted step onto a painted Desert tile costs twice the normal pre-command Satiety cost, including steps that resolve a ground pickup. Waiting and other stationary actions keep their normal cost. A shovel cannot unearth a cache or dig a pit on a painted Asphalt tile. A blocked attempt spends no turn, Satiety, or charge; hand excavation remains unchanged. Other proposed rules remain hypotheses; seasons are deferred.
 
 ### Rationale — dlaczego
 
@@ -1152,7 +1154,7 @@ Each segment resolves content and presentation against its route's biome and its
 generation configuration. Do not infer the biome from the destination node or a route name.
 Cross-biome routes require separately specified transition rules; they are not introduced by
 the initial assignment tool. This hierarchy does not remove the accepted requirement for
-mechanically distinct slice biomes; the accepted snow rule is specified above. The current
+mechanically distinct slice biomes; the accepted terrain rules are specified above. The current
 prototype catalog remains supported until M8.2 supplies explicit biome definitions. No new
 biome assets, terrain mechanics or campaign content are implemented by this documentation change.
 

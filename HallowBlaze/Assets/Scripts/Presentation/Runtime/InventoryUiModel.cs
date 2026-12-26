@@ -52,7 +52,9 @@ namespace HallowBlaze.Presentation.Runtime
         }
 
         /// <summary>Projects the exact frozen quick effect before an incoming pickup effect, retaining the original action cost.</summary>
-        public InventoryResourcePreview PreviewQuick(QuickPocketOption quick)
+        public InventoryResourcePreview PreviewQuick(QuickPocketOption quick) => PreviewQuick(quick, null);
+
+        internal InventoryResourcePreview PreviewQuick(QuickPocketOption quick, int? selectedCost)
         {
             int health = run.Health, satiety = run.Satiety;
             long healthWaste = 0, satietyWaste = 0;
@@ -64,7 +66,7 @@ namespace HallowBlaze.Presentation.Runtime
                 if (heals) { health += gain.Applied; healthWaste = gain.Wasted; }
                 else { satiety += gain.Applied; satietyWaste = gain.Wasted; }
             }
-            int cost = costs.GetCost(run);
+            int cost = selectedCost ?? costs.GetCost(run);
             return new InventoryResourcePreview(health, Math.Max(0, satiety - cost), cost, healthWaste, satietyWaste, satiety);
         }
     }

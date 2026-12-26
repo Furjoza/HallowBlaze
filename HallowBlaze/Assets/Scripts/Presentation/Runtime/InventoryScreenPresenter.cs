@@ -224,7 +224,7 @@ namespace HallowBlaze.Presentation.Runtime
             if (observedRevision != (pickupMode ? presenter.PickupDisplay.Option.Revision : presenter.InventoryDisplay.Draft.ExpectedRevision))
             { selected = pendingDiscard = null; observedRevision = pickupMode ? presenter.PickupDisplay.Option.Revision : presenter.InventoryDisplay.Draft.ExpectedRevision; }
             title.text = pickupMode ? "GROUND ITEM" : "BACKPACK";
-            int cost = runtime.Tools.ActionCosts.GetCost(runtime.RunState);
+            int cost = pickupMode ? presenter.PickupDisplay.Option.SatietyCost : runtime.Tools.ActionCosts.GetCost(runtime.RunState);
             var preview = presenter.InventoryDisplay.Preview;
             summary.text = pickupMode ? "Health " + runtime.RunState.Health + "/" + runtime.RunState.ResourceRules.MaximumHealth +
                 "    Food " + runtime.RunState.Satiety + "/" + runtime.RunState.ResourceRules.MaximumSatiety + "    Cost " + cost :
