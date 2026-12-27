@@ -161,6 +161,7 @@ namespace HallowBlaze.Core.Turns.Resolution
             if (boardState.TryGetEntity(BoardLayer.Actor, destination, out _))
                 return new RejectedTurnResult(CommandRejectionCode.Blocked);
 
+            int movementCost = ActionCostPolicy.GetMovementCost(selectedCost, terrain);
             var events = new List<GameEvent>();
             ApplyQuick(boardState, runState, player.Id, quick, events);
             if (!boardState.TryMove(player.Id, destination))
@@ -170,7 +171,7 @@ namespace HallowBlaze.Core.Turns.Resolution
             if (pickupPlan?.Landing != null && (noiseProfile?.MovementStrength ?? 0) > 0)
                 events.Add(new NoiseEvent(EmitFootstep(boardState, player.Id, terrain)));
             if (pickup != null) ApplyPickup(boardState, runState, player.Id, pickup, pickupPlan, events, quick != null);
-            ApplyCost(runState, player.Id, events, selectedCost, satietyAtStart);
+            ApplyCost(runState, player.Id, events, movementCost, satietyAtStart);
             if (runState.Satiety == 0)
             {
                 events.Add(new PlayerStarvedEvent(player.Id));
@@ -210,12 +211,13 @@ namespace HallowBlaze.Core.Turns.Resolution
                 return new RejectedTurnResult(reason);
             }
 
+            int interactionCost = ActionCostPolicy.GetInteractionCost(selectedCost, boardState, action.Id, target.Position);
             var events = new List<GameEvent>();
             ApplyQuick(boardState, runState, player.Id, quick, events);
             events.Add(new InteractionPerformedEvent(player.Id, target.Id));
             action.Apply(boardState, runState, player, target, events);
             PlateGateEventRecorder.Append(boardState, events);
-            ApplyCost(runState, player.Id, events, selectedCost, satietyAtStart);
+            ApplyCost(runState, player.Id, events, interactionCost, satietyAtStart);
             var consequences = action as IInteractionConsequences;
             int strength = consequences?.NoiseStrength ?? noiseProfile?.InteractionStrength ?? 0;
             if (strength > 0)

@@ -39,6 +39,7 @@ namespace HallowBlaze.Core.Turns.Resolution
             if (!Supports(target) || board.HasRevealedCache(target.Id)) return InteractionAvailability.InvalidTarget;
             if (!board.TryGetEntity(BoardLayer.Terrain, target.Position, out BoardEntityState terrain) ||
                 !terrain.Definition.Traits.IsWalkable || terrain.Definition.Traits.IsExit ||
+                useShovel && terrain.Definition.ContentId == "ordinary.floor.asphalt" ||
                 board.TryGetEntity(BoardLayer.Obstacle, target.Position, out _) || board.TryGetPit(target.Position, out _) ||
                 board.TryGetEntity(BoardLayer.Actor, target.Position, out BoardEntityState actor) && !actor.Id.Equals(player.Id))
                 return InteractionAvailability.Blocked;
@@ -85,7 +86,8 @@ namespace HallowBlaze.Core.Turns.Resolution
             " turns; Shambler waits until expiry";
         /// <inheritdoc />
         public InteractionAvailability Evaluate(BoardState board, RunState run, BoardEntityState player, BoardEntityState target)
-            => Supports(target) && board.CanCreatePit(target.Id) ? InteractionAvailability.Available : InteractionAvailability.Blocked;
+            => Supports(target) && target.Definition.ContentId != "ordinary.floor.asphalt" && board.CanCreatePit(target.Id)
+                ? InteractionAvailability.Available : InteractionAvailability.Blocked;
         /// <inheritdoc />
         public void Apply(BoardState board, RunState run, BoardEntityState player, BoardEntityState target, ICollection<GameEvent> events)
         {

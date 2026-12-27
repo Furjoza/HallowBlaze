@@ -18,25 +18,53 @@ namespace HallowBlaze.Tests.EditMode
         private static readonly EntityId PlayerId = new EntityId(1);
         private static readonly GridPosition Start = new GridPosition(1, 1);
 
-        [Test]
-        public void EatingAcrossThresholdKeepsSelectedCostAndNextTurnSamplesTheNewTier()
+        [TestCase("ground", 1)]
+        [TestCase("ordinary.floor.sand", 2)]
+        public void EatingAcrossThresholdKeepsSelectedCostAndNextTurnSamplesTheNewTier(string terrain, int stepCost)
         {
             BoardState board = CreateBoardWithPlayer();
             GridPosition destination = Start.Move(Direction.East);
-            AddTerrain(board, new EntityId(101), destination, isWalkable: true);
+            AddTerrain(board, new EntityId(101), destination, isWalkable: true, contentId: terrain);
             AddEntity(board, new EntityId(2), BoardLayer.Item, EntityKind.Item, "food", destination,
                 BoardEntityTraits.Default, automaticFoodReward: 50);
             RunState run = CreateRun(food: 100);
             TurnResolver resolver = new TurnResolver();
-            TurnResult eating = resolver.Resolve(board, run, PlayerId,
-                GroundPickupTests.ChooseUse(board, run, PlayerId, new MoveCommand(Direction.East)));
-            Assert.That(run.Satiety, Is.EqualTo(149));
-            Assert.That(eating.Events.OfType<ActionCostAppliedEvent>().Single().CostAmount, Is.EqualTo(1));
+            var move = new MoveCommand(Direction.East);
+            GroundPickupCommand pickup = GroundPickupTests.ChooseUse(board, run, PlayerId, move);
+            Assert.That(new GroundPickupQuery().GetOption(board, run, PlayerId, move).SatietyCost, Is.EqualTo(stepCost));
+            TurnResult eating = resolver.Resolve(board, run, PlayerId, pickup);
+            Assert.That(run.Satiety, Is.EqualTo(150 - stepCost));
+            Assert.That(eating.Events.OfType<ActionCostAppliedEvent>().Single().CostAmount, Is.EqualTo(stepCost));
             Assert.That(eating.Events.OfType<ActionCostAppliedEvent>().Single().SatietyAtCommandStart, Is.EqualTo(100));
             TurnResult waiting = resolver.Resolve(board, run, PlayerId, new WaitCommand());
-            Assert.That(run.Satiety, Is.EqualTo(147));
+            Assert.That(run.Satiety, Is.EqualTo(148 - stepCost));
             Assert.That(waiting.Events.OfType<ActionCostAppliedEvent>().Single().CostAmount, Is.EqualTo(2));
-            Assert.That(waiting.Events.OfType<ActionCostAppliedEvent>().Single().SatietyAtCommandStart, Is.EqualTo(149));
+            Assert.That(waiting.Events.OfType<ActionCostAppliedEvent>().Single().SatietyAtCommandStart, Is.EqualTo(150 - stepCost));
+        }
+
+        /// <summary>Only entering desert terrain doubles the pre-step cost; leaving uses the ordinary cost.</summary>
+        [TestCase(20, 1)]
+        [TestCase(120, 2)]
+        public void DesertStepsDoubleEitherSatietyTier(int satiety, int baseCost)
+        {
+            BoardState board = CreateBoardWithPlayer();
+            GridPosition desert = Start.Move(Direction.East);
+            AddTerrain(board, new EntityId(101), desert, isWalkable: true, contentId: "ordinary.floor.sand");
+            AddTerrain(board, new EntityId(102), desert.Move(Direction.East), isWalkable: true, contentId: "ordinary.floor.sand");
+            RunState run = CreateRun(food: satiety);
+            var resolver = new TurnResolver();
+
+            for (int step = 1; step <= 2; step++)
+            {
+                TurnResult result = resolver.Resolve(board, run, PlayerId, new MoveCommand(Direction.East));
+                Assert.That(result.Events.OfType<ActionCostAppliedEvent>().Single().CostAmount, Is.EqualTo(2 * baseCost));
+                Assert.That(run.Satiety, Is.EqualTo(satiety - step * 2 * baseCost));
+            }
+            TurnResult backToDesert = resolver.Resolve(board, run, PlayerId, new MoveCommand(Direction.West));
+            Assert.That(backToDesert.Events.OfType<ActionCostAppliedEvent>().Single().CostAmount, Is.EqualTo(2 * baseCost));
+            TurnResult backToGround = resolver.Resolve(board, run, PlayerId, new MoveCommand(Direction.West));
+            Assert.That(backToGround.Events.OfType<ActionCostAppliedEvent>().Single().CostAmount, Is.EqualTo(baseCost));
+            Assert.That(run.Satiety, Is.EqualTo(satiety - 7 * baseCost));
         }
 
         [Test]
@@ -545,14 +573,15 @@ namespace HallowBlaze.Tests.EditMode
             EntityId id,
             GridPosition position,
             bool isWalkable,
-            bool isExit = false)
+            bool isExit = false,
+            string contentId = null)
         {
             AddEntity(
                 board,
                 id,
                 BoardLayer.Terrain,
                 new EntityKind("terrain"),
-                isExit ? "exit" : "ground",
+                contentId ?? (isExit ? "exit" : "ground"),
                 position,
                 new BoardEntityTraits(isWalkable, isExit, false));
         }

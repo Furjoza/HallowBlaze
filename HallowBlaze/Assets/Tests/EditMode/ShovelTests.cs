@@ -129,6 +129,50 @@ namespace HallowBlaze.Tests.EditMode
             Assert.That(run.ToolSlots[0].Instance.Charges, Is.EqualTo(2));
         }
 
+        /// <summary>Asphalt blocks shovel actions at the target without consuming resources or preventing hand excavation.</summary>
+        [TestCase("unearth")]
+        [TestCase("dig-pit")]
+        public void AsphaltBlocksShovelWithoutSpendingAChargeOrTurn(string actionId)
+        {
+            BoardState board = CreateBoard();
+            var targetPosition = new GridPosition(1, 0);
+            var terrainId = new EntityId(11);
+            var cacheId = new EntityId(3);
+            if (actionId == "unearth") Add(board, 3, BoardLayer.Item, EntityKind.Item, "marked.cache", 1);
+            RunState run = CreateRun();
+            run.EquipTool(0, run.CreateToolInstance(new ToolDefinition("shovel.basic", "Shovel", 3)));
+            ShovelRules rules = Rules();
+            EntityId targetId = actionId == "unearth" ? cacheId : terrainId;
+            UseToolCommand command = Tools(rules).GetOptions(board, run, PlayerId)
+                .Single(option => option.ActionId == actionId && option.TargetId.Equals(targetId)).CreateCommand();
+
+            Assert.That(board.TryRemove(terrainId), Is.True);
+            Assert.That(board.TryAdd(new BoardEntityState(terrainId, new BoardEntityDefinition(BoardLayer.Terrain,
+                new EntityKind("terrain"), "ordinary.floor.asphalt", new BoardEntityTraits(true, false, false)), targetPosition)), Is.True);
+            var asphaltRules = new ShovelRules("marked.cache", "ordinary.floor.asphalt", 3, rules.RewardDefinition, 4, 2, 2);
+            ToolUseQuery tools = Tools(asphaltRules);
+            var manual = new InteractionQuery(new[] { new CacheDigAction(asphaltRules, false) });
+            var controller = new TurnController(board, run, PlayerId, new TurnResolver(interactions: manual, tools: tools));
+
+            ToolUseOption blocked = tools.GetOptions(board, run, PlayerId)
+                .Single(option => option.ActionId == actionId && option.TargetId.Equals(targetId));
+            Assert.That(blocked.RejectionCode, Is.EqualTo(CommandRejectionCode.Blocked));
+            var rejected = controller.Resolve(command) as RejectedTurnResult;
+            Assert.That(rejected, Is.Not.Null);
+            Assert.That(rejected.RejectionCode, Is.EqualTo(CommandRejectionCode.Blocked));
+            Assert.That(rejected.Events, Is.Empty);
+            Assert.That(run.ToolSlots[0].Instance.Charges, Is.EqualTo(3));
+            Assert.That(run.Satiety, Is.EqualTo(20));
+            Assert.That(board.GetActiveNoises(), Is.Empty);
+            Assert.That(board.GetPits(), Is.Empty);
+            Assert.That(board.GetCacheWork(cacheId), Is.Zero);
+            if (actionId == "unearth")
+            {
+                Assert.That(controller.Resolve(manual.GetOptions(board, run, PlayerId).Single().CreateCommand()).Accepted, Is.True);
+                Assert.That(board.GetCacheWork(cacheId), Is.EqualTo(1));
+            }
+        }
+
         /// <summary>Every rejected target/equipment case preserves turn, food, charges, noise and existing pit lifetime.</summary>
         [TestCase("floor")]
         [TestCase("exit")]

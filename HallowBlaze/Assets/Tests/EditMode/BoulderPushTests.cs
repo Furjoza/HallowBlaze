@@ -186,12 +186,15 @@ namespace HallowBlaze.Tests.EditMode
         }
 
         /// <summary>Accepted pushes run each later phase once on the committed occupancy; starvation keeps the push but stops later phases.</summary>
-        [TestCase(false)]
-        [TestCase(true)]
-        public void CommittedOccupancyPrecedesEveryLaterPhaseAndTerminalCheck(bool starvation)
+        [TestCase(false, false)]
+        [TestCase(true, false)]
+        [TestCase(false, true)]
+        [TestCase(true, true)]
+        public void CommittedOccupancyPrecedesEveryLaterPhaseAndTerminalCheck(bool starvation, bool desert)
         {
-            BoardState board = Board();
-            RunState run = CreateRun(starvation ? 1 : 20);
+            BoardState board = Board(desert);
+            int cost = desert ? 2 : 1;
+            RunState run = CreateRun(starvation ? cost : 20);
             int phases = 0;
             TurnPhaseHandler phase = (state, activeRun, playerId, events) =>
             {
@@ -205,12 +208,12 @@ namespace HallowBlaze.Tests.EditMode
             TurnResult result = controller.Resolve(new InteractCommand(new EntityId(2), new GridPosition(2, 1), BoulderPushAction.ActionId));
             Assert.That(result.Accepted && result.ConsumesTurn, Is.True);
             Assert.That(result.Events.OfType<BoulderPushedEvent>().Count(), Is.EqualTo(1));
-            Assert.That(result.Events.OfType<ActionCostAppliedEvent>().Count(), Is.EqualTo(1));
+            Assert.That(result.Events.OfType<ActionCostAppliedEvent>().Single().CostAmount, Is.EqualTo(cost));
             Assert.That(result.Events.OfType<NoiseEvent>().Count(), Is.EqualTo(1));
             Assert.That(result.Events.OfType<PlayerStarvedEvent>().Count(), Is.EqualTo(starvation ? 1 : 0));
             Assert.That(phases, Is.EqualTo(starvation ? 0 : 3));
             Assert.That(controller.IsTerminal, Is.EqualTo(starvation));
-            Assert.That(run.Satiety, Is.EqualTo(starvation ? 0 : 19));
+            Assert.That(run.Satiety, Is.EqualTo(starvation ? 0 : 20 - cost));
             Assert.That(board.GetEntities().Single(entity => entity.Id.Equals(new EntityId(1))).Position, Is.EqualTo(new GridPosition(2, 1)));
             Assert.That(board.GetEntities().Single(entity => entity.Id.Equals(new EntityId(2))).Position, Is.EqualTo(new GridPosition(3, 1)));
         }
@@ -263,14 +266,15 @@ namespace HallowBlaze.Tests.EditMode
 
         private static RunState CreateRun(int food = 20) => new RunState("boulder", 62, new RunStateConfiguration(100, food, 0, "forest.start"));
 
-        private static BoardState Board()
+        private static BoardState Board(bool desert = false)
         {
             var board = new BoardState(new GridBounds(0, 0, 4, 2));
             int nextId = 10;
             for (int horizontal = 0; horizontal < 5; horizontal++)
             for (int vertical = 0; vertical < 3; vertical++)
                 board.TryAdd(new BoardEntityState(new EntityId(nextId++), new BoardEntityDefinition(BoardLayer.Terrain,
-                    new EntityKind("terrain"), "floor", new BoardEntityTraits(true, false, false)), new GridPosition(horizontal, vertical)));
+                    new EntityKind("terrain"), desert && horizontal == 2 && vertical == 1 ? "ordinary.floor.sand" : "floor",
+                    new BoardEntityTraits(true, false, false)), new GridPosition(horizontal, vertical)));
             board.TryAdd(new BoardEntityState(new EntityId(1), new BoardEntityDefinition(BoardLayer.Actor, EntityKind.Player, "player"), new GridPosition(1, 1)));
             board.TryAdd(new BoardEntityState(new EntityId(2), new BoardEntityDefinition(BoardLayer.Obstacle, EntityKind.Obstacle,
                 "landmark.boulder", new BoardEntityTraits(false, false, true)), new GridPosition(2, 1)));

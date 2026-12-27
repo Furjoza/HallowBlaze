@@ -31,7 +31,8 @@ namespace HallowBlaze.Presentation.Runtime
         /// <summary>Gets the detached post-quick-use layout used for legal placement preview, or current authoritative inventory.</summary>
         public InventoryState AvailableInventory => availableInventory ?? runtime.RunState.Inventory;
         /// <summary>Gets resources after the frozen quick effect and before the incoming item; cost remains selected before all effects.</summary>
-        public InventoryResourcePreview ResourcesBeforeChoice => new InventoryUiModel(runtime.RunState, runtime.Tools.ActionCosts).PreviewQuick(quick);
+        public InventoryResourcePreview ResourcesBeforeChoice => new InventoryUiModel(runtime.RunState, runtime.Tools.ActionCosts)
+            .PreviewQuick(quick, Option?.SatietyCost);
         /// <summary>Gets whether this modal exclusively owns input and may submit a conscious choice.</summary>
         public bool CanConfirm => CanChoose();
 

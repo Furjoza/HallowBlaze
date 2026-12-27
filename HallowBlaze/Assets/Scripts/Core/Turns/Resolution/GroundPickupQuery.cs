@@ -10,10 +10,12 @@ namespace HallowBlaze.Core.Turns.Resolution
     public sealed class GroundPickupOption
     {
         internal GroundPickupOption(PlayerCommand primary, GridPosition playerPosition, int revision,
-            GroundItemState item, GridPosition position, RunState run, int pickupRevision, InventoryState availableInventory = null)
+            GroundItemState item, GridPosition position, RunState run, int pickupRevision, int satietyCost,
+            InventoryState availableInventory = null)
         {
             Primary = primary; PlayerPosition = playerPosition; Revision = revision; Item = item; Position = position;
             PickupRevision = pickupRevision;
+            SatietyCost = satietyCost;
             UseAvailable = !run.Inventory.TryGetPlacement(item.InstanceId, out _) &&
                 run.InventoryContent.Items.TryGetDefinition(item.DefinitionId, out ItemDefinition definition) &&
                 run.InventoryContent.Effects.TryGetDefinition(definition.EffectId, out _);
@@ -34,6 +36,8 @@ namespace HallowBlaze.Core.Turns.Resolution
         public GroundItemState Item { get; }
         /// <summary>Gets the target's position.</summary>
         public GridPosition Position { get; }
+        /// <summary>Gets the primary action's cost before item effects, including the entered terrain modifier for movement.</summary>
+        public int SatietyCost { get; }
         /// <summary>Gets whether its required trusted effect exists; bag capacity does not restrict use.</summary>
         public bool UseAvailable { get; }
         /// <summary>Gets whether at least one legal placement exists, without selecting or moving an item.</summary>
@@ -114,7 +118,9 @@ namespace HallowBlaze.Core.Turns.Resolution
                     return null;
                 if (!board.TryGetEntity(BoardLayer.Item, destination, out target) ||
                     !board.TryGetGroundItem(target.Id, out GroundItemState item)) return null;
-                return new GroundPickupOption(primary, player.Position, run.InventoryRevision, item, destination, run, board.PickupRevision, availableInventory);
+                int movementCost = ActionCostPolicy.GetMovementCost(tools.ActionCosts.GetCost(run), terrain);
+                return new GroundPickupOption(primary, player.Position, run.InventoryRevision, item, destination, run,
+                    board.PickupRevision, movementCost, availableInventory);
             }
             if (primary is InteractCommand interact)
             {
@@ -127,7 +133,8 @@ namespace HallowBlaze.Core.Turns.Resolution
             }
             else return null;
             if (!(action is CacheDigAction cache) || !cache.TryPreviewReward(board, run, target, out GroundItemState ground)) return null;
-            return new GroundPickupOption(primary, player.Position, run.InventoryRevision, ground, target.Position, run, board.PickupRevision, availableInventory);
+            return new GroundPickupOption(primary, player.Position, run.InventoryRevision, ground, target.Position, run,
+                board.PickupRevision, tools.ActionCosts.GetCost(run), availableInventory);
         }
     }
 
