@@ -209,7 +209,8 @@ namespace HallowBlaze.Presentation.Atlas
             if (snapshot == null) return false;
             foreach (WorldMapNodeView node in snapshot.Nodes)
             {
-                if (node.NodeId != nodeId) continue;
+                if (node.NodeId != nodeId || (node.DiscoveryState != NodeDiscoveryState.Rumored &&
+                    !positionedNodes.ContainsKey(nodeId))) continue;
                 ClearFactRows();
                 inspectedFactId = null;
                 showingObservations = false;
@@ -228,12 +229,15 @@ namespace HallowBlaze.Presentation.Atlas
         }
 
         /// <summary>Selects an already known directed road; inspection never selects it for travel or reveals an unknown destination.</summary>
-        public bool InspectEdge(string edgeId)
+        public bool InspectEdge(string edgeId) => InspectRoad(edgeId, true);
+
+        private bool InspectRoad(string edgeId, bool reveal)
         {
             if (snapshot == null) return false;
             foreach (WorldMapEdgeView edge in snapshot.Edges)
             {
-                if (edge.EdgeId != edgeId) continue;
+                if (edge.EdgeId != edgeId || !positionedNodes.ContainsKey(edge.FromNodeId)) continue;
+                bool traversed = edge.DiscoveryState == EdgeDiscoveryState.Traversed;
                 ClearFactRows();
                 inspectedFactId = null;
                 showingObservations = false;
@@ -242,13 +246,19 @@ namespace HallowBlaze.Presentation.Atlas
                 inspectorTitle.text = "ROAD";
                 inspectorBody.text = FormatToken(edge.WorldDirection) + "\n" + FormatToken(edge.ClueKey) +
                     "\n\nKnowledge: " + edge.DiscoveryState +
-                    "\nFrom: " + KnownPlaceName(edge.FromNodeId) + "\nTo: " + KnownPlaceName(edge.ToNodeId) +
+                    "\nFrom: " + KnownPlaceName(edge.FromNodeId) +
+                    (traversed ? "\nTo: " + KnownPlaceName(edge.ToNodeId) : string.Empty) +
                     "\nLength: " + edge.SegmentCount + " boards" +
                     ResourceHintDetails(edge.ResourceHints) + ResourceDetails(edge.Resources) + ToolSourceDetails(edge.ToolSources) + CurrentRunContext();
-                HighlightInspection(edgeButtons, edgeId);
+                HighlightInspection(edgeButtons, edgeId, reveal);
+                GameObject selected = EventSystem.current != null ? EventSystem.current.currentSelectedGameObject : null;
                 if (!reading && gameManager != null && gameManager.IsRouteChoiceActive &&
-                    routeButtons.Exists(button => button.IsInteractable() && routeButtonEdges[button] == edgeId))
-                    HighlightRouteDestination(edge.ToNodeId);
+                    routeButtons.Exists(button => button.gameObject == selected && button.IsInteractable() && routeButtonEdges[button] == edgeId))
+                {
+                    var targets = traversed ? nodeButtons : edgeButtons;
+                    if (targets.TryGetValue(traversed ? edge.ToNodeId : edgeId, out Button target))
+                        HighlightRoutePreview(target, traversed ? "RouteDestination" : "RouteDirection");
+                }
                 LayoutInspector();
                 return true;
             }
@@ -396,20 +406,50 @@ namespace HallowBlaze.Presentation.Atlas
             inspectionColors.Clear();
             ClearChildren(edgeLayer, renderedEdges);
             ClearChildren(nodeLayer, renderedNodes);
-            ClearChildren(rumorStrip, renderedNodes);
+            ClearChildren(rumorStrip, renderedNodes, renderedEdges);
             positionedNodes.Clear();
 
             ApplyLayout(size);
             runContextText.text = CurrentRunSummary();
             Canvas.ForceUpdateCanvases();
-            BuildPositionLookup(snapshot.Nodes);
-            RenderEdges(snapshot.Edges);
+            int noteCount = 0;
+            foreach (WorldMapNodeView node in snapshot.Nodes)
+                if (node.DiscoveryState == NodeDiscoveryState.Rumored) noteCount++;
+            var visited = new HashSet<string>(StringComparer.Ordinal);
+            foreach (WorldMapNodeView node in snapshot.Nodes)
+                if (node.DiscoveryState == NodeDiscoveryState.Visited) visited.Add(node.NodeId);
+            var directions = new Dictionary<(string origin, Vector2 direction), WorldMapEdgeView>();
+            var unpositionedRoads = new HashSet<string>(StringComparer.Ordinal);
+            foreach (WorldMapEdgeView edge in snapshot.Edges)
+            {
+                if (!visited.Contains(edge.FromNodeId)) continue;
+                bool sighted = edge.DiscoveryState == EdgeDiscoveryState.Sighted;
+                Vector2 direction = RouteDirectionVector(edge.WorldDirection);
+                var heading = (edge.FromNodeId, direction);
+                if (direction == Vector2.zero)
+                {
+                    if (sighted) unpositionedRoads.Add(edge.EdgeId);
+                }
+                else if (directions.TryGetValue(heading, out WorldMapEdgeView first))
+                {
+                    if (first.DiscoveryState == EdgeDiscoveryState.Sighted) unpositionedRoads.Add(first.EdgeId);
+                    if (sighted) unpositionedRoads.Add(edge.EdgeId);
+                }
+                else directions.Add(heading, edge);
+            }
+            noteCount += unpositionedRoads.Count;
+            float notesHeight = noteCount == 0 ? 0f : 20f + noteCount * 58f + (noteCount - 1) * 8f;
+            rumorStrip.gameObject.SetActive(noteCount > 0);
+            Place(rumorStrip, 12, 12, 216, notesHeight);
+            BuildPositionLookup(snapshot.Nodes, notesHeight);
+            RenderEdges(snapshot.Edges, unpositionedRoads);
             RenderNodes(snapshot.Nodes);
+            if (noteCount > 0) LayoutRebuilder.ForceRebuildLayoutImmediate(rumorStrip);
             UpdateCurrentNodeLabel(snapshot.Nodes);
             if (inspectedFactId != null && ShowFact(inspectedFactId)) return;
             if (showingObservations) { ShowObservations(); return; }
             if (inspectedNodeId != null && InspectNode(inspectedNodeId)) return;
-            if (inspectedEdgeId != null && InspectEdge(inspectedEdgeId)) return;
+            if (inspectedEdgeId != null && InspectRoad(inspectedEdgeId, false)) return;
             if (!InspectNode(GetCurrentNodeId()))
             {
                 inspectorTitle.text = "ATLAS";
@@ -628,7 +668,7 @@ namespace HallowBlaze.Presentation.Atlas
             VerticalLayoutGroup rumorLayout = rumorStrip.gameObject.AddComponent<VerticalLayoutGroup>();
             rumorLayout.padding = new RectOffset(12, 12, 10, 10);
             rumorLayout.spacing = 8f;
-            rumorLayout.childControlHeight = false;
+            rumorLayout.childControlHeight = true;
             rumorLayout.childForceExpandHeight = false;
             rumorLayout.childControlWidth = true;
 
@@ -757,7 +797,7 @@ namespace HallowBlaze.Presentation.Atlas
             LayoutRebuilder.ForceRebuildLayoutImmediate(routeButtonArea);
         }
 
-        private void BuildPositionLookup(IReadOnlyList<WorldMapNodeView> nodes)
+        private void BuildPositionLookup(IReadOnlyList<WorldMapNodeView> nodes, float notesHeight)
         {
             int minX = int.MaxValue;
             int maxX = int.MinValue;
@@ -767,7 +807,7 @@ namespace HallowBlaze.Presentation.Atlas
             for (int index = 0; index < nodes.Count; index++)
             {
                 WorldMapNodeView node = nodes[index];
-                if (!node.AtlasX.HasValue || !node.AtlasY.HasValue)
+                if (node.DiscoveryState != NodeDiscoveryState.Visited || !node.AtlasX.HasValue || !node.AtlasY.HasValue)
                     continue;
 
                 minX = Math.Min(minX, node.AtlasX.Value);
@@ -779,24 +819,33 @@ namespace HallowBlaze.Presentation.Atlas
             if (minX == int.MaxValue)
                 return;
 
-            float width = Math.Max(1, maxX - minX);
-            float height = Math.Max(1, maxY - minY);
+            const float edgeMarginX = 140f;
+            const float edgeMarginY = 128f;
+            mapContent.sizeDelta = new Vector2(
+                Mathf.Max(mapContent.rect.width, ((float)maxX - minX) * 240f + 2f * edgeMarginX),
+                Mathf.Max(mapContent.rect.height, ((float)maxY - minY) * 176f + 2f * edgeMarginY + notesHeight));
+            float marginX = edgeMarginX / mapContent.rect.width;
+            float bottom = edgeMarginY / mapContent.rect.height;
+            float top = 1f - (edgeMarginY + notesHeight) / mapContent.rect.height;
             for (int index = 0; index < nodes.Count; index++)
             {
                 WorldMapNodeView node = nodes[index];
-                if (!node.AtlasX.HasValue || !node.AtlasY.HasValue)
+                if (node.DiscoveryState != NodeDiscoveryState.Visited || !node.AtlasX.HasValue || !node.AtlasY.HasValue)
                     continue;
 
-                float normalizedX = 0.14f + 0.72f * ((node.AtlasX.Value - minX) / width);
-                float normalizedY = 0.18f + 0.68f * ((node.AtlasY.Value - minY) / height);
+                float normalizedX = minX == maxX ? 0.5f : Mathf.Lerp(marginX, 1f - marginX, Mathf.InverseLerp(minX, maxX, node.AtlasX.Value));
+                float normalizedY = Mathf.Lerp(bottom, top, minY == maxY ? 0.5f : Mathf.InverseLerp(minY, maxY, node.AtlasY.Value));
                 positionedNodes[node.NodeId] = new Vector2(normalizedX, normalizedY);
             }
         }
 
+        private static readonly Vector2 VisitedNodeSize = new Vector2(138f, 72f);
+        private const float RoadHeight = 34f;
+        private const float PreviewPadding = 6f;
+
         private void RenderNodes(IReadOnlyList<WorldMapNodeView> nodes)
         {
             int rumoredIndex = 0;
-            int sightedIndex = 0;
             int visitedIndex = 0;
             string currentNodeId = GetCurrentNodeId();
 
@@ -814,10 +863,7 @@ namespace HallowBlaze.Presentation.Atlas
                     continue;
 
                 bool isCurrent = string.Equals(node.NodeId, currentNodeId, StringComparison.Ordinal);
-                if (node.DiscoveryState == NodeDiscoveryState.Sighted)
-                    RenderPositionedNode(nodeLayer, position, "AtlasNode-Sighted-" + sightedIndex++, "SIGHTED PLACE", SightedColor, true, isCurrent);
-                else if (node.DiscoveryState == NodeDiscoveryState.Visited)
-                    RenderPositionedNode(nodeLayer, position, "AtlasNode-Visited-" + visitedIndex++, FormatVisitedNode(node), MossColor, false, isCurrent);
+                RenderPositionedNode(nodeLayer, position, "AtlasNode-Visited-" + visitedIndex++, FormatVisitedNode(node), isCurrent);
                 MakeInspectable(renderedNodes[renderedNodes.Count - 1], node.NodeId, true);
             }
         }
@@ -848,8 +894,6 @@ namespace HallowBlaze.Presentation.Atlas
             Vector2 position,
             string objectName,
             string label,
-            Color color,
-            bool outlined,
             bool isCurrent)
         {
             GameObject nodeObject = new GameObject(objectName, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
@@ -858,11 +902,11 @@ namespace HallowBlaze.Presentation.Atlas
             node.anchorMin = position;
             node.anchorMax = position;
             node.pivot = new Vector2(0.5f, 0.5f);
-            node.sizeDelta = new Vector2(138f, 72f);
-            nodeObject.GetComponent<Image>().color = outlined ? PaperColor : color;
+            node.sizeDelta = VisitedNodeSize;
+            nodeObject.GetComponent<Image>().color = MossColor;
 
             Outline outline = nodeObject.AddComponent<Outline>();
-            outline.effectColor = isCurrent ? CoralColor : color;
+            outline.effectColor = isCurrent ? CoralColor : MossColor;
             outline.effectDistance = isCurrent ? new Vector2(5f, -5f) : new Vector2(3f, -3f);
 
             string visibleLabel = isCurrent ? label + "\nCURRENT" : label;
@@ -878,7 +922,7 @@ namespace HallowBlaze.Presentation.Atlas
             renderedNodes.Add(nodeObject);
         }
 
-        private void RenderEdges(IReadOnlyList<WorldMapEdgeView> edges)
+        private void RenderEdges(IReadOnlyList<WorldMapEdgeView> edges, HashSet<string> unpositionedRoads)
         {
             IReadOnlyList<string> currentRoute = GetCurrentRoute();
             int sightedIndex = 0;
@@ -887,18 +931,29 @@ namespace HallowBlaze.Presentation.Atlas
             for (int index = 0; index < edges.Count; index++)
             {
                 WorldMapEdgeView edge = edges[index];
-                if (!positionedNodes.TryGetValue(edge.FromNodeId, out Vector2 from) ||
-                    !positionedNodes.TryGetValue(edge.ToNodeId, out Vector2 to))
-                {
-                    continue;
-                }
-
-                bool isCurrentRoute = edge.DiscoveryState == EdgeDiscoveryState.Traversed &&
-                    IsCurrentRouteEdge(edge, currentRoute);
+                if (!positionedNodes.TryGetValue(edge.FromNodeId, out Vector2 from)) continue;
+                Vector2 start = NormalizedToLocal(from);
                 if (edge.DiscoveryState == EdgeDiscoveryState.Sighted)
-                    RenderRoad(from, to, "AtlasEdge-Sighted-" + sightedIndex++, true, false);
-                else if (edge.DiscoveryState == EdgeDiscoveryState.Traversed)
-                    RenderRoad(from, to, "AtlasEdge-Traversed-" + traversedIndex++, false, isCurrentRoute);
+                {
+                    if (unpositionedRoads.Contains(edge.EdgeId))
+                        RenderUnpositionedRoad(edge, sightedIndex++);
+                    else
+                    {
+                        Vector2 direction = RouteDirectionVector(edge.WorldDirection);
+                        Vector2 absolute = new Vector2(Mathf.Abs(direction.x), Mathf.Abs(direction.y));
+                        Vector2 clearance = VisitedNodeSize * 0.5f + Vector2.one * 6f +
+                            new Vector2(absolute.y, absolute.x) * (RoadHeight * 0.5f + PreviewPadding);
+                        float boundary = 1f / Mathf.Max(absolute.x / clearance.x, absolute.y / clearance.y);
+                        start += direction * (boundary + PreviewPadding + 1f);
+                        RenderRoad(start, start + direction * 44f,
+                            "AtlasEdge-Sighted-" + sightedIndex++, true, false);
+                    }
+                }
+                else if (edge.DiscoveryState == EdgeDiscoveryState.Traversed &&
+                    positionedNodes.TryGetValue(edge.ToNodeId, out Vector2 to))
+                    RenderRoad(start, NormalizedToLocal(to), "AtlasEdge-Traversed-" + traversedIndex++, false,
+                        IsCurrentRouteEdge(edge, currentRoute));
+                else continue;
                 GameObject road = renderedEdges[renderedEdges.Count - 1];
                 MakeInspectable(road, edge.EdgeId, false);
                 for (int sourceIndex = 0; sourceIndex < edge.ToolSources.Count; sourceIndex++)
@@ -906,9 +961,19 @@ namespace HallowBlaze.Presentation.Atlas
             }
         }
 
+        private void RenderUnpositionedRoad(WorldMapEdgeView edge, int index)
+        {
+            RectTransform note = CreateImage("AtlasEdge-Unpositioned-" + index, rumorStrip, Vector2.zero, Vector2.one, SightedColor);
+            note.gameObject.AddComponent<LayoutElement>().preferredHeight = 58f;
+            CreateText("RoadNote", note, Vector2.zero, new Vector2(0.82f, 1f),
+                FormatToken(edge.WorldDirection) + "\n" + FormatToken(edge.ClueKey), 12, TextAnchor.MiddleCenter, InkColor).raycastTarget = false;
+            renderedEdges.Add(note.gameObject);
+        }
+
         private void RenderToolSource(RectTransform road, WorldMapEdgeView edge, WorldMapToolSourceView source, int index)
         {
-            float position = (source.BoardNumber - 0.5f) / edge.SegmentCount;
+            float position = edge.DiscoveryState == EdgeDiscoveryState.Traversed
+                ? (source.BoardNumber - 0.5f) / edge.SegmentCount : 1f;
             Vector2 anchor = new Vector2(position, 0.5f);
             RectTransform marker = CreateImage("AtlasToolSource-" + source.Definition.SourceId, road, anchor, anchor,
                 source.Taken ? SightedColor : AmberColor);
@@ -931,16 +996,30 @@ namespace HallowBlaze.Presentation.Atlas
                 14, TextAnchor.MiddleCenter, InkColor).raycastTarget = false;
         }
 
-        private void RenderRoad(Vector2 from, Vector2 to, string objectName, bool dashed, bool isCurrentRoute)
+        private static Vector2 RouteDirectionVector(string direction)
         {
-            Vector2 start = NormalizedToLocal(from);
-            Vector2 end = NormalizedToLocal(to);
+            return direction switch
+            {
+                "west" => Vector2.left,
+                "northwest" or "north-west" => new Vector2(-1, 1).normalized,
+                "southwest" or "south-west" => new Vector2(-1, -1).normalized,
+                "north" => Vector2.up,
+                "south" => Vector2.down,
+                "northeast" or "north-east" => new Vector2(1, 1).normalized,
+                "east" => Vector2.right,
+                "southeast" or "south-east" => new Vector2(1, -1).normalized,
+                _ => Vector2.zero
+            };
+        }
+
+        private void RenderRoad(Vector2 start, Vector2 end, string objectName, bool dashed, bool isCurrentRoute)
+        {
             Vector2 difference = end - start;
             float length = difference.magnitude;
 
             RectTransform road = CreateRect(objectName, edgeLayer, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));
             road.anchoredPosition = (start + end) * 0.5f;
-            road.sizeDelta = new Vector2(length, 34f);
+            road.sizeDelta = new Vector2(length, RoadHeight);
             road.localRotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(difference.y, difference.x) * Mathf.Rad2Deg);
 
             if (dashed)
@@ -968,16 +1047,19 @@ namespace HallowBlaze.Presentation.Atlas
                     isCurrentRoute ? CoralColor : MossColor);
             }
 
-            Text roadLabel = CreateText(
-                "RoadLabel",
-                road,
-                new Vector2(0.12f, 0.58f),
-                new Vector2(0.88f, 1f),
-                dashed ? "SIGHTED ROAD / DASHED" : isCurrentRoute ? "CURRENT ROUTE / SOLID" : "TRAVERSED ROAD / SOLID",
-                8,
-                TextAnchor.MiddleCenter,
-                InkColor);
-            roadLabel.rectTransform.localRotation = Quaternion.Inverse(road.localRotation);
+            if (!dashed)
+            {
+                Text roadLabel = CreateText(
+                    "RoadLabel",
+                    road,
+                    new Vector2(0.12f, 0.58f),
+                    new Vector2(0.88f, 1f),
+                    isCurrentRoute ? "CURRENT ROUTE / SOLID" : "TRAVERSED ROAD / SOLID",
+                    8,
+                    TextAnchor.MiddleCenter,
+                    InkColor);
+                roadLabel.rectTransform.localRotation = Quaternion.Inverse(road.localRotation);
+            }
             renderedEdges.Add(road.gameObject);
         }
 
@@ -1069,8 +1151,11 @@ namespace HallowBlaze.Presentation.Atlas
         private void MakeInspectable(GameObject owner, string id, bool node)
         {
             Image image = owner.GetComponent<Image>();
-            if (image == null) image = owner.AddComponent<Image>();
-            if (!node) image.color = Color.clear;
+            if (image == null)
+            {
+                image = owner.AddComponent<Image>();
+                image.color = Color.clear;
+            }
             Button button = owner.AddComponent<Button>();
             button.transition = Selectable.Transition.None;
             button.targetGraphic = image;
@@ -1083,13 +1168,13 @@ namespace HallowBlaze.Presentation.Atlas
             trigger.triggers.Add(select);
         }
 
-        private void HighlightInspection(Dictionary<string, Button> buttons, string id)
+        private void HighlightInspection(Dictionary<string, Button> buttons, string id, bool reveal = true)
         {
             ClearRouteDestination();
             foreach (var pair in inspectionColors) if (pair.Key != null) pair.Key.image.color = pair.Value;
             if (!buttons.TryGetValue(id, out Button selected)) return;
-            selected.image.color = buttons == nodeButtons ? AmberColor : new Color(0.85f, 0.65f, 0.26f, 0.35f);
-            RevealMapObject(selected.transform);
+            selected.image.color = selected.image.color.a > 0f ? AmberColor : new Color(0.85f, 0.65f, 0.26f, 0.35f);
+            if (reveal) RevealMapObject(selected.transform);
         }
 
         private void RevealMapObject(Transform target)
@@ -1102,13 +1187,13 @@ namespace HallowBlaze.Presentation.Atlas
                 bounds.min.y < viewport.yMin ? viewport.yMin - bounds.min.y : bounds.max.y > viewport.yMax ? viewport.yMax - bounds.max.y : 0);
         }
 
-        private void HighlightRouteDestination(string nodeId)
+        private void HighlightRoutePreview(Button target, string markerName)
         {
-            if (!nodeButtons.TryGetValue(nodeId, out routeDestination)) return;
+            routeDestination = target;
             routeDestination.image.color = AmberColor;
-            RectTransform marker = CreateRect("RouteDestination", (RectTransform)routeDestination.transform, Vector2.zero, Vector2.one);
-            marker.offsetMin = new Vector2(-6, -6);
-            marker.offsetMax = new Vector2(6, 6);
+            RectTransform marker = CreateRect(markerName, (RectTransform)routeDestination.transform, Vector2.zero, Vector2.one);
+            marker.offsetMin = -Vector2.one * PreviewPadding;
+            marker.offsetMax = Vector2.one * PreviewPadding;
             routeDestinationMarker = marker.gameObject;
             routeDestinationPulse = marker.gameObject.AddComponent<CanvasGroup>();
             routeDestinationPulse.blocksRaycasts = false;
@@ -1185,8 +1270,9 @@ namespace HallowBlaze.Presentation.Atlas
             Place(runContextText.rectTransform, 12, narrow ? compact ? 54 : 94 : 62, width - 24, 74);
             discoveryText.gameObject.SetActive(!narrow);
             Place(discoveryText.rectTransform, Mathf.Max(540, width - 330), 8, 316, 48);
-            float available = height - headerHeight - (reading ? 28 : 124);
+            float available = height - headerHeight - (reading ? 28 : compact ? 100 : 124);
             float mapHeight = narrow ? Mathf.Min(available * 0.45f, Mathf.Max(48, available - 160)) : available;
+            if (narrow) mapHeight = Mathf.Max(88, mapHeight);
             Place(mapArea, 12, headerHeight + 8, narrow ? width - 24 : width - 344, mapHeight);
             Place(inspector, narrow ? 12 : width - 320, narrow ? headerHeight + 16 + mapHeight : headerHeight + 8,
                 narrow ? width - 24 : 308, narrow ? available - mapHeight - 8 : available);
@@ -1195,12 +1281,14 @@ namespace HallowBlaze.Presentation.Atlas
             inspectorTitle.fontSize = 18;
             Place(inspectorScroll.viewport, 12, 40, inspector.rect.width - 24, inspector.rect.height - 86);
             Place((RectTransform)observationsButton.transform, 12, inspector.rect.height - 38, inspector.rect.width - 24, 30);
-            Place(routeBand, 0, height - 100, width, 100);
+            float routeBandHeight = compact ? 88 : 100;
+            Place(routeBand, 0, height - routeBandHeight, width, routeBandHeight);
             Text routeTitle = routeBand.Find("RouteTitle").GetComponent<Text>();
             routeTitle.fontSize = 16;
             float routeTitleWidth = Mathf.Ceil(routeTitle.preferredWidth) + 2;
-            Place(routeTitle.rectTransform, 12, 12, routeTitleWidth, 76);
-            Place(routeScroll.viewport, routeTitleWidth + 24, 12, width - routeTitleWidth - 36, 76);
+            float routePadding = compact ? 6 : 12;
+            Place(routeTitle.rectTransform, 12, routePadding, routeTitleWidth, routeBandHeight - 2 * routePadding);
+            Place(routeScroll.viewport, routeTitleWidth + 24, routePadding, width - routeTitleWidth - 36, routeBandHeight - 2 * routePadding);
             LayoutInspector();
         }
 
@@ -1526,7 +1614,7 @@ namespace HallowBlaze.Presentation.Atlas
             return component != null ? component : target.AddComponent<T>();
         }
 
-        private static void ClearChildren(RectTransform parent, List<GameObject> trackedObjects)
+        private static void ClearChildren(RectTransform parent, List<GameObject> trackedObjects, List<GameObject> otherObjects = null)
         {
             if (parent == null)
                 return;
@@ -1535,6 +1623,7 @@ namespace HallowBlaze.Presentation.Atlas
             {
                 GameObject child = parent.GetChild(index).gameObject;
                 trackedObjects.Remove(child);
+                otherObjects?.Remove(child);
                 child.SetActive(false);
                 Destroy(child);
             }
