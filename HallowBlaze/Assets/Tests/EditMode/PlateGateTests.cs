@@ -228,6 +228,56 @@ namespace HallowBlaze.Tests.EditMode
             Assert.That(run.Satiety, Is.EqualTo(19));
         }
 
+        [Test]
+        public void StoneLuresListenerOntoAndOffPressurePlate()
+        {
+            BoardState board = CreateBoard(PlateOccupants.Actors);
+            RunState run = StoneLureTests.NewRun(quantity: 2);
+            var platePosition = new GridPosition(2, 1);
+            var listenerStart = new GridPosition(2, 2);
+            var playerId = new EntityId(1);
+            var listener = new ListenerState(new EntityId(2), new ListenerDefinition());
+            Assert.That(board.TryAdd(new BoardEntityState(listener.ActorId,
+                new BoardEntityDefinition(BoardLayer.Actor, EntityKind.Enemy, "enemy.listener"), listenerStart)), Is.True);
+            board.RegisterListener(listener.ActorId);
+            var phases = new MixedEnemyTurnPhases(Array.Empty<ShamblerState>(), new[] { listener });
+            phases.PlanInitialIntents(board, playerId);
+            var controller = new TurnController(board, run, playerId, new TurnResolver(ActionNoiseProfile.Prototype), phases.Handlers);
+            var pocket = new QuickPocketQuery();
+
+            QuickPocketOption ontoPlate = pocket.GetOption(board, run, playerId, InventoryLayoutEntry.LeftPocket, platePosition);
+            Assert.That(ontoPlate, Is.Not.Null);
+            TurnResult firstThrow = controller.Resolve(ontoPlate.CreateCommand(new WaitCommand()));
+            Assert.That(firstThrow.Accepted, Is.True);
+            Assert.That(firstThrow.Events.OfType<StoneThrownEvent>().Single().Noise.Position, Is.EqualTo(platePosition));
+            Assert.That(firstThrow.Events.OfType<ListenerInvestigatedEvent>(), Is.Empty);
+            Assert.That(firstThrow.Events.OfType<PressurePlateChangedEvent>(), Is.Empty);
+            Assert.That(firstThrow.Events.OfType<GateChangedEvent>(), Is.Empty);
+            Assert.That(board.GetGates().Single().IsOpen, Is.False);
+
+            TurnResult arrival = controller.Resolve(new WaitCommand());
+            Assert.That(arrival.Accepted, Is.True);
+            Assert.That(arrival.Events.OfType<ListenerInvestigatedEvent>().Single().To, Is.EqualTo(platePosition));
+            Assert.That(board.GetPressurePlates().Single().IsPressed, Is.True);
+            Assert.That(arrival.Events.OfType<GateChangedEvent>().Single().Gate.IsOpen, Is.True);
+            Assert.That(board.GetGates().Single().IsOpen, Is.True);
+
+            QuickPocketOption offPlate = pocket.GetOption(board, run, playerId, InventoryLayoutEntry.LeftPocket, listenerStart);
+            Assert.That(offPlate, Is.Not.Null);
+            TurnResult secondThrow = controller.Resolve(offPlate.CreateCommand(new WaitCommand()));
+            Assert.That(secondThrow.Accepted, Is.True);
+            Assert.That(secondThrow.Events.OfType<StoneThrownEvent>().Single().Noise.Position, Is.EqualTo(listenerStart));
+            Assert.That(secondThrow.Events.OfType<GateChangedEvent>(), Is.Empty);
+            Assert.That(board.GetGates().Single().IsOpen, Is.True);
+
+            TurnResult departure = controller.Resolve(new WaitCommand());
+            Assert.That(departure.Accepted, Is.True);
+            Assert.That(departure.Events.OfType<ListenerInvestigatedEvent>().Single().To, Is.EqualTo(listenerStart));
+            Assert.That(board.GetPressurePlates().Single().IsPressed, Is.False);
+            Assert.That(departure.Events.OfType<GateChangedEvent>().Single().Gate.IsOpen, Is.False);
+            Assert.That(board.GetGates().Single().IsOpen, Is.False);
+        }
+
         /// <summary>Path and hearing queries use the derived terrain immediately; old emitted hearing footprints remain immutable.</summary>
         [Test]
         public void PathAndNoiseUseNewGateStateWithoutInvalidatingOldSnapshots()
