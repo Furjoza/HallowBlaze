@@ -132,14 +132,14 @@ namespace HallowBlaze.Tests.PlayMode
 
             Assert.That(GetProperty<bool>(atlas, "IsOpen"), Is.True);
             Assert.That(GetProperty<bool>(atlas, "AnimationsEnabled"), Is.False);
-            Assert.That(GetProperty<int>(atlas, "RenderedNodeCount"), Is.EqualTo(4));
+            Assert.That(GetProperty<int>(atlas, "RenderedNodeCount"), Is.EqualTo(2));
             Assert.That(GetProperty<int>(atlas, "RenderedEdgeCount"), Is.EqualTo(2));
             Assert.That(GetProperty<int>(atlas, "RouteButtonCount"), Is.EqualTo(2));
             Assert.That(GetProperty<string>(atlas, "LastDiscoveryMessage"),
                 Is.EqualTo("DISCOVERY: ROUTES OBSERVED"));
 
             AssertNamedObjectCount(atlasObject, "AtlasNode-Rumored-", 1);
-            AssertNamedObjectCount(atlasObject, "AtlasNode-Sighted-", 2);
+            AssertNamedObjectCount(atlasObject, "AtlasNode-Sighted-", 0);
             AssertNamedObjectCount(atlasObject, "AtlasNode-Visited-", 1);
             AssertNamedObjectCount(atlasObject, "AtlasEdge-Sighted-", 2);
             AssertNamedObjectCount(atlasObject, "AtlasEdge-Traversed-", 0);
@@ -147,10 +147,9 @@ namespace HallowBlaze.Tests.PlayMode
 
             string initialText = GetVisibleText(atlasObject);
             StringAssert.Contains("RUMORED PLACE", initialText);
-            StringAssert.Contains("SIGHTED PLACE", initialText);
+            StringAssert.DoesNotContain("SIGHTED PLACE", initialText);
             StringAssert.Contains("SHELTER", initialText);
             StringAssert.Contains("VISITED / SOLID", initialText);
-            StringAssert.Contains("SIGHTED ROAD / DASHED", initialText);
             StringAssert.DoesNotContain("MAP KEY", initialText);
             StringAssert.Contains("CURRENT", initialText);
             StringAssert.DoesNotContain("FOREST.", initialText);
@@ -161,17 +160,9 @@ namespace HallowBlaze.Tests.PlayMode
             StringAssert.DoesNotContain("RADIO", initialText);
             StringAssert.DoesNotContain("GROVE", initialText);
 
-            RectTransform[] sightedNodes = atlasObject.GetComponentsInChildren<RectTransform>(true)
-                .Where(child => child.name.StartsWith("AtlasNode-Sighted-"))
-                .ToArray();
-            Assert.That(sightedNodes, Has.Length.EqualTo(2));
-            Assert.That(
-                sightedNodes.All(node =>
-                    node.GetComponentInChildren<Text>(true).text == "SIGHTED PLACE"),
-                Is.True);
-
             RectTransform sightedEdge = FindByPrefix(atlasObject, "AtlasEdge-Sighted-");
             Assert.That(sightedEdge, Is.Not.Null);
+            Assert.That(sightedEdge.rect.width, Is.EqualTo(44f).Within(0.01f));
             Assert.That(
                 sightedEdge.Cast<Transform>().Count(child => child.name.StartsWith("Dash-")),
                 Is.EqualTo(7));
@@ -198,12 +189,17 @@ namespace HallowBlaze.Tests.PlayMode
             choices = routeButtons.Select(button => choices.Single(choice =>
                 button.GetComponentInChildren<Text>(true).text ==
                 FormatToken(choice.WorldDirection) + "\n" + FormatToken(choice.ClueKey))).ToArray();
+            WorldMapSnapshot initialSnapshot = GetField<WorldMapSnapshot>(atlas, "snapshot");
             for (int index = 0; index < routeButtons.Length; index++)
             {
                 string label = routeButtons[index].GetComponentInChildren<Text>(true).text;
                 StringAssert.Contains(FormatToken(choices[index].WorldDirection), label);
                 StringAssert.Contains(FormatToken(choices[index].ClueKey), label);
                 StringAssert.DoesNotContain("FOREST", label);
+                string destination = initialSnapshot.Edges.Single(edge => edge.EdgeId == choices[index].EdgeId).ToNodeId;
+                Assert.That((bool)Invoke(atlas, "InspectNode", destination), Is.False);
+                Assert.That((bool)Invoke(atlas, "InspectEdge", choices[index].EdgeId), Is.True);
+                Assert.That(GetProperty<string>(atlas, "InspectedDetails"), Does.Contain("Length:").And.Not.Contain("\nTo:"));
             }
 
             int nodesAfterDiscovery = profile.NodeDiscoveries.Count;
@@ -289,7 +285,10 @@ namespace HallowBlaze.Tests.PlayMode
             string advancedText = GetVisibleText(atlasObject);
             StringAssert.Contains("CURRENT ROUTE / SOLID", advancedText);
             Assert.That((bool)Invoke(atlas, "InspectEdge", chosenEdgeId), Is.True);
-            StringAssert.Contains("Knowledge: Traversed", GetProperty<string>(atlas, "InspectedDetails"));
+            Assert.That(GetProperty<string>(atlas, "InspectedDetails"), Does.Contain("Knowledge: Traversed").And.Contain("\nTo:"));
+            Assert.That((bool)Invoke(atlas, "InspectNode", run.WorldNodeId), Is.True);
+            AssertNamedObjectCount(atlasObject, "AtlasNode-Visited-", 2);
+            Assert.That(GetProperty<int>(atlas, "RouteButtonCount"), Is.GreaterThan(0));
 
             session.StartNewRun("atlas-second-checkpoint", 8,
                 new RunStateConfiguration(100, 100, 0, "forest.start"));
@@ -305,7 +304,8 @@ namespace HallowBlaze.Tests.PlayMode
             Assert.That(profile.GetNodeDiscoveryState(run.WorldNodeId),
                 Is.EqualTo(NodeDiscoveryState.Visited));
             AssertNamedObjectCount(atlasObject, "AtlasEdge-Traversed-", 1);
-            Assert.That(GetProperty<int>(atlas, "RenderedNodeCount"), Is.GreaterThanOrEqualTo(4));
+            AssertNamedObjectCount(atlasObject, "AtlasNode-Visited-", 2);
+            Assert.That(GetProperty<int>(atlas, "RouteButtonCount"), Is.EqualTo(2));
             session.StartNewRun("atlas-final-checkpoint", 7,
                 new RunStateConfiguration(100, 100, 5, "landmark.radio-tower"));
             Assert.That((bool)Invoke(manager, "TryEnterCurrentWorldNode"), Is.True);
@@ -348,10 +348,10 @@ namespace HallowBlaze.Tests.PlayMode
                 Assert.That(buttons[0].transform.position.x, Is.LessThan(buttons[1].transform.position.x));
                 KeyboardMenuFocus focus = atlasObject.GetComponent<KeyboardMenuFocus>();
                 Assert.That(EventSystem.current.currentSelectedGameObject, Is.SameAs(buttons[0].gameObject));
-                AssertRouteDestination(atlas, west.EdgeId);
+                AssertRoutePreview(atlas, west.EdgeId);
                 focus.HandleKey(KeyCode.RightArrow);
                 Assert.That(EventSystem.current.currentSelectedGameObject, Is.SameAs(buttons[1].gameObject));
-                AssertRouteDestination(atlas, east.EdgeId);
+                AssertRoutePreview(atlas, east.EdgeId);
                 focus.HandleKey(KeyCode.LeftArrow);
                 Assert.That(EventSystem.current.currentSelectedGameObject, Is.SameAs(buttons[0].gameObject));
                 focus.HandleKey(KeyCode.D);
@@ -364,16 +364,16 @@ namespace HallowBlaze.Tests.PlayMode
                 Assert.That(EventSystem.current.currentSelectedGameObject, Is.SameAs(buttons[1].gameObject));
                 focus.HandleKey(KeyCode.A);
                 Assert.That(EventSystem.current.currentSelectedGameObject, Is.SameAs(buttons[0].gameObject));
-                AssertRouteDestination(atlas, west.EdgeId);
+                AssertRoutePreview(atlas, west.EdgeId);
                 Assert.That(session.ActiveRun.ActiveLeg, Is.Null);
                 Assert.That(session.ActiveRun.CurrentDay, Is.Zero);
                 Assert.That(GetProperty<string>(atlas, "SelectedRouteEdgeId"), Is.Null);
                 var pointer = new PointerEventData(EventSystem.current);
                 ExecuteEvents.Execute(buttons[1].gameObject, pointer, ExecuteEvents.pointerEnterHandler);
                 Assert.That(EventSystem.current.currentSelectedGameObject, Is.SameAs(buttons[1].gameObject));
-                AssertRouteDestination(atlas, east.EdgeId);
+                AssertRoutePreview(atlas, east.EdgeId);
                 ExecuteEvents.Execute(buttons[0].gameObject, pointer, ExecuteEvents.pointerEnterHandler);
-                AssertRouteDestination(atlas, west.EdgeId);
+                AssertRoutePreview(atlas, west.EdgeId);
             }
 
             atlasObject.GetComponent<KeyboardMenuFocus>().HandleKey(KeyCode.RightArrow);
@@ -381,7 +381,156 @@ namespace HallowBlaze.Tests.PlayMode
             yield return null;
             Assert.That(session.ActiveRun.ActiveLeg.EdgeId, Is.EqualTo(east.EdgeId));
             Assert.That(GetProperty<string>(atlas, "SelectedRouteEdgeId"), Is.EqualTo(east.EdgeId));
-            Assert.That(atlasObject.GetComponentsInChildren<Transform>().Any(child => child.name == "RouteDestination"), Is.False);
+            Assert.That(atlasObject.GetComponentsInChildren<Transform>(true).Any(child => child.name == "RouteDirection"), Is.False);
+        }
+
+        [UnityTest]
+        public IEnumerator UntraversedConnectionDoesNotIdentifyAnAlreadyVisitedPlace()
+        {
+            GameObject prefab = Resources.Load<GameObject>("Atlas/AtlasScreen");
+            Component manager = CreateManager(GetField<TextAsset>(prefab.GetComponent(atlasControllerType), "worldDefinitionJson"));
+            GameSession session = GetProperty<GameSession>(manager, "Session");
+            var world = GetField<WorldDefinition>(manager, "worldDefinition");
+            const string sharedDestination = "forest.old-road";
+            const string westOrigin = "forest.west-trail";
+            const string eastOrigin = "forest.east-creek";
+            string westEdge = world.GetOutgoingEdges(westOrigin).Single(edge => edge.ToNodeId == sharedDestination).EdgeId;
+            string eastEdge = world.GetOutgoingEdges(eastOrigin).Single(edge => edge.ToNodeId == sharedDestination).EdgeId;
+            session.Profile.AdvanceNodeDiscovery(westOrigin, NodeDiscoveryState.Visited);
+            session.Profile.AdvanceNodeDiscovery(sharedDestination, NodeDiscoveryState.Visited);
+            session.Profile.AdvanceEdgeDiscovery(westEdge, EdgeDiscoveryState.Traversed);
+            session.StartNewRun("atlas-convergence", 8, new RunStateConfiguration(100, 100, 1, eastOrigin));
+            Assert.That((bool)Invoke(manager, "TryEnterCurrentWorldNode"), Is.True);
+            Component atlas = UnityEngine.Object.Instantiate(prefab).GetComponent(atlasControllerType);
+            Assert.That((bool)Invoke(manager, "BeginRouteChoice"), Is.True);
+            yield return null;
+
+            Assert.That((bool)Invoke(atlas, "InspectEdge", westEdge), Is.True);
+            Assert.That(GetProperty<string>(atlas, "InspectedDetails"), Does.Contain("\nTo:"));
+            Assert.That((bool)Invoke(atlas, "InspectEdge", eastEdge), Is.True);
+            Assert.That(GetProperty<string>(atlas, "InspectedDetails"), Does.Not.Contain("\nTo:"));
+            AssertRoutePreview(atlas, eastEdge);
+            AssertNamedObjectCount(atlas.gameObject, "AtlasEdge-Traversed-", 1);
+            AssertNamedObjectCount(atlas.gameObject, "AtlasEdge-Sighted-", 1);
+            Assert.That(session.ActiveRun.ActiveLeg, Is.Null);
+
+            session.Profile.AdvanceEdgeDiscovery(eastEdge, EdgeDiscoveryState.Traversed);
+            Invoke(atlas, "RefreshAtlas");
+            yield return null;
+            Assert.That((bool)Invoke(atlas, "InspectEdge", eastEdge), Is.True);
+            Assert.That(GetProperty<string>(atlas, "InspectedDetails"), Does.Contain("\nTo:"));
+            AssertRoutePreview(atlas, eastEdge);
+            AssertNamedObjectCount(atlas.gameObject, "AtlasEdge-Traversed-", 2);
+            AssertNamedObjectCount(atlas.gameObject, "AtlasEdge-Sighted-", 0);
+            foreach (Vector2 size in new[] { new Vector2(320, 480), new Vector2(640, 480) })
+            {
+                Invoke(atlas, "Resize", size);
+                AssertPreviewFitsViewport(atlas);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator UntraversedBranchStaysClearOfPreviouslyVisitedPlaces()
+        {
+            GameObject prefab = Resources.Load<GameObject>("Atlas/AtlasScreen");
+            Component manager = CreateManager(GetField<TextAsset>(prefab.GetComponent(atlasControllerType), "worldDefinitionJson"));
+            GameSession session = GetProperty<GameSession>(manager, "Session");
+            const string crossroads = "forest.old-road";
+            foreach (string visited in new[] { "shelter.warm-up", "forest.west-trail", crossroads,
+                "forest.west-grove", "forest.ridge", "landmark.radio-tower" })
+                session.Profile.AdvanceNodeDiscovery(visited, NodeDiscoveryState.Visited);
+            session.StartNewRun("atlas-western-history", 9, new RunStateConfiguration(100, 100, 2, crossroads));
+            Assert.That((bool)Invoke(manager, "TryEnterCurrentWorldNode"), Is.True);
+            Component atlas = UnityEngine.Object.Instantiate(prefab).GetComponent(atlasControllerType);
+            Assert.That((bool)Invoke(manager, "BeginRouteChoice"), Is.True);
+            yield return null;
+
+            var nodes = GetField<Dictionary<string, Button>>(atlas, "nodeButtons");
+            var roads = GetField<Dictionary<string, Button>>(atlas, "edgeButtons");
+            var snapshot = GetField<WorldMapSnapshot>(atlas, "snapshot");
+            var branch = snapshot.Edges.Single(edge => edge.FromNodeId == crossroads && edge.ToNodeId == "forest.east-quarry");
+            RectTransform map = GetField<RectTransform>(atlas, "mapContent");
+            Bounds branchBounds = RectTransformUtility.CalculateRelativeRectTransformBounds(map, roads[branch.EdgeId].transform);
+            Assert.That(nodes.ContainsKey(branch.ToNodeId), Is.False);
+            foreach (var node in nodes.Where(node => node.Key != crossroads))
+            {
+                Bounds nodeBounds = RectTransformUtility.CalculateRelativeRectTransformBounds(map, node.Value.transform);
+                Assert.That(branchBounds.Intersects(nodeBounds), Is.False, "Branch overlaps " + node.Key);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator RoadsWithAmbiguousMapPositionsHaveDistinctPreviews([Values("north", "riverward")] string secondDirection)
+        {
+            GameObject prefab = Resources.Load<GameObject>("Atlas/AtlasScreen");
+            var source = GetField<TextAsset>(prefab.GetComponent(atlasControllerType), "worldDefinitionJson");
+            WorldDefinition world = WorldDefinitionJson.Deserialize(source.text);
+            const string origin = "forest.start";
+            var choices = world.GetOutgoingEdges(origin);
+            var edges = world.Edges.Select(edge => edge.FromNodeId != origin ? edge : new WorldEdgeDefinition(
+                edge.EdgeId, edge.FromNodeId, edge.ToNodeId, edge.EdgeId == choices[0].EdgeId ? "north" : secondDirection,
+                edge.ClueKey, edge.Segments, edge.Biome?.Id));
+            var revised = new WorldDefinition(world.WorldDefinitionId, world.Version, world.StartNodeId, world.GoalNodeId, world.Nodes, edges);
+            var asset = new TextAsset(WorldDefinitionJson.Serialize(revised));
+            try
+            {
+                Component manager = CreateManager(asset);
+                GameObject atlasObject = UnityEngine.Object.Instantiate(prefab);
+                atlasObject.SetActive(false);
+                Component atlas = atlasObject.GetComponent(atlasControllerType);
+                SetField(atlas, "worldDefinitionJson", asset);
+                atlasObject.SetActive(true);
+                Assert.That((bool)Invoke(manager, "BeginRouteChoice"), Is.True);
+                yield return null;
+
+                var options = GetField<Dictionary<Button, string>>(atlas, "routeButtonEdges");
+                foreach (Vector2 size in new[] { new Vector2(320, 480), new Vector2(640, 480) })
+                {
+                    Invoke(atlas, "Resize", size);
+                    var roads = GetField<Dictionary<string, Button>>(atlas, "edgeButtons");
+                    foreach (var option in options)
+                    {
+                        option.Key.Select();
+                        AssertPreviewFitsViewport(atlas);
+                        Button road = roads[option.Value];
+                        bool hasUniqueBearing = secondDirection != "north" && option.Value == choices[0].EdgeId;
+                        Assert.That(road.transform.parent.name, Is.EqualTo(hasUniqueBearing ? "AtlasEdges" : "AtlasRumors"));
+                        Assert.That(road.transform.Find("RouteDirection"), Is.Not.Null);
+                        Assert.That(GetProperty<string>(atlas, "InspectedDetails"), Does.Not.Contain("\nTo:"));
+                    }
+                    RectTransform map = GetField<RectTransform>(atlas, "mapContent");
+                    Bounds firstRoad = RectTransformUtility.CalculateRelativeRectTransformBounds(map, roads[choices[0].EdgeId].transform);
+                    Bounds secondRoad = RectTransformUtility.CalculateRelativeRectTransformBounds(map, roads[choices[1].EdgeId].transform);
+                    Assert.That(firstRoad.Intersects(secondRoad), Is.False);
+                    Assert.That(GetProperty<int>(atlas, "RenderedEdgeCount"), Is.EqualTo(2));
+                }
+
+                if (secondDirection == "north")
+                {
+                    var profile = GetProperty<GameSession>(manager, "Session").Profile;
+                    profile.AdvanceNodeDiscovery(choices[1].ToNodeId, NodeDiscoveryState.Visited);
+                    profile.AdvanceEdgeDiscovery(choices[1].EdgeId, EdgeDiscoveryState.Traversed);
+                    Invoke(atlas, "Resize", new Vector2(640, 480));
+                    var roads = GetField<Dictionary<string, Button>>(atlas, "edgeButtons");
+                    Button untraversed = roads[choices[0].EdgeId];
+                    Button traversed = roads[choices[1].EdgeId];
+                    Assert.That(traversed.name, Does.StartWith("AtlasEdge-Traversed-"));
+                    Assert.That(untraversed.name, Does.StartWith("AtlasEdge-Unpositioned-"));
+                    RectTransform map = GetField<RectTransform>(atlas, "mapContent");
+                    Bounds note = RectTransformUtility.CalculateRelativeRectTransformBounds(map, untraversed.transform);
+                    Bounds fullRoad = RectTransformUtility.CalculateRelativeRectTransformBounds(map, traversed.transform);
+                    Assert.That(note.Intersects(fullRoad), Is.False);
+                    var pointer = new PointerEventData(EventSystem.current) { button = PointerEventData.InputButton.Left };
+                    ExecuteEvents.Execute(traversed.gameObject, pointer, ExecuteEvents.pointerClickHandler);
+                    Assert.That(GetProperty<string>(atlas, "InspectedDetails"), Does.Contain("Knowledge: Traversed").And.Contain("\nTo:"));
+                    ExecuteEvents.Execute(untraversed.gameObject, pointer, ExecuteEvents.pointerClickHandler);
+                    Assert.That(GetProperty<string>(atlas, "InspectedDetails"), Does.Contain("Knowledge: Sighted").And.Not.Contain("\nTo:"));
+                }
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(asset);
+            }
         }
 
         /// <summary>All cardinal/diagonal directions and unrecognized alternatives have an input-independent order.</summary>
@@ -529,11 +678,20 @@ namespace HallowBlaze.Tests.PlayMode
                         }
                         buttons[0].Select();
                         Invoke(atlas, "LateUpdate");
-                        AssertRouteDestination(atlas, GetField<System.Collections.Generic.Dictionary<Button, string>>(atlas,
+                        AssertRoutePreview(atlas, GetField<System.Collections.Generic.Dictionary<Button, string>>(atlas,
                             "routeButtonEdges")[buttons[0]]);
+                        AssertPreviewFitsViewport(atlas);
+                        AssertPreviewClearsSource(atlas, "forest.start");
                         Canvas.ForceUpdateCanvases();
                         if (size.x == 320 && options.Length == legal.Length)
                         {
+                            EventSystem.current.SetSelectedGameObject(details.viewport.gameObject);
+                            Assert.That(FindByPrefix(atlasObject, "RouteDirection"), Is.Null);
+                            Invoke(atlas, "Resize", new Vector2(360, 480));
+                            Assert.That(FindByPrefix(atlasObject, "RouteDirection"), Is.Null);
+                            Assert.That(EventSystem.current.currentSelectedGameObject, Is.SameAs(details.viewport.gameObject));
+                            Invoke(atlas, "Resize", (Vector2)size);
+                            buttons[0].Select();
                             Assert.That(detailsBody.text, Does.Contain("Food - Medium").And.Contain("Medicine - Low").And.Contain("Stones - Low"));
                             float viewportHeight = details.viewport.rect.height;
                             float scrollRange = details.content.rect.height - viewportHeight;
@@ -596,16 +754,26 @@ namespace HallowBlaze.Tests.PlayMode
             }
         }
 
-        private static void AssertRouteDestination(Component atlas, string edgeId)
+        private static void AssertRoutePreview(Component atlas, string edgeId)
         {
             WorldMapSnapshot snapshot = GetField<WorldMapSnapshot>(atlas, "snapshot");
             WorldMapEdgeView edge = snapshot.Edges.Single(candidate => candidate.EdgeId == edgeId);
-            var nodes = GetField<System.Collections.Generic.Dictionary<string, Button>>(atlas, "nodeButtons");
-            Assert.That(nodes[edge.ToNodeId].image.color, Is.EqualTo((Color)new Color32(218, 166, 67, 255)),
-                "The focused route must visibly identify its known destination, not only the road.");
-            Assert.That(nodes[edge.FromNodeId].image.color, Is.Not.EqualTo(nodes[edge.ToNodeId].image.color),
-                "The current location must not be mistaken for the destination.");
-            CanvasGroup pulse = nodes[edge.ToNodeId].transform.Find("RouteDestination").GetComponent<CanvasGroup>();
+            var nodes = GetField<Dictionary<string, Button>>(atlas, "nodeButtons");
+            var roads = GetField<Dictionary<string, Button>>(atlas, "edgeButtons");
+            bool traversed = edge.DiscoveryState == EdgeDiscoveryState.Traversed;
+            Button target = traversed ? nodes[edge.ToNodeId] : roads[edgeId];
+            Assert.That(target.image.color, Is.EqualTo((Color)new Color32(218, 166, 67, 255)));
+            Assert.That(nodes[edge.FromNodeId].image.color, Is.Not.EqualTo(target.image.color));
+            if (!traversed)
+            {
+                Assert.That(atlas.GetComponentsInChildren<Transform>(true).Any(child => child.name == "RouteDestination"), Is.False);
+                RectTransform stub = (RectTransform)target.transform;
+                Assert.That(stub.rect.width, Is.EqualTo(44f).Within(0.01f));
+                Vector3 heading = stub.localRotation * Vector3.right;
+                if (edge.WorldDirection.EndsWith("west", StringComparison.Ordinal)) Assert.That(heading.x, Is.LessThan(0f));
+                if (edge.WorldDirection.EndsWith("east", StringComparison.Ordinal)) Assert.That(heading.x, Is.GreaterThan(0f));
+            }
+            CanvasGroup pulse = target.transform.Find(traversed ? "RouteDestination" : "RouteDirection").GetComponent<CanvasGroup>();
             Assert.That(pulse.gameObject.activeSelf && !pulse.blocksRaycasts, Is.True);
             Vector3 scale = pulse.transform.localScale;
             SetField(atlas, "animationsEnabled", false);
@@ -635,6 +803,29 @@ namespace HallowBlaze.Tests.PlayMode
         {
             return (WorldMapExitOption)Activator.CreateInstance(typeof(WorldMapExitOption), InstanceFlags,
                 null, new object[] { new WorldEdgeDefinition(edgeId, "source", "destination", direction, "clue.fallen-trees") }, null);
+        }
+
+        private static void AssertPreviewFitsViewport(Component atlas)
+        {
+            Canvas.ForceUpdateCanvases();
+            RectTransform viewport = GetField<RectTransform>(atlas, "mapArea");
+            var frame = GetField<GameObject>(atlas, "routeDestinationMarker");
+            Assert.That(frame, Is.Not.Null);
+            Bounds bounds = RectTransformUtility.CalculateRelativeRectTransformBounds(viewport, frame.transform);
+            Assert.That(bounds.min.x, Is.GreaterThanOrEqualTo(viewport.rect.xMin - 1f));
+            Assert.That(bounds.max.x, Is.LessThanOrEqualTo(viewport.rect.xMax + 1f));
+            Assert.That(bounds.min.y, Is.GreaterThanOrEqualTo(viewport.rect.yMin - 1f));
+            Assert.That(bounds.max.y, Is.LessThanOrEqualTo(viewport.rect.yMax + 1f));
+        }
+
+        private static void AssertPreviewClearsSource(Component atlas, string sourceId)
+        {
+            RectTransform map = GetField<RectTransform>(atlas, "mapContent");
+            var nodes = GetField<Dictionary<string, Button>>(atlas, "nodeButtons");
+            var frame = GetField<GameObject>(atlas, "routeDestinationMarker");
+            Bounds source = RectTransformUtility.CalculateRelativeRectTransformBounds(map, nodes[sourceId].transform);
+            Bounds preview = RectTransformUtility.CalculateRelativeRectTransformBounds(map, frame.transform);
+            Assert.That(preview.Intersects(source), Is.False);
         }
 
         [UnityTest]

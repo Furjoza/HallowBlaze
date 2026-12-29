@@ -516,13 +516,27 @@ Wybór „lewo albo prawo” bez informacji jest losowaniem, nie decyzją. Pełn
 - plotki i niepewne kierunki: linia przerywana lub szkic;
 - nieodkryty obszar: bez pełnej topologii.
 
+**Progressive atlas:** Only visited places are positioned on the map. A sighted, untraversed
+road is a short dashed direction stub from a visited place, with its clue and route length
+available in the inspector. Untraversed roads with non-compass directions or a bearing shared
+with another known road from the same place use separate unpositioned notes without inventing
+map geometry. A road's destination, coordinates and connection stay hidden even if
+the destination was visited by a different road. Completing the final segment reveals the
+connection and the reached place; reaching the next route choice reveals its outgoing stubs.
+Rumors remain separate from positioned places. Recorded knowledge persists across runs, but
+only legal outgoing roads at the current checkpoint are selectable for travel. The reader does
+not discover anything. Existing profile discovery states and save formats are unchanged.
+Previously recorded supply observations and fixed tool discoveries remain tied to their owner
+road; a tool icon on a stub marks the road without implying its exact position on the map.
+
 **Route preview clarification - M7.25 (2026-11-11):** The focused outgoing route option must
 be unambiguous without reading its clue name. Use a high-contrast selected background, text,
 outline and a non-color selection mark; inactive options must not look preselected. Keyboard
-focus and pointer hover identify the same option. Preview highlights its known directed road
-and destination with a separate frame, retaining the current-position indicator. Reveal the
-destination within the pannable map without committing travel or revealing unknown content.
-An optional slow opacity pulse may emphasize the destination when atlas animations are enabled;
+focus and pointer hover identify the same option. Preview frames the stub or note for an
+untraversed road or the destination for a traversed road, retaining the current-position
+indicator. Bring the framed element into the pannable map viewport without committing travel
+or revealing unknown content. An optional slow opacity pulse may emphasize the frame when
+atlas animations are enabled;
 animation-off retains the same clear static selection, with stable text and control dimensions.
 Changing selection, leaving the preview or closing/rebuilding the atlas removes the old cue.
 
